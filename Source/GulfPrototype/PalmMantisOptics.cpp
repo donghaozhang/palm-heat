@@ -9,11 +9,15 @@
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/World.h"
+#include "HAL/IConsoleManager.h"
 
 namespace PalmMantisOptics
 {
 constexpr double Cycle = 2.35;
 constexpr double Flight = 3300.*3.; // match APalmArcadeProjectile's straight flight
+
+TAutoConsoleVariable<int32> CVarBoom(TEXT("palm.Mantis.Boom"),1,
+    TEXT("The lens behind the Mantis. 1: it knows a corner before the turret swings it there, comes in and goes out without a leap, and rides softly over kerbs. 0: as before."));
 }
 
 FVector APalmMantisPawn::TubeEnd(FVector& Way) const
@@ -110,6 +114,34 @@ void APalmMantisPawn::CalcCamera(float Dt, FMinimalViewInfo& View)
     const FVector Delta = Want*Away;
     FCollisionQueryParams Q(SCENE_QUERY_STAT(PalmTreadView),false,this);
     if (Driver) Q.AddIgnoredActor(Driver);
+    const float Whole = Want;
+    const bool bBoom = PalmMantisOptics::CVarBoom.GetValueOnGameThread()!=0;
+    if (bBoom)
+    {
+        // Where the turret will be is known: it follows the sight. Only the lens uses this. SightPoint and Fire never ask for it.
+        FPalmMantisBoom::FAsk Ask;
+        Ask.Foot = Foot;
+        Ask.Drift = FVector(Road.Velocity.X,Road.Velocity.Y,0.);
+        Ask.Yaw = Yaw;
+        Ask.Spin = FMath::RadiansToDegrees(Transmission.YawRate);
+        Ask.Slew = bRear ? 0. : FMath::FindDeltaAngleDegrees(Azimuth,SightYaw);
+        Ask.Want = Want;
+        Ask.Lift = Lift;
+        Ask.Rise = Scope ? 0. : 80.-48.*Canopy;
+        Ask.bScope = Scope;
+        View.Location = Trail.Move(Ask,Dt,[&](const FVector& From,const FVector& To,bool bCars,FVector* Moves)
+        {
+            FHitResult Hit;
+            if (!GetWorld()->SweepSingleByChannel(Hit,From,To,FQuat::Identity,bCars ? ECC_Pawn : ECC_Camera,
+                FCollisionShape::MakeSphere(24.f),Q)) return 1.;
+            if (Moves) *Moves = Hit.GetActor() ? Hit.GetActor()->GetVelocity() : FVector::ZeroVector;
+            return Hit.bStartPenetrating ? -1. : double(Hit.Time);
+        });
+        LensReach = float(Trail.Reach);
+    }
+    else
+    {
+    Trail.Cut();
     // Cars can yield to the camera channel. Keep the second test so a van
     // behind us or a police car closing the gap cannot cover the sight.
     for (auto Channel : {ECC_Camera,ECC_Pawn})
@@ -120,14 +152,45 @@ void APalmMantisPawn::CalcCamera(float Dt, FMinimalViewInfo& View)
             Want = FMath::Min(Want,FMath::Max(0.f,Wall.Time*float(Delta.Size2D())-10.f));
     }
     LensReach = LensReach<0.f || Want<LensReach ? Want : FMath::FInterpTo(LensReach,Want,Dt,Scope ? 12.f : 4.3f);
-    LensFov = FMath::FInterpTo(LensFov,TargetFov,Dt,11.f);
     View.Location = Anchor + Away*LensReach;
+    }
+    LensFov = FMath::FInterpTo(LensFov,TargetFov,Dt,11.f);
     // Keep the track shoes above the lower HUD when following the hull.
     // When a wall shortens the boom move the composition towards the sight.
     const double Space = FMath::SmoothStep(175.,745.,double(LensReach));
     const double Pitch = bRear ? -16.5*Space : (Scope ? Elevation+1.2 :
         FMath::Lerp(Elevation+1.6,-16.4 + Canopy*2.7 + FMath::Clamp((Elevation+3.8)*.60,-4.3,13.),Space));
-    View.Rotation = FRotator(Pitch+Kick*(Scope ? 2.4 : .95),Yaw,.22*Kick);
+    const double Bow = bBoom && !Scope ? Trail.Bow() : 0.; // over the turret, from a little higher
+    View.Rotation = FRotator(Pitch-Bow+Kick*(Scope ? 2.4 : .95),Yaw,.22*Kick);
     View.FOV = LensFov;
     View.bConstrainAspectRatio = false;
+    WatchLens(Dt,View.Location,Whole,float(Lift),float(Pitch-Bow));
+}
+
+// One line when the lens has moved of its own accord, twice a second at most, the same for both booms. In centimetres and degrees of one frame.
+void APalmMantisPawn::WatchLens(float Dt, const FVector& Lens, float Want, float Lift, float Pitch)
+{
+    const double Now = GetWorld()->GetTimeSeconds();
+    if (!Watch.bTold)
+    {
+        Watch.bTold = true;
+        UE_LOG(LogTemp,Display,TEXT("PALM_MANTISCAM boom=%d looks=%d ahead=%.2f hold=%.2f rise=80 t=%.2f"),
+            PalmMantisOptics::CVarBoom.GetValueOnGameThread(),FPalmMantisBoom::Looks,FPalmMantisBoom::Soon[FPalmMantisBoom::Looks-1],FPalmMantisBoom::Hold,Now);
+    }
+    // The height without what the boom itself does: only the bumps are left.
+    const FVector Eye(Foot.X,Foot.Y,Lens.Z-Lift*LensReach/FMath::Max(Want,1.f));
+    if (Watch.Reach>=0.f && LensReach>=0.f && Dt>0.f && Watch.bScope==Zooming() && FVector::DistSquared2D(Eye,Watch.Eye)<300.*300.)
+    {
+        const float Step = FMath::Abs(LensReach-Watch.Reach);
+        Watch.Pull = FMath::Max(Watch.Pull,Step);
+        Watch.Bob = FMath::Max(Watch.Bob,float(FMath::Abs(Eye.Z-Watch.Eye.Z)));
+        Watch.Nod = FMath::Max(Watch.Nod,FMath::Abs(Pitch-Watch.Pitch));
+        if (Step>6000.f*Dt) ++Watch.Leaps; // sixty metres a second: a leap and no longer a movement
+    }
+    Watch.Eye = Eye; Watch.Reach = LensReach; Watch.Pitch = Pitch; Watch.bScope = Zooming();
+    if (Now-Watch.Said<.5 || (Watch.Pull<3.f && Watch.Bob<1.5f)) return;
+    Watch.Said = Now;
+    UE_LOG(LogTemp,Display,TEXT("PALM_MANTISCAM boom=%d reach=%.0f/%.0f pull=%.1f bob=%.2f nod=%.2f leaps=%d late=%d lifted=%.0f sweeps=%d gun=%.1f ms=%.1f t=%.2f"),
+        PalmMantisOptics::CVarBoom.GetValueOnGameThread(),LensReach,Want,Watch.Pull,Watch.Bob,Watch.Nod,Watch.Leaps,Trail.Late,Trail.Lifted,Trail.Swept,Azimuth,Dt*1000.f,Now);
+    Watch.Pull = Watch.Bob = Watch.Nod = 0.f;
 }

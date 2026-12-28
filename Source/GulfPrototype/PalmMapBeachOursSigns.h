@@ -52,7 +52,27 @@ public:
     void Census(const FString& Word);
     FString StatusLine() const;
 
+    /** One lettered face as it was laid out: what somebody needs who puts solid letters there. Middle lies on the face, and Back is how far the box of the sign goes on behind it. */
+    struct FFace
+    {
+        FString Id, Words;
+        FVector Middle = FVector::ZeroVector, Right = FVector::ZeroVector, Up = FVector::ZeroVector, Out = FVector::ZeroVector;
+        double Wide = 0., High = 0., Cap = 0., Share = 0., Back = 0.;
+        FLinearColor Colour = FLinearColor::White, Ground = FLinearColor::Black, Paint = FLinearColor::White;
+        float Glow = 0.f, PaintGlow = 0.f;
+        bool bBoard = false, bUpright = false;
+        int32 Row = 0, Face = 0;
+        TWeakObjectPtr<UStaticMeshComponent> Plane;
+    };
+    const TArray<FFace>& Faces() const { return Laid; }
+    /** Nothing is about to be lettered anew. */
+    bool IsSettled() const { return bBuilt && BuildAtTick < 0; }
+    const AActor* Carrier() const { return Holder; }
+    /** Somebody else shows that name now, or no longer: a covered face is not seen, whatever the switches say. */
+    void Cover(UStaticMeshComponent* Plane, bool bCovered);
+
 private:
+    bool Seen(const UStaticMeshComponent* Plane) const { return bShown && !Covered.Contains(Plane); }
     struct FSignRow
     {
         FString Id, House, ActorName, MeshName, Words;
@@ -83,6 +103,8 @@ private:
     UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> Planes;
 
     TArray<FSignRow> Rows;
+    TArray<FFace> Laid;
+    TArray<TWeakObjectPtr<UStaticMeshComponent>> Covered;
     TArray<TWeakObjectPtr<UStaticMeshComponent>> Kept;
     FDelegateHandle AddedHandle;
     bool bBegun = false, bShown = false, bPackWanted = false, bBuilt = false, bLookAgain = false;

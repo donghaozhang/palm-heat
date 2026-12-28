@@ -51,7 +51,7 @@ private:
     UStaticMesh* DripMesh(int32 Phase);
     void MoveThreads(const FVector& Hangs, float Glow, float Lens, float DeltaTime);
     void TakeLamps(UWorld& World, const FVector& Camera, const FVector& Ahead, float Dark);
-    void MoveHalos(float Rain, float Dark, float DeltaTime);
+    void MoveHalos(const FVector& Camera, const FVector& Ahead, bool bAlone, float Rain, float Dark, float DeltaTime);
     bool Ground(UWorld& World, const FVector& Camera, const FVector& Way, TConstArrayView<double> Offs, const AActor* His, FVector& Out) const;
     void MoveDrips(UWorld& World, const FVector& Camera, const FVector& Ahead, const AActor* His, float Glow, float DeltaTime);
 
@@ -95,7 +95,7 @@ private:
     // only glints are left.
     static constexpr int32 Layers = 3, MaxHalos = 10, Phases = 4, Drips = Phases + 1, Halo0 = Layers, Drip0 = Layers + MaxHalos;
     // Rain round a lamp: the same few drops again and again, turned another way each time they are through.
-    struct FHalo { TWeakObjectPtr<class ULocalLightComponent> Lamp; FVector At = FVector::ZeroVector; FLinearColor Tint = FLinearColor::Black; float Reach = 0.f, Share = 0.f, Shown = -1.f; int32 Size = INDEX_NONE; bool bWanted = false; double Yaw = 0., Gone = 0.; };
+    struct FHalo { TWeakObjectPtr<class ULocalLightComponent> Lamp; FVector At = FVector::ZeroVector; FLinearColor Tint = FLinearColor::Black; float Reach = 0.f, Share = 0.f, Shown = -1.f; int32 Size = INDEX_NONE; bool bWanted = false, bPlaced = false; double Yaw = 0., Gone = 0.; };
     struct FFound { double Away = 0.; TWeakObjectPtr<ULocalLightComponent> Lamp; };
     TArray<FHalo> Halos;
     TArray<FFound> Found;
@@ -107,5 +107,7 @@ private:
     double Blows = 0.;
     FQuat Leans = FQuat::Identity;
     int32 LampAt = 0, Quads = 0;
-    bool bFine = false, bDrips = false, bDripGround[2] = {};
+    uint32 HaloTicks = 0;
+    int64 HalosMoved = 0, HalosLeft = 0;        // since palm.Rain.Rest was last turned
+    bool bFine = false, bDrips = false, bDripGround[2] = {}, bRests = true;
 };

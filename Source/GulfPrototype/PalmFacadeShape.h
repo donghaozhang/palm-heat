@@ -1,0 +1,402 @@
+#pragma once
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <vector>
+
+// The plain geometry of UPalmFacadeTrim, without the engine, so that it can be tried on a table of triangles: Tools/Facade/try.cpp. All in cm, Z is up.
+namespace PalmFacade
+{
+struct FVec
+{
+    double X = 0., Y = 0., Z = 0.;
+    FVec operator+(const FVec& B) const { return {X + B.X, Y + B.Y, Z + B.Z}; }
+    FVec operator-(const FVec& B) const { return {X - B.X, Y - B.Y, Z - B.Z}; }
+    FVec operator*(double F) const { return {X * F, Y * F, Z * F}; }
+    double operator|(const FVec& B) const { return X * B.X + Y * B.Y + Z * B.Z; }
+    FVec operator^(const FVec& B) const { return {Y * B.Z - Z * B.Y, Z * B.X - X * B.Z, X * B.Y - Y * B.X}; }
+    double Size() const { return std::sqrt(*this | *this); }
+    FVec Unit() const { const double S = Size(); return S > 1.e-9 ? *this * (1. / S) : FVec{0., 0., 1.}; }
+    double On(int Axis) const { return Axis == 0 ? X : Axis == 1 ? Y : Z; }
+};
+constexpr FVec Up{0., 0., 1.};
+
+/** An opening in the face of an upright wall, as the piece has it that it is cut into. Axis: 0 when that face looks along X, 1 along Y; Side: which way, 1 or -1. */
+struct FHole
+{
+    int Axis = 0, Side = 1;
+    double D = 0., U0 = 0., U1 = 0., Z0 = 0., Z1 = 0.;
+    bool bFoot = false;                     // it goes down to the foot of the piece: a door
+    bool bLow = false, bHigh = false;       // it goes on beyond the piece at U0, at U1
+};
+
+/** A stretch along the foot of that face that is whole for the first hand's breadths, so that something can lean on it there: no door, no gap. */
+struct FFoot { int Axis = 0, Side = 1; double D = 0., U0 = 0., U1 = 0., Z = 0.; };
+constexpr double FootHigh = 30.;
+
+/** Reads the openings out of the triangles of a piece of wall. What is no clean rectangle is left out. */
+inline std::vector<FHole> Holes(const std::vector<FVec>& P, const std::vector<int>& Tris, std::vector<FFoot>* Feet = nullptr)
+{
+    constexpr double Cell = 2., Least = 34., Widest = 760., Highest = 440.;
+    std::vector<FHole> Is;
+    if (P.empty() || Tris.size() < 12) return Is;
+    FVec Min = P[Tris[0]], Max = Min;
+    for (const int I : Tris) { const FVec& A = P[I]; Min = {std::min(Min.X, A.X), std::min(Min.Y, A.Y), std::min(Min.Z, A.Z)}; Max = {std::max(Max.X, A.X), std::max(Max.Y, A.Y), std::max(Max.Z, A.Z)}; }
+    for (int Axis = 0; Axis < 2; ++Axis)
+    {
+        const int Along = 1 - Axis;
+        struct FTri { double D, U[3], Z[3], Area; };
+        std::vector<FTri> Flat;
+        for (size_t T = 0; T + 2 < Tris.size(); T += 3)
+        {
+            const FVec A = P[Tris[T]], B = P[Tris[T + 1]], C = P[Tris[T + 2]], N = (B - A) ^ (C - A);
+            const double Twice = N.Size();
+            if (Twice < 1. || std::abs(N.On(Axis)) < .999 * Twice) continue;
+            Flat.push_back({(A.On(Axis) + B.On(Axis) + C.On(Axis)) / 3., {A.On(Along), B.On(Along), C.On(Along)}, {A.Z, B.Z, C.Z}, Twice * .5});
+        }
+        std::sort(Flat.begin(), Flat.end(), [](const FTri& A, const FTri& B) { return A.D < B.D; });
+        // A wall has a back, too. The pieces are made so that they are put where their front is: the face next to the origin is the one that is seen.
+        double Nearest = 1.e9;
+        const size_t HolesWere = Is.size(), FeetWere = Feet ? Feet->size() : 0;
+        for (size_t First = 0, Last = 0; First < Flat.size(); First = Last)
+        {
+            double Area = 0., U0 = 1.e9, U1 = -1.e9, Z0 = 1.e9, Z1 = -1.e9;
+            for (Last = First; Last < Flat.size() && Flat[Last].D - Flat[First].D < .7; ++Last)
+            {
+                Area += Flat[Last].Area;
+                for (int K = 0; K < 3; ++K) { U0 = std::min(U0, Flat[Last].U[K]); U1 = std::max(U1, Flat[Last].U[K]); Z0 = std::min(Z0, Flat[Last].Z[K]); Z1 = std::max(Z1, Flat[Last].Z[K]); }
+            }
+            // The face of the wall is as large as the piece. A frame that lies in an opening is not.
+            const double Wide = U1 - U0, High = Z1 - Z0;
+            if (Area < 5000. || Wide < 80. || High < 150. || Wide > 1400. || High > 1000. || Wide < .84 * (Max.On(Along) - Min.On(Along)) || High < .84 * (Max.Z - Min.Z)) continue;
+            if (std::abs(Flat[First].D) > Nearest + 1.) continue;
+            if (std::abs(Flat[First].D) < Nearest - 1.) { Is.resize(HolesWere); if (Feet) Feet->resize(FeetWere); }
+            Nearest = std::min(Nearest, std::abs(Flat[First].D));
+            const int W = int(std::ceil(Wide / Cell)), H = int(std::ceil(High / Cell));
+            std::vector<uint8_t> Full(size_t(W) * H, 0);
+            for (size_t T = First; T < Last; ++T)
+            {
+                const FTri& Is_ = Flat[T];
+                const double A0 = std::min({Is_.U[0], Is_.U[1], Is_.U[2]}), A1 = std::max({Is_.U[0], Is_.U[1], Is_.U[2]}), B0 = std::min({Is_.Z[0], Is_.Z[1], Is_.Z[2]}), B1 = std::max({Is_.Z[0], Is_.Z[1], Is_.Z[2]});
+                for (int J = std::max(0, int((B0 - Z0) / Cell) - 1); J < H && Z0 + (J + .5) * Cell <= B1 + .01; ++J)
+                    for (int I = std::max(0, int((A0 - U0) / Cell) - 1); I < W && U0 + (I + .5) * Cell <= A1 + .01; ++I)
+                    {
+                        const double X = U0 + (I + .5) * Cell, Y = Z0 + (J + .5) * Cell;
+                        const auto E = [&](int A, int B) { return (Is_.U[B] - Is_.U[A]) * (Y - Is_.Z[A]) - (Is_.Z[B] - Is_.Z[A]) * (X - Is_.U[A]); };
+                        const double Ea = E(0, 1), Eb = E(1, 2), Ec = E(2, 0);
+                        if ((Ea >= -.01 && Eb >= -.01 && Ec >= -.01) || (Ea <= .01 && Eb <= .01 && Ec <= .01)) Full[size_t(J) * W + I] = 1;
+                    }
+            }
+            // Edges are where the corners of its triangles are.
+            const auto Snap = [&](double V, bool bUp)
+            {
+                double Best = V, Off = 2.6;
+                for (size_t T = First; T < Last; ++T) for (int K = 0; K < 3; ++K) { const double Is_ = bUp ? Flat[T].Z[K] : Flat[T].U[K]; if (std::abs(Is_ - V) < Off) { Off = std::abs(Is_ - V); Best = Is_; } }
+                return Best;
+            };
+            const int Side = FVec{Max}.On(Axis) - Flat[First].D <= Flat[First].D - Min.On(Axis) ? 1 : -1;
+            if (Feet)
+            {
+                const int Rows = std::min(H, int(FootHigh / Cell));
+                const auto Whole = [&](int I) { for (int J = 0; J < Rows; ++J) if (!Full[size_t(J) * W + I]) return false; return true; };
+                for (int I = 0; I < W;)
+                {
+                    if (!Whole(I)) { ++I; continue; }
+                    int K = I;
+                    while (K < W && Whole(K)) ++K;
+                    if ((K - I) * Cell >= 20.) Feet->push_back({Axis, Side, Flat[First].D, I == 0 ? U0 : Snap(U0 + I * Cell, false), K == W ? U1 : Snap(U0 + K * Cell, false), Z0});
+                    I = K;
+                }
+            }
+            // Rows of the same run make a rectangle.
+            struct FRun { int A, B, J0, J1; };
+            std::vector<FRun> Open, Shut;
+            for (int J = 0; J <= H; ++J)
+            {
+                std::vector<FRun> Now;
+                for (int I = 0; J < H && I < W;)
+                {
+                    if (Full[size_t(J) * W + I]) { ++I; continue; }
+                    int K = I;
+                    while (K < W && !Full[size_t(J) * W + K]) ++K;
+                    Now.push_back({I, K, J, J + 1});
+                    I = K;
+                }
+                for (FRun& Was : Open)
+                {
+                    bool bOn = false;
+                    for (FRun& Each : Now) if (std::abs(Each.A - Was.A) <= 1 && std::abs(Each.B - Was.B) <= 1) { Each.J0 = Was.J0; bOn = true; break; }
+                    if (!bOn) Shut.push_back(Was);
+                }
+                Open = Now;
+            }
+            for (const FRun& Each : Shut)
+            {
+                const double Rw = (Each.B - Each.A) * Cell, Rh = (Each.J1 - Each.J0) * Cell;
+                if (Rw < Least || Rh < Least || Rw > Widest || Rh > Highest || Each.J1 >= H - 1) continue;
+                FHole Hole;
+                Hole.Axis = Axis; Hole.Side = Side; Hole.D = Flat[First].D;
+                Hole.bLow = Each.A == 0; Hole.bHigh = Each.B == W; Hole.bFoot = Each.J0 <= 1;
+                Hole.U0 = Hole.bLow ? U0 : Snap(U0 + Each.A * Cell, false); Hole.U1 = Hole.bHigh ? U1 : Snap(U0 + Each.B * Cell, false);
+                Hole.Z0 = Hole.bFoot ? Z0 : Snap(Z0 + Each.J0 * Cell, true); Hole.Z1 = Snap(Z0 + Each.J1 * Cell, true);
+                // A band all along the piece and no higher than a hand is long is where another trim lies.
+                if (Hole.bLow && Hole.bHigh && Hole.Z1 - Hole.Z0 < 60.) continue;
+                Is.push_back(Hole);
+            }
+        }
+    }
+    return Is;
+}
+
+/** The outline of an upright post, seen from above, counter-clockwise. Share: how far up it is cut, half way unless said. Empty when it is no post. */
+inline std::vector<FVec> Section(const std::vector<FVec>& P, const std::vector<int>& Tris, double Share = .53)
+{
+    std::vector<FVec> Cut, Hull;
+    if (P.empty() || Tris.size() < 12) return Hull;
+    double Low = 1.e9, High = -1.e9;
+    for (const int I : Tris) { Low = std::min(Low, P[I].Z); High = std::max(High, P[I].Z); }
+    const double Mid = Low + (High - Low) * Share + .37;
+    for (size_t T = 0; T + 2 < Tris.size(); T += 3)
+        for (int K = 0; K < 3; ++K)
+        {
+            const FVec A = P[Tris[T + K]], B = P[Tris[T + (K + 1) % 3]];
+            if ((A.Z < Mid) == (B.Z < Mid)) continue;
+            Cut.push_back(A + (B - A) * ((Mid - A.Z) / (B.Z - A.Z)));
+        }
+    if (Cut.size() < 6) return Hull;
+    std::sort(Cut.begin(), Cut.end(), [](const FVec& A, const FVec& B) { return A.X < B.X || (A.X == B.X && A.Y < B.Y); });
+    const auto Turn = [](const FVec& O, const FVec& A, const FVec& B) { return (A.X - O.X) * (B.Y - O.Y) - (A.Y - O.Y) * (B.X - O.X); };
+    std::vector<FVec> H(Cut.size() * 2);
+    size_t K = 0;
+    for (size_t I = 0; I < Cut.size(); ++I) { while (K >= 2 && Turn(H[K - 2], H[K - 1], Cut[I]) <= .2) --K; H[K++] = Cut[I]; }
+    for (size_t I = Cut.size() - 1, L = K + 1; I-- > 0;) { while (K >= L && Turn(H[K - 2], H[K - 1], Cut[I]) <= .2) --K; H[K++] = Cut[I]; }
+    H.resize(K > 1 ? K - 1 : 0);
+    // Corners closer than a finger are one.
+    for (const FVec& Each : H) if (Hull.empty() || (Each - Hull.back()).Size() > 1.4) Hull.push_back(Each);
+    while (Hull.size() > 1 && (Hull.front() - Hull.back()).Size() <= 1.4) Hull.pop_back();
+    if (Hull.size() < 3) Hull.clear();
+    return Hull;
+}
+
+/** Whether it is wider than its shaft there: then the map has made a foot or a head for it already. */
+inline bool Wider(const std::vector<FVec>& P, const std::vector<int>& Tris, const std::vector<FVec>& Shaft, double Share)
+{
+    const auto Reach = [](const std::vector<FVec>& Of) { double X0 = 1.e9, X1 = -1.e9, Y0 = 1.e9, Y1 = -1.e9; for (const FVec& A : Of) { X0 = std::min(X0, A.X); X1 = std::max(X1, A.X); Y0 = std::min(Y0, A.Y); Y1 = std::max(Y1, A.Y); } return Of.empty() ? 0. : (X1 - X0) + (Y1 - Y0); };
+    return Reach(Section(P, Tris, Share)) > Reach(Shaft) + 4.;
+}
+
+/** Triangles with their own corners. */
+struct FShape
+{
+    struct FCorner { FVec P, N, T; double U = 0., V = 0.; };
+    std::vector<FCorner> Corners;           // three a triangle
+    double Hand = 1.;
+
+    size_t Tris() const { return Corners.size() / 3; }
+    void Tri(FCorner A, FCorner B, FCorner C)
+    {
+        const FVec N = (C.P - A.P) ^ (B.P - A.P);
+        if (N.Size() < .002) return;
+        if ((N | (A.N + B.N + C.N)) < 0.) std::swap(B, C);      // the engine's way round
+        Corners.push_back(A); Corners.push_back(B); Corners.push_back(C);
+    }
+    void Quad(const FCorner& A, const FCorner& B, const FCorner& C, const FCorner& D) { Tri(A, B, C); Tri(A, C, D); }
+};
+
+/** A corner of an outline that is drawn along a way: how far across the wall, and how far out from it. bSoft: round there, no edge. */
+struct FKnot { double A = 0., O = 0.; bool bSoft = false; };
+/** A place on that way. Across and Out are how the outline lies there, longer than one where two ways meet at a slant; the other two are what the light sees. */
+struct FStation { FVec At, Across, Out, LitAcross, LitOut; double Along = 0.; };
+
+constexpr double Sheet = 256.;              // so many cm of a wall lie on the picture, both ways
+
+/** V0: where on the picture, in cm, the outline begins. V1: where it ends; below 0: as long as it is. */
+inline void Sweep(FShape& On, const std::vector<FStation>& Way, const std::vector<FKnot>& Line, double V0, double V1 = -1.)
+{
+    if (Way.size() < 2 || Line.size() < 2) return;
+    std::vector<double> Down(Line.size(), 0.), Na(Line.size() - 1), No(Line.size() - 1);
+    for (size_t K = 1; K < Line.size(); ++K)
+    {
+        const double Da = Line[K].A - Line[K - 1].A, Do = Line[K].O - Line[K - 1].O, L = std::max(std::sqrt(Da * Da + Do * Do), 1.e-6);
+        Down[K] = Down[K - 1] + L;
+        Na[K - 1] = -Do / L; No[K - 1] = Da / L;
+    }
+    const double Stretch = V1 >= 0. && Down.back() > 0. ? (V1 - V0) / Down.back() : 1.;
+    for (size_t S = 1; S < Way.size(); ++S)
+        for (size_t K = 1; K < Line.size(); ++K)
+        {
+            const auto Corner = [&](const FStation& At, size_t I)
+            {
+                double A = Na[K - 1], O = No[K - 1];
+                if (Line[I].bSoft && I > 0 && I + 1 < Line.size()) { A = Na[I - 1] + Na[I]; O = No[I - 1] + No[I]; }
+                FShape::FCorner C;
+                C.P = At.At + At.Across * Line[I].A + At.Out * Line[I].O;
+                C.N = (At.LitAcross * A + At.LitOut * O).Unit();
+                C.T = (Way[S].At - Way[S - 1].At).Unit();
+                C.U = At.Along / Sheet; C.V = (V0 + Down[I] * Stretch) / Sheet;
+                return C;
+            };
+            On.Quad(Corner(Way[S - 1], K - 1), Corner(Way[S], K - 1), Corner(Way[S], K), Corner(Way[S - 1], K));
+        }
+}
+/** Shuts the end of such a thing. Looks: where the end faces. */
+inline void Cap(FShape& On, const FStation& At, const std::vector<FKnot>& Line, const FVec& Looks, double V0)
+{
+    std::vector<FShape::FCorner> C;
+    for (const FKnot& K : Line) C.push_back({At.At + At.Across * K.A + At.Out * K.O, Looks, At.LitOut, (At.Along + K.O) / Sheet, (V0 + K.A) / Sheet});
+    for (size_t I = 1; I + 1 < C.size(); ++I)
+    {
+        // A fan from its last corner, which lies on the wall.
+        On.Tri(C.back(), C[I - 1], C[I]);
+    }
+}
+
+/** Where a thing is put on a wall: At on its face, Right as whoever looks at it sees it. */
+struct FSpot
+{
+    FVec At, Right, Out;
+    FVec To(double R, double U, double O) const { return At + Right * R + Up * U + Out * O; }
+};
+
+struct FCasing
+{
+    double W = 100., H = 100.;              // of the opening. At is the middle of its foot
+    bool bLeft = true, bRight = true, bTop = true, bSill = true, bHood = false;
+    double Size = 1.;                       // of the outline
+    double Deep = 7.;                       // how far it goes into the opening
+    double Past = 0.;                       // where on the picture it begins, in cm
+};
+
+/** What goes round a window: a moulded band with a groove towards its frame, a sill that sheds the water, a ledge over it. */
+inline void Casing(FShape& On, const FSpot& Is, const FCasing& How)
+{
+    const double S = How.Size, Hw = How.W * .5, V = 6. + std::fmod(How.Past * .37, 70.);
+    const std::vector<FKnot> Band = {{-1., -How.Deep}, {-1., 3.2}, {.4, 4.9, true}, {1.6, 5.3}, {7.4 * S, 5.3}, {8.3 * S, 4.6}, {8.3 * S, 3.1}, {11.4 * S, 3.1}, {12.3 * S, 2.3}, {12.3 * S, -.8}};
+    const auto Leg = [&](double Hand)       // -1 left, 1 right
+    {
+        FStation A, B;
+        A.At = Is.To(Hand * Hw, How.bSill ? -1.5 : 0., 0.); B.At = Is.To(Hand * Hw, How.H, 0.);
+        A.Across = A.LitAcross = B.LitAcross = Is.Right * Hand;
+        B.Across = How.bTop ? Is.Right * Hand + Up : Is.Right * Hand;
+        A.Out = A.LitOut = B.Out = B.LitOut = Is.Out;
+        A.Along = How.Past; B.Along = How.Past + How.H;
+        Sweep(On, {A, B}, Band, V);
+        if (!How.bTop) Cap(On, B, Band, Up, V);
+        if (!How.bSill) Cap(On, A, Band, Up * -1., V);
+    };
+    if (How.bLeft) Leg(-1.);
+    if (How.bRight) Leg(1.);
+    if (How.bTop)
+    {
+        FStation A, B;
+        A.At = Is.To(-Hw, How.H, 0.); B.At = Is.To(Hw, How.H, 0.);
+        A.Across = How.bLeft ? Up - Is.Right : Up; B.Across = How.bRight ? Up + Is.Right : Up;
+        A.LitAcross = B.LitAcross = Up;
+        A.Out = A.LitOut = B.Out = B.LitOut = Is.Out;
+        A.Along = How.Past + 40.; B.Along = A.Along + How.W;
+        Sweep(On, {A, B}, Band, V);
+        if (!How.bLeft) Cap(On, A, Band, Is.Right * -1., V);
+        if (!How.bRight) Cap(On, B, Band, Is.Right, V);
+        if (How.bHood)
+        {
+            const std::vector<FKnot> Ledge = {{0., -.8}, {0., 4.}, {1.4, 5.2, true}, {2.4, 7.6, true}, {2.8, 9.8}, {5.8, 9.8}, {6.6, 9.}, {8.2, -.8}};
+            const double Base = How.H + 11.6 * S, Reach = Hw + 12.3 * S + 3.5;
+            FStation L, R;
+            L.At = Is.To(-(How.bLeft ? Reach : Hw), Base, 0.); R.At = Is.To(How.bRight ? Reach : Hw, Base, 0.);
+            L.Across = L.LitAcross = R.Across = R.LitAcross = Up;
+            L.Out = L.LitOut = R.Out = R.LitOut = Is.Out;
+            L.Along = How.Past + 90.; R.Along = L.Along + (R.At - L.At).Size();
+            Sweep(On, {L, R}, Ledge, V + 20.);
+            Cap(On, L, Ledge, Is.Right * -1., V + 20.);
+            Cap(On, R, Ledge, Is.Right, V + 20.);
+        }
+    }
+    if (How.bSill)
+    {
+        // From under it at the wall, out over the groove the drops fall from, up its front and back into the opening, a little higher there.
+        const std::vector<FKnot> Line = {{-8., -.8}, {-8., 2.6}, {-7.2, 4., true}, {-6., 5.}, {-6., 8.4}, {-5.1, 8.4}, {-5.1, 9.8}, {-6., 9.8}, {-6., 11.2}, {-5.2, 12.}, {-1.7, 12.}, {-.7, 11.2}, {1.1, -How.Deep}};
+        const std::vector<FKnot> End = {{-8., -.8}, {-8., 2.6}, {-7.2, 4.}, {-6., 5.}, {-6., 11.2}, {-5.2, 12.}, {-1.7, 12.}, {-.7, 11.2}, {.4, 0.}, {-3., -.8}};
+        const double Reach = Hw + 12.3 * S + 3.;
+        FStation L, R;
+        L.At = Is.To(-(How.bLeft ? Reach : Hw), 0., 0.); R.At = Is.To(How.bRight ? Reach : Hw, 0., 0.);
+        L.Across = L.LitAcross = R.Across = R.LitAcross = Up;
+        L.Out = L.LitOut = R.Out = R.LitOut = Is.Out;
+        L.Along = How.Past + 150.; R.Along = L.Along + (R.At - L.At).Size();
+        Sweep(On, {L, R}, Line, Sheet * .78, Sheet * .99);
+        Cap(On, L, End, Is.Right * -1., Sheet * .84);
+        Cap(On, R, End, Is.Right, Sheet * .84);
+    }
+}
+
+/** Round a round pane. At: its middle on the wall. Pane: how large it is, Ring: how large the flat ring is that the map has round it. Glass: how far out it lies. */
+inline void Porthole(FShape& On, const FSpot& Is, double Pane, double Ring, double Glass, double Past)
+{
+    const int Sides = Ring > 90. ? 72 : Ring > 70. ? 60 : 48;
+    const double S = std::min(1., (Ring - Pane) / 20. + .1), R = Ring - Pane, F = Glass + 8.5 * (.6 + .4 * S);
+    const std::vector<FKnot> Line = {{-1.6, Glass - 1.}, {-1.6, F - 1.6}, {-1., F, true}, {.8, F + 1.2, true}, {2.6, F + 1.5}, {R * .52, F + 1.5}, {R * .52 + 1.2, F + .3, true}, {R * .52 + 1.6, F - 2.4}, {R * .52 + 3.2, F - 3.6}, {R * .86, F - 3.6}, {R * .86 + 1.4, F - 4.8, true},
+        {R + 1.6, 3.4, true}, {R + 2.2, 1.8}, {R + 2.2, -.8}};
+    std::vector<FStation> Way;
+    for (int I = 0; I <= Sides; ++I)
+    {
+        const double A = 2. * 3.14159265358979 * I / Sides;
+        FStation At;
+        At.Across = At.LitAcross = Is.Right * std::sin(A) + Up * std::cos(A);
+        At.At = Is.At + At.Across * Pane;
+        At.Out = At.LitOut = Is.Out;
+        // The picture goes round it a whole number of times.
+        At.Along = Past + Sheet * std::max(1., std::round(2. * 3.14159265358979 * Ring / Sheet)) * I / Sides;
+        Way.push_back(At);
+    }
+    Sweep(On, Way, Line, 8. + std::fmod(Past * .31, 60.));
+}
+
+/** Along the foot of a wall. Way: where it stands on the ground, from its left end to the right, each with the way the wall looks there. High and Proud in cm. */
+inline void Skirting(FShape& On, const std::vector<FVec>& Way, const std::vector<FVec>& Looks, double High, double Proud, double Past, bool bCapLeft = true, bool bCapRight = true)
+{
+    if (Way.size() < 2 || Way.size() != Looks.size()) return;
+    const std::vector<FKnot> Line = {{-3., Proud}, {High - 2.2, Proud}, {High - 1.2, Proud - .35, true}, {High - .4, Proud - 1.1, true}, {High + .5, -.6}};
+    std::vector<FStation> S;
+    double Along = Past;
+    for (size_t I = 0; I < Way.size(); ++I)
+    {
+        FStation At;
+        if (I > 0) Along += (Way[I] - Way[I - 1]).Size();
+        At.At = Way[I];
+        At.Across = At.LitAcross = Up;
+        At.Out = At.LitOut = Looks[I];
+        At.Along = Along;
+        S.push_back(At);
+    }
+    // The picture has the top of it at .52 and the ground at .74.
+    Sweep(On, S, Line, Sheet * .742, Sheet * .515);
+    const std::vector<FKnot> End = {{-3., -.6}, {-3., Proud}, {High - 2.2, Proud}, {High - .4, Proud - 1.1}, {High + .5, -.6}};
+    if (bCapLeft) Cap(On, S.front(), End, Up ^ Looks.front(), Sheet * .7);
+    if (bCapRight) Cap(On, S.back(), End, Looks.back() ^ Up, Sheet * .7);
+}
+
+/** Round a post: the same outline along every side of it, with its corners cut to fit. Base: the height its outline is counted from. */
+inline void Collar(FShape& On, const std::vector<FVec>& Outline, double Base, const std::vector<FKnot>& Line, double Past, double V0, double V1 = -1.)
+{
+    const size_t Many = Outline.size();
+    if (Many < 3) return;
+    std::vector<FVec> Side(Many);           // counter-clockwise from above: outside is to the right of the way round
+    for (size_t I = 0; I < Many; ++I) { const FVec D = Outline[(I + 1) % Many] - Outline[I]; Side[I] = FVec{D.Y, -D.X, 0.}.Unit(); }
+    const auto Slant = [&](size_t I) { const FVec &A = Side[(I + Many - 1) % Many], &B = Side[I]; return (A + B) * (1. / std::max(.3, 1. + (A | B))); };
+    double Along = Past;
+    for (size_t I = 0; I < Many; ++I)
+    {
+        const size_t J = (I + 1) % Many;
+        FStation A, B;
+        A.At = {Outline[I].X, Outline[I].Y, Base}; B.At = {Outline[J].X, Outline[J].Y, Base};
+        A.Across = A.LitAcross = B.Across = B.LitAcross = Up;
+        A.Out = Slant(I); B.Out = Slant(J);
+        // A round one is lit as if it were round.
+        const FVec &Before = Side[(I + Many - 1) % Many], &After = Side[J];
+        A.LitOut = (Before | Side[I]) > .93 ? (Before + Side[I]).Unit() : Side[I];
+        B.LitOut = (After | Side[I]) > .93 ? (After + Side[I]).Unit() : Side[I];
+        A.Along = Along; Along += (B.At - A.At).Size(); B.Along = Along;
+        Sweep(On, {A, B}, Line, V0, V1);
+    }
+}
+}

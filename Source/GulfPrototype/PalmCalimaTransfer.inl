@@ -144,21 +144,83 @@ namespace Close
         {0.88,{70.,-19.5,71.}}};
 }
 
-int32 GPalmCalimaClose = 1;
+// On the way out he does not turn to the car and back again. He faces the
+// road, a little toward the opening, brings head and chest out over the shoe
+// beside the sill, pushes off that knee, and the third step is the last one.
+namespace Leave
+{
+    static const FKey Hips[]{
+        {0.,{-41.,172.5,98.5}}, {0.05,{-41.,171.5,97.8}}, {0.1,{-39.,169.,95.9}},
+        {0.15,{-36.5,163.,93.4}}, {0.2,{-32.5,153.5,90.}}, {0.27,{-28.5,141.,83.3}},
+        {0.33,{-26.,130.5,75.2}}, {0.38,{-23.,120.,67.}}, {0.44,{-17.,108.5,58.}},
+        {0.49,{-10.,97.,52.7}}, {0.56,{0.,78.5,49.7}}, {0.62,{13.2,58.3,46.8}},
+        {0.67,{30.5,45.,42.7}}, {0.7,{36.8,33.9,41.6}}, {0.73,{39.4,22.1,40.4}},
+        {0.795,{40.3,6.8,39.7}}, {0.88,{40.2,0.,39.6}}};
+    static const FKey Spine[]{
+        {0.,{4.,0.,56.}}, {0.16,{4.,1.,56.}}, {0.25,{1.,2.,55.5}},
+        {0.355,{-6.,3.,53.5}}, {0.45,{-16.,2.,50.5}}, {0.5,{-21.,1.,49.5}},
+        {0.54,{-26.5,-1.5,48.5}}, {0.6,{-30.1,-1.1,48.}}, {0.65,{-26.5,2.,49.9}},
+        {0.7,{-22.2,2.6,52.3}}, {0.745,{-22.9,0.2,52.7}}, {0.79,{-23.1,-0.2,54.}},
+        {0.88,{-21.,0.,56.}}};
+    static const FKey Lead[]{
+        {0.,{-54.9,149.8,9.1}}, {0.15,{-54.9,149.8,9.1}}, {0.175,{-53.6,149.6,11.3}},
+        {0.2,{-51.4,149.4,13.8}}, {0.25,{-50.,138.,26.5}}, {0.3,{-38.,120.5,38.}},
+        {0.345,{-14.,101.5,45.}}, {0.385,{7.1,82.6,43.1}}, {0.408,{19.2,73.9,40.3}},
+        {0.432,{29.8,63.6,38.}}, {0.475,{40.,59.,19.8}}, {0.585,{40.,59.,19.8}},
+        {0.625,{46.7,51.7,35.1}}, {0.665,{61.4,29.9,35.}}, {0.69,{78.2,15.2,40.4}},
+        {0.71,{90.9,9.1,41.1}}, {0.74,{97.2,0.,34.}}, {0.765,{102.9,-5.,29.3}},
+        {0.82,{110.5,-9.1,23.8}}, {0.88,{111.,-9.,21.6}}};
+    static const FKey LeadTurn[]{
+        {0.,{-0.495,-0.12,0.}}, {0.15,{-0.495,-0.12,0.}}, {0.175,{-0.7,-0.12,0.}},
+        {0.205,{-1.05,-0.14,0.}}, {0.265,{-0.75,-0.3,0.}}, {0.345,{-0.2,-0.45,0.}},
+        {0.385,{-0.081,-0.421,0.}}, {0.422,{-0.399,-0.346,0.}},
+        {0.475,{-0.495,-0.22,0.}}, {0.585,{-0.495,-0.22,0.}}, {0.63,{-0.528,-0.149,0.}},
+        {0.67,{-0.167,-0.006,0.}}, {0.7,{-0.198,0.129,0.}}, {0.75,{0.214,0.116,0.}},
+        {0.8,{0.454,0.01,0.}}, {0.88,{0.29,0.,0.}}};
+    static const FKey Trail[]{
+        {0.,{-17.9,130.9,9.1}}, {0.44,{-17.9,130.9,9.1}}, {0.485,{-16.7,130.8,11.3}},
+        {0.53,{-14.5,130.7,13.8}}, {0.56,{-16.5,128.5,21.5}}, {0.59,{-3.,121.,32.}},
+        {0.62,{15.5,110.,38.8}}, {0.65,{32.1,93.5,42.6}}, {0.67,{39.,79.3,41.4}},
+        {0.69,{51.3,69.7,42.}}, {0.715,{65.4,56.4,40.1}}, {0.74,{77.3,45.3,39.5}},
+        {0.77,{90.3,32.1,35.3}}, {0.806,{102.3,16.3,28.1}}, {0.88,{111.,9.,21.6}}};
+    static const FKey TrailTurn[]{
+        {0.,{-0.495,-0.06,0.}}, {0.44,{-0.495,-0.06,0.}}, {0.485,{-0.7,-0.06,0.}},
+        {0.53,{-1.05,-0.06,0.}}, {0.57,{-0.94,-0.18,0.}}, {0.61,{-0.897,-0.3,0.}},
+        {0.64,{-0.45,-0.143,0.}}, {0.67,{0.076,-0.228,0.}}, {0.7,{0.229,-0.077,0.}},
+        {0.75,{0.169,-0.073,0.}}, {0.88,{0.1,0.,0.}}};
+    static const FKey Brace[]{
+        {0.,{-39.,192.,98.}}, {0.1,{-36.,186.,93.}}, {0.2,{-27.,172.,85.}},
+        {0.3,{-14.,151.,75.5}}, {0.38,{-6.,136.,68.5}}, {0.45,{-4.,124.,62.5}},
+        {0.54,{-12.,114.,54.5}}, {0.61,{-10.,93.,51.}}, {0.7,{26.,66.,54.}},
+        {0.795,{57.,34.,61.}}, {0.88,{70.,19.5,71.}}};
+    static const FKey Inner[]{
+        {0.,{-39.,150.,96.}}, {0.1,{-36.,150.,92.}}, {0.2,{-35.,134.,86.}},
+        {0.3,{-33.,108.,78.}}, {0.36,{-29.,97.,73.}}, {0.43,{-20.,83.,67.5}},
+        {0.545,{18.8,51.,64.}}, {0.64,{49.3,30.7,62.9}}, {0.7,{63.4,18.,65.}},
+        {0.77,{62.4,1.9,67.}}, {0.88,{70.,-19.5,71.}}};
+}
+
+int32 GPalmCalimaClose = 2;
 FAutoConsoleVariableRef CVarPalmCalimaClose(TEXT("palm.Calima.CloseStep"), GPalmCalimaClose,
-    TEXT("1 (default): beside the coupe his outside shoe comes down close to the sill, he rises over it and takes one more step to where he stands. 0: one long step from the cabin floor to that place."));
+    TEXT("1: beside the coupe his outside shoe comes down close to the sill, he rises over it and takes one more step to where he stands. 2 (default): and he leaves the car facing the road, in three steps. 0: one long step from the cabin floor to that place, and he turns to the car on the way out."));
+
+// This exit is laid out for a man who faces the road.
+bool Leaving=false;
 
 struct FWay
 {
     TConstArrayView<FKey> Hips, Spine, Lead, LeadTurn, Trail, TrailTurn, Brace, Inner;
-    bool Close;
+    FVector Mark;       // where the outside shoe is when he stands there
+    bool Close, Out;
 };
 
-FWay Way()
+FWay Way(bool Out)
 {
+    if (Out)
+        return {Leave::Hips,Leave::Spine,Leave::Lead,Leave::LeadTurn,Leave::Trail,Leave::TrailTurn,Leave::Brace,Leave::Inner,{-31.,195.,1.7},true,true};
     if (GPalmCalimaClose)
-        return {Close::Hips,Close::Spine,Close::Lead,Close::LeadTurn,Close::Trail,Close::TrailTurn,Close::Brace,Close::Inner,true};
-    return {Hips,Spine,Lead,LeadTurn,Trail,TrailTurn,Brace,Inner,false};
+        return {Close::Hips,Close::Spine,Close::Lead,Close::LeadTurn,Close::Trail,Close::TrailTurn,Close::Brace,Close::Inner,{-20.7,167.6,1.7},true,false};
+    return {Hips,Spine,Lead,LeadTurn,Trail,TrailTurn,Brace,Inner,FVector::ZeroVector,false,false};
 }
 constexpr double Level=-.495;
 
@@ -243,10 +305,13 @@ double Beside=0.;
 template <typename FLook>
 void Underfoot(const FTransform& Model, double Side, double Middle, const FLook& Look)
 {
+    Beside=0.;
     constexpr double Held=.3;       // that shoe is down
-    const FVector Ankle=Path(Close::Trail,Held,Side);
+    const FWay W=Way(Leaving);
+    if (!W.Close) return;
+    const FVector Ankle=Path(W.Trail,Held,Side);
     double Top=-UE_BIG_NUMBER;
-    for (const FVector& Spot : {Ankle,Ankle+16.7*Along(Path(Close::TrailTurn,Held,Side))})
+    for (const FVector& Spot : {Ankle,Ankle+16.7*Along(Path(W.TrailTurn,Held,Side))})
     {
         FVector At=Model.TransformPosition(FVector(Spot.X,Spot.Y,0.));
         At.Z=Middle;
@@ -255,7 +320,7 @@ void Underfoot(const FTransform& Model, double Side, double Middle, const FLook&
             Top=FMath::Max(Top,Model.InverseTransformPosition(Hit.ImpactPoint).Z);
     }
     Beside=FMath::Abs(Top)<40. ? Top : 0.;
-    UE_LOG(LogTemp,Display,TEXT("PALM_CALIMA_STEP close=%d side=%.0f ground=%.1f"),GPalmCalimaClose,Side,Beside);
+    UE_LOG(LogTemp,Display,TEXT("PALM_CALIMA_STEP close=%d out=%d side=%.0f ground=%.1f"),GPalmCalimaClose,int32(Leaving),Side,Beside);
 }
 
 // The walk ends a short way from the mark. Cover that in two steps, the
@@ -294,7 +359,7 @@ void Shuffle(UPoseableMeshComponent* Rider, FTransform& Root, const FTransform& 
         Print.Z+=FMath::Min(8.,.34*Gap)*FMath::Sin(Step*PI);
         const TCHAR* const Thigh=Leg ? TEXT("thigh_r") : TEXT("thigh_l");
         const TCHAR* const Calf=Leg ? TEXT("calf_r") : TEXT("calf_l");
-        const FVector Knee=FMath::Lerp(Bent(Joint(Thigh),Joint(Calf),Root.TransformPosition(Foot.GetLocation())),Front,Easy);
+        const FVector Knee=FMath::Lerp(Bent(Joint(Thigh),Joint(Calf),Root.TransformPosition(Foot.GetLocation())),Front,GPalmCalimaClose ? Easy*FMath::Min(1.,Gap/8.) : Easy);
         PlaceLimb(Rider,Thigh,Calf,Heel,Print-Tilt.RotateVector(Sole),Knee);
         FTransform Shoe=Rider->GetBoneTransformByName(Heel,Space);
         Shoe.SetRotation((Into*Tilt*Flat).GetNormalized());
@@ -309,7 +374,7 @@ void Shuffle(UPoseableMeshComponent* Rider, FTransform& Root, const FTransform& 
 // tyres. Whatever is still outside the car stands on that. Door and
 // Standing are how he stands beside the car, before or after. Stepped: he
 // has come there in the two steps, which end with his shoes on the ground.
-void Pose(UPoseableMeshComponent* Rider, FTransform& Root, float Side, float Phase, double Curb, bool Stepped,
+void Pose(UPoseableMeshComponent* Rider, FTransform& Root, float Side, float Phase, double Curb, bool Stepped, bool Out,
     const FTransform& Door, const TArray<FTransform>& Standing)
 {
     const float Hold=1.f-Ramp(Phase,.82f,.94f), Join=Ramp(Phase,0.f,.16f), Weight=Join*Hold;
@@ -323,16 +388,35 @@ void Pose(UPoseableMeshComponent* Rider, FTransform& Root, float Side, float Pha
         return P;
     };
     const bool Left=Side<0.f;
-    const FWay W=Way();
+    const FWay W=Way(Out);
     for (const TCHAR* Joint : {TEXT("pelvis"),TEXT("spine_01"),TEXT("head"),
                               TEXT("foot_l"),TEXT("foot_r"),TEXT("ball_l"),TEXT("ball_r")})
     {
         if (Rider->GetBoneIndex(Joint)==INDEX_NONE) return;
     }
 
+    // Up a kerb his hips follow once the first shoe is on it. Down from one
+    // they give way before that shoe has to reach the road.
+    const double Rise=Beside+(Curb-Beside)*(1.f-(Curb>Beside+3. ? Ramp(Phase,-.08f,.34f) : Ramp(Phase,.14f,.42f)));
+    const auto Carried=[&](FVector P)
+    {
+        if (!W.Close) return Outdoors(P,98.,166.);
+        P.Z+=Rise*FMath::SmoothStep(92.,140.,FMath::Abs(P.Y));
+        return P;
+    };
+    if (W.Out)
+    {
+        // Turn him to the opening about his own hips.
+        const FVector Hip=Point(TEXT("pelvis"));
+        const double Veer=FMath::DegreesToRadians(22.)*Ramp(Phase,.03f,.3f)*(1.f-Ramp(Phase,.56f,.8f));
+        Root.SetRotation(FQuat(FVector::UpVector,Side*Veer)*Root.GetRotation());
+        Root.AddToTranslation(Hip-Point(TEXT("pelvis")));
+        Rider->SetRelativeTransform(Root);
+    }
+
     // Rotate to the road before dropping below the roof rail. Translate
     // the whole rig, never the bones of the arms or legs individually.
-    Root.AddToTranslation((Outdoors(Path(W.Hips,Phase,Side),98.,166.)-Point(TEXT("pelvis")))*Weight);
+    Root.AddToTranslation((Carried(Path(W.Hips,Phase,Side))-Point(TEXT("pelvis")))*Weight);
     Rider->SetRelativeTransform(Root);
     FTransform Lumbar=Bone(TEXT("spine_01"));
     const FVector Neck=Point(TEXT("head"))-Root.TransformPosition(Lumbar.GetLocation());
@@ -375,9 +459,9 @@ void Pose(UPoseableMeshComponent* Rider, FTransform& Root, float Side, float Pha
         FTransform HeelAt=Held(Ref,Standing,Heel)*Door, BallAt=Held(Ref,Standing,Toe)*Door;
         for (FTransform* Part : {&HeelAt,&BallAt}) Part->AddToTranslation(FVector(0.,0.,Raise[1][Leg]*(Stepped ? 1.f : Ramp(Phase,0.f,.1f))));
         const FVector Stood=BallAt.GetLocation()-HeelAt.GetLocation(), Off=BallAt.GetLocation()-First;
-        const FVector Miss=Again ? BallAt.GetLocation()-FVector(-20.7,Side*167.6,Tread+Curb) : Off;
+        const FVector Miss=Again ? BallAt.GetLocation()-FVector(W.Mark.X,Side*W.Mark.Y,W.Mark.Z+Curb) : Off;
         const bool Near=Miss.SizeSquared2D()<FMath::Square(35.) && FMath::Abs(Miss.Z)<30.;
-        const double Gone=!Near ? Join : Again ? Ramp(Phase,.015f,.185f) : Outside ? Ramp(Phase,.515f,.615f) :
+        const double Gone=!Near ? Join : Again ? Ramp(Phase,.015f,W.Out ? .21f : .185f) : Outside ? Ramp(Phase,.515f,.615f) :
             W.Close ? Ramp(Phase,.2f,.32f) : Ramp(Phase,.15f,.28f);
         const double Keep=1.-Gone;
         Turn.X+=Keep*(Stood.Z/FMath::Max(1.,Stood.Size2D())-Began.X);
@@ -386,8 +470,8 @@ void Pose(UPoseableMeshComponent* Rider, FTransform& Root, float Side, float Pha
         if (Again)
         {
             // The step between the two prints. He pushes off with the ball of the foot.
-            Print.Z+=FMath::Sin(Gone*PI)*(6.+FMath::Min(8.,.35*FMath::Abs(Off.Z)));
-            Turn.X-=.62*Ramp(Phase,.02f,.11f)*(1.f-Ramp(Phase,.17f,.285f));
+            Print.Z+=FMath::Sin(Gone*PI)*(6.+FMath::Min(10.,.6*FMath::Abs(Off.Z)));
+            Turn.X-=(.62+.5*FMath::Min(1.,FMath::Abs(Off.Z)/15.))*Ramp(Phase,.02f,.11f)*(1.f-(W.Out ? Ramp(Phase,.19f,.32f) : Ramp(Phase,.17f,.285f)));
         }
         const FVector Goal=Along(Turn);
 
@@ -421,7 +505,7 @@ void Pose(UPoseableMeshComponent* Rider, FTransform& Root, float Side, float Pha
         if (Rider->GetBoneIndex(Upper)==INDEX_NONE || Rider->GetBoneIndex(Fore)==INDEX_NONE || Rider->GetBoneIndex(Hand)==INDEX_NONE) continue;
         // Never ask for more than the arm has. The elbow snapped straight.
         const FVector Shoulder=Point(Upper), Elbow=Point(Fore);
-        const FVector Ask=Outdoors(Outside ? Path(W.Brace,Phase,Side) : Path(W.Inner,Phase,Side),98.,166.)-Shoulder;
+        const FVector Ask=Carried(Path(Outside ? W.Brace : W.Inner,Phase,Side))-Shoulder;
         const double Reach=.95*(FVector::Distance(Shoulder,Elbow)+FVector::Distance(Elbow,Point(Hand)));
         PlaceLimb(Rider,Upper,Fore,Hand,Shoulder+Ask.GetClampedToMaxSize(Reach),
             FVector(-1.,Side*(Outside ? .46 : -.45),-.65),Weight);

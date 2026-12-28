@@ -8,6 +8,7 @@
 #include "PalmMapBeachWk.h"
 #include "PalmModel.h"
 #include "PalmPicture.h"
+#include "PalmViews.h"
 #include "Algo/Find.h"
 #include "Async/Async.h"
 #include "CollisionQueryParams.h"
@@ -37,6 +38,8 @@ TAutoConsoleVariable<int32> CVarKitCloth(TEXT("palm.StreetKit.Cloth"), 1, TEXT("
 
 TAutoConsoleVariable<int32> CVarKitCanopy(TEXT("palm.StreetKit.Canopy"), 1, TEXT("1 = canvas with folds, seams and tongues over the striped boards of the canopies. 0 = the boards alone."));
 TAutoConsoleVariable<int32> CVarKitStrict(TEXT("palm.StreetKit.Strict"), 1, TEXT("1 = bills, cracks and things are put only where nine points lie on one bare wall and nothing else stands, and no bill hangs twice within 12 metres. 0 = as before. Read when they are put up."));
+TAutoConsoleVariable<int32> CVarKitCanopyFar(TEXT("palm.StreetKit.CanopyFar"), 1, TEXT("1 = from where one cannot tell any more the canvas of a canopy is drawn with a fifth of its triangles. 0 = with all of them, however far it is."));
+TAutoConsoleVariable<int32> CVarKitRest(TEXT("palm.StreetKit.Rest"), 1, TEXT("1 = the renderer is not asked for a shape of which nothing stands near enough to be drawn. 0 = it is asked from everywhere in the city, as before, and finds nothing."));
 TAutoConsoleVariable<int32> CVarKitSay(TEXT("palm.StreetKit.Say"), 0, TEXT("1 = the log names every bill and every thing that was moved or left out, and why. Read when they are put up."));
 
 // The shapes in the bundle, in its order: half their size on the ground, and how high they are.
@@ -236,9 +239,9 @@ void UPalmStreetKit::Clear()
     Stage = EStage::Waits;
     LevelNow = Next = Waited = Skipped = Printed = Plastered = Cut = 0;
     Hung.Reset();
-    Canvases.Reset(); Dyed.Reset(); DyedLike.Reset(); DyedIn.Reset(); Racks.Reset(); Canopies.Reset(); Pasted.Reset(); WouldBe.Reset(); Stood.Reset();
+    Shelves.Reset(); Canvases.Reset(); Dyed.Reset(); DyedLike.Reset(); DyedIn.Reset(); Racks.Reset(); Canopies.Reset(); Pasted.Reset(); WouldBe.Reset(); Stood.Reset();
     for (int32 K = 0; K < Wrongs; ++K) Why[K] = Before[K] = 0;
-    Moved = Asked = Scars = ScarsOff = Holes = Nudged = InWall = InOther = Boards = ClothTris = 0;
+    Moved = Asked = Scars = ScarsOff = Holes = Nudged = InWall = InOther = Boards = ClothTris = ClothFar = Resting = 0;
     WetShown = -1.f;
 }
 
@@ -958,6 +961,7 @@ bool UPalmStreetKit::Sew()
     if (!Stock->bCanvas || !CVarKitCanopy.GetValueOnGameThread()) return true;
     if (Next == 0)
     {
+        bCanopyFar = CVarKitCanopyFar.GetValueOnGameThread() != 0;
         TArray<PalmStreetCanvas::FBoard> All;
         const FBox Within(FVector(Pavement - Deepest, AvenueFrom, -1000.), FVector(Pavement + 400., AvenueTo, 3000.));
         for (const TWeakObjectPtr<UInstancedStaticMeshComponent>& Each : Racks) if (Each.IsValid() && Each->IsVisible()) PalmStreetCanvas::Gather(*Each, Within, All);
@@ -993,11 +997,13 @@ bool UPalmStreetKit::Sew()
     if (Paints.Num() == 0) return false;
     const FVector Origin = Of.Boards[0].Middle;
     const uint32 Seed = HashCombine(GetTypeHash(FMath::RoundToInt32(Origin.X / 10.)), GetTypeHash(FMath::RoundToInt32(Origin.Y / 10.)));
-    const FPalmCast Cloth = PalmStreetCanvas::Sew(Of, Origin, Seed, Paints);
-    UStaticMesh* const Mesh = Cloth.Mesh(this, Paints);
+    FPalmCast Far;
+    const FPalmCast Cloth = PalmStreetCanvas::Sew(Of, Origin, Seed, Paints, &Far);
+    UStaticMesh* const Mesh = PalmStreetCanvas::Mesh(this, Cloth, Far, Paints);
     if (!Mesh) return false;
     Kept.Add(Mesh);
     ClothTris += Cloth.Tris;
+    ClothFar += Far.Tris;
     UStaticMeshComponent* const Part = NewObject<UStaticMeshComponent>(Holder, NAME_None, RF_Transient);
     Holder->AddInstanceComponent(Part);
     Part->SetMobility(EComponentMobility::Movable);
@@ -1012,6 +1018,7 @@ bool UPalmStreetKit::Sew()
     Part->SetupAttachment(Holder->GetRootComponent());
     Part->SetRelativeLocation(Origin);
     Part->SetCullDistance(16000.f);         // the boards below it look the same from there
+    Part->SetForcedLodModel(bCanopyFar ? 0 : 1);
     Part->RegisterComponent();
     Canvases.Add(Part);
     return false;
@@ -1032,6 +1039,11 @@ bool UPalmStreetKit::Build()
             Part->SetCullDistances(int32(Seen[K] * .8f), int32(Seen[K]));
             Part->AddInstances(Places[K], false, true);
             Part->RegisterComponent();
+            FShelf& Shelf = Shelves.AddDefaulted_GetRef();
+            Shelf.Part = Part;
+            Shelf.Far = Seen[K];
+            const FBox Own = Mesh->GetBoundingBox();
+            for (const FTransform& Each : Places[K]) Shelf.Box += Own.TransformBy(Each);
         }
         return false;
     }
@@ -1142,7 +1154,7 @@ bool UPalmStreetKit::Step()
         UE_LOG(LogTemp, Display, TEXT("PALM_STREET_KIT_STRICT on=%d bills_asked=%d hang=%d moved=%d left_out=%d (no_wall=%d uneven=%d turned=%d mixed=%d twin=%d crowded=%d) by_the_old_rule_wrong=%d (no_wall=%d uneven=%d turned=%d mixed=%d twin=%d crowded=%d) cracks=%d cracks_left_out=%d walls_with_holes=%d things_moved=%d things_left_out=%d old_in_wall=%d old_in_other=%d"),
             CVarKitStrict.GetValueOnGameThread(), Asked, Printed, Moved, Asked - Why[Fine], Why[NoWall], Why[Uneven], Why[Turned], Why[Mixed], Why[Twin], Why[Crowded],
             Asked - Before[Fine], Before[NoWall], Before[Uneven], Before[Turned], Before[Mixed], Before[Twin], Before[Crowded], Scars, ScarsOff, Holes, Nudged, Skipped, InWall, InOther);
-        UE_LOG(LogTemp, Display, TEXT("PALM_STREET_KIT_CANOPY canopies=%d boards=%d cloths=%d tris=%d file=%d"), Canvases.Num(), Boards, Dyed.Num(), ClothTris, Stock->bCanvas ? 1 : 0);
+        UE_LOG(LogTemp, Display, TEXT("PALM_STREET_KIT_CANOPY canopies=%d boards=%d cloths=%d tris=%d file=%d far_tris=%d far=%d"), Canvases.Num(), Boards, Dyed.Num(), ClothTris, Stock->bCanvas ? 1 : 0, ClothFar, bCanopyFar ? 1 : 0);
         bClothShown = CVarKitCloth.GetValueOnGameThread() != 0;
         bCanopyShown = true;
         Pasted.Empty(); WouldBe.Empty(); Stood.Empty();
@@ -1154,6 +1166,29 @@ bool UPalmStreetKit::Step()
     }
     default: return true;
     }
+}
+
+// A shape is one part from one end of the avenue to the other. How far each thing is drawn the graphics chip looks up for itself, but the engine, which knows the part alone, sends it
+// there in every pass and for every map of shadows, from anywhere in the city. Here it is told when there is nothing to look up. The room round it is for a camera that is
+// a frame ahead of this.
+void UPalmStreetKit::Rest(const UWorld& World)
+{
+    PalmViews::FPicture Eyes[2];
+    const int32 Many = CVarKitRest.GetValueOnGameThread() ? PalmViews::Of(World, Eyes) : 0;
+    static const IConsoleVariable* const Scale = IConsoleManager::Get().FindConsoleVariable(TEXT("r.ViewDistanceScale"));
+    const double Share = Scale ? FMath::Max(double(Scale->GetFloat()), 1.) : 1.;
+    int32 Now = 0;
+    for (const FShelf& Each : Shelves)
+    {
+        UInstancedStaticMeshComponent* const Part = Each.Part.Get();
+        if (!Part) continue;
+        bool bNear = Many == 0;
+        for (int32 E = 0; E < Many && !bNear; ++E) bNear = Each.Box.ComputeSquaredDistanceToPoint(Eyes[E].At) < FMath::Square(Each.Far * Share + 4000.);
+        if (Part->GetVisibleFlag() != bNear) Part->SetVisibility(bNear);
+        Now += bNear ? 0 : 1;
+    }
+    if ((Now > 0) != (Resting > 0)) UE_LOG(LogTemp, Display, TEXT("PALM_STREET_KIT_REST shapes=%d of=%d"), Now, Shelves.Num());
+    Resting = Now;
 }
 
 void UPalmStreetKit::Tick(float DeltaSeconds)
@@ -1178,8 +1213,14 @@ void UPalmStreetKit::Tick(float DeltaSeconds)
         bCanopyShown = bWant;
         for (const TObjectPtr<UStaticMeshComponent>& Each : Canvases) if (Each) Each->SetVisibility(bWant);
     }
+    if (const bool bWant = CVarKitCanopyFar.GetValueOnGameThread() != 0; bWant != bCanopyFar)
+    {
+        bCanopyFar = bWant;
+        for (const TObjectPtr<UStaticMeshComponent>& Each : Canvases) if (Each) Each->SetForcedLodModel(bWant ? 0 : 1);
+    }
     // The houses may be painted anew.
     if ((++Ticked & 255u) == 0u && Dyed.Num()) Dye(FMath::Max(WetShown, 0.f));
+    Rest(*World);
     if (const float Wet = FMath::Clamp(PalmCity::Now(World).Wet, 0.f, 1.f); FMath::Abs(Wet - WetShown) > .04f || (Wet <= 0.f && WetShown > 0.f))
     {
         WetShown = Wet;

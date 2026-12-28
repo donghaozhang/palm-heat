@@ -82,6 +82,15 @@ private:
         bool bCloth = false, bRound = false;    // the cloth of something round as well, whose picture lies another way
     };
     TMap<TWeakObjectPtr<UMaterialInstanceDynamic>, FTheirs> Theirs;
+    /** An awning, and the cloth it was found in. */
+    struct FHung
+    {
+        TWeakObjectPtr<UStaticMeshComponent> Part;
+        TWeakObjectPtr<UMaterialInstanceDynamic> Cloth;
+        int32 Slot = 0;
+    };
+    TArray<FHung> Hung;
+    int32 Cut = 0;                              // awnings that share their cloth with a round one, and got a piece of their own
     TArray<FFelt> Low, High;                    // along the avenue: at the foot of what stands first, and above it
     TArray<TArray<FTransform>> Places;          // by shape
     TArray<FVector> Sets;                       // where a group stands

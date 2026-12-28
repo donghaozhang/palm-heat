@@ -116,6 +116,14 @@ TAutoConsoleVariable<int32> CVarEase(TEXT("palm.ChaseCam.Ease"), 1,
     TEXT("With palm.ChaseCam 1: 1 = what the lens sees coming a moment ahead brings it nearer little by little, as sure as it is and as soon as it has to be, a guess alone never nearer than behind the ")
     TEXT("tail; it reckons with the front wheels as well, and behind a row of things it waits before it goes out again. 0 = a leap of up to four metres in a quarter of a second, as it was."),
     ECVF_Default);
+TAutoConsoleVariable<int32> CVarCorner(TEXT("palm.ChaseCam.Corner"), 1,
+    TEXT("With palm.ChaseCam.Ease 1: 1 = the lens feels for the corner of a wall or the pillar of a gate that comes across its boom until it knows when it will be there, and gives way evenly up to then. ")
+    TEXT("0 = it knows of it to a few tenths of a second only, and leaps the rest, as it was."),
+    ECVF_Default);
+TAutoConsoleVariable<int32> CVarLinger(TEXT("palm.ChaseCam.Linger"), 1,
+    TEXT("With palm.ChaseCam.Corner 1: 1 = when the player throws the view round beside a wall or a pillar, it waits a moment for the boom, which gets shorter by a third of a metre in a thirtieth of a second at the most. ")
+    TEXT("0 = the view is there at once, and the boom leaps, as it was."),
+    ECVF_Default);
 TAutoConsoleVariable<int32> CVarThin(TEXT("palm.ChaseCam.Thin"), 1,
     TEXT("1 = the trunk of a palm, a lamp post, a pole goes by between the lens and the car whatever stands beside it. 0 = only if there is room on both sides of it, as it was."),
     ECVF_Default);
@@ -184,7 +192,7 @@ bool On()
         CVarFeel->Set(FMath::Clamp(Feel, 0.f, 2.f), bFeel ? ECVF_SetByCommandline : ECVF_SetByProjectSetting);
         UE_LOG(LogPalmDriveCam, Display, TEXT("PALM_DRIVERIDE start ride=%d feel=%.2f from=%s"), CVarRide.GetValueOnGameThread(), CVarFeel.GetValueOnGameThread(),
             bRides || bFeel ? TEXT("command-line") : TEXT("config"));
-        UE_LOG(LogPalmDriveCam, Display, TEXT("PALM_BOOM start ease=%d thin=%d tail=%d blow=%d"), CVarEase.GetValueOnGameThread(), CVarThin.GetValueOnGameThread(), CVarTail.GetValueOnGameThread(), CVarBlow.GetValueOnGameThread());
+        UE_LOG(LogPalmDriveCam, Display, TEXT("PALM_BOOM start ease=%d corner=%d linger=%d thin=%d tail=%d blow=%d"), CVarEase.GetValueOnGameThread(), CVarCorner.GetValueOnGameThread(), CVarLinger.GetValueOnGameThread(), CVarThin.GetValueOnGameThread(), CVarTail.GetValueOnGameThread(), CVarBlow.GetValueOnGameThread());
     }
     return CVarOn.GetValueOnGameThread() != 0;
 }
@@ -384,7 +392,17 @@ struct FRide
     FPalmBoomEase Ease;
     PalmDriveRig::FSpring Tail;
     FName By[Looks + 1];
-    struct FSqueeze { FName By; float Soon = 0.f, Kmh = 0.f, For = 0.f, Most = 0.f, Deep = 0.f, DeepAt = 0.f; int32 Snaps = 0; bool bOn = false; } Squeeze;
+    struct FSqueeze
+    {
+        FName By; float Soon = 0.f, Kmh = 0.f, For = 0.f, Most = 0.f, Deep = 0.f, DeepAt = 0.f; int32 Snaps = 0; bool bOn = false;
+        FName Corner; float Seen = -1.f, Needs = 0.f, Early = 0.f, Left = 0.f, Aside = 0.f, Hung = 0.f; bool bCame = false;     // of palm.ChaseCam.Corner and .Linger
+    } Squeeze;
+
+    // palm.ChaseCam.Corner. Hand: how fast the player turns the view, degrees a second.
+    FPalmBoomCorner Corner;
+    FName CornerBy;
+    float HandWas = 0.f, Hand = 0.f;
+    FPalmBoomLinger Linger;                     // palm.ChaseCam.Linger
 
     PalmDriveRig::FDodge Dodge;                 // palm.ChaseCam: round what stands behind the car
 
@@ -1381,6 +1399,24 @@ void Ride(const FFacts& F, FPalmDriveCamState& S, float FrameDt, FVector& OutLoc
     R.YawWas = Now.Yaw;
     // Over the top of a wall or a crest that it would only brush it rides up a little, and down again when there is nothing just below.
     const float Lower = bNew || S.bCut ? 0.f : FMath::Max(0.f, R.Hop.X - 0.6f);
+    const bool bEase = bHeavy && CVarEase.GetValueOnGameThread() != 0, bCorner = bEase && CVarCorner.GetValueOnGameThread() != 0;
+    const bool bLinger = bCorner && !bNew && !S.bCut && !S.bLookingBack && CVarLinger.GetValueOnGameThread() != 0;
+    // How fast his hand turns the view; a throw of it is known at once.
+    const float Turn = FMath::FindDeltaAngleDegrees(R.HandWas, S.FreeYaw), Fastest = bLinger ? 360.f : 240.f, Thrown = FMath::Clamp(Turn / FMath::Max(Dt, 0.004f), -Fastest, Fastest);
+    R.Hand = !bCorner || bNew || S.bCut ? 0.f : FMath::Lerp(R.Hand, Thrown, Damp(bLinger && FMath::Abs(Thrown) > FMath::Abs(R.Hand) ? 40.f : 14.f, Dt));
+    R.HandWas = S.FreeYaw;
+    if (!bLinger) { R.Linger.Forget(); }
+    else
+    {
+        const FVector Asked = Arm(S.WallLift + Lower);
+        float Comes[FRide::Looks];
+        for (int32 I = 0; I < FRide::Looks; ++I) { Comes[I] = FMath::Min(R.Near[I], Now.Len - 1.f); }
+        R.Linger.Move(Turn, R.Short.X, Dt, R.Corner, Comes, FRide::Soon, FRide::Looks, [&](float Off)
+        {
+            return Now.Len - FMath::Max(0.35f, Room(F, Now.At, FRotator(0.f, Off, 0.f).RotateVector(Asked), Now.Len, Past));
+        });
+        Now.Yaw += R.Linger.Behind;
+    }
     float Over = 0.f, Straight = Room(F, Now.At, Arm(S.WallLift + Lower), Now.Len, Count, &Over);
     const float Hop = FMath::Min(5.f * Drives, Over > 0.f ? Lower + Over : Straight > Now.Len - 0.05f ? Lower : R.Hop.X);
     if (bNew || S.bCut) { R.Hop.Set(Hop); }
@@ -1389,16 +1425,12 @@ void Ride(const FFacts& F, FPalmDriveCamState& S, float FrameDt, FVector& OutLoc
     const FVector Back = Arm(S.WallLift + FMath::Max(0.f, R.Hop.X));
     if (R.Hop.X > 0.f) { Posts = 0; Straight = Room(F, Now.At, Back, Now.Len, Count); }
     Straight = FMath::Max(0.35f, Straight);
-    const bool bEase = bHeavy && CVarEase.GetValueOnGameThread() != 0;
     R.By[FRide::Looks] = GStops;
     // The front wheels know of the bend before the car does, and the boom comes round after it.
     const float Turning = bEase && C.Forward > 2.5f ? 0.55f * C.YawRate + 0.45f * FMath::Clamp(C.SteerRate, C.YawRate - 40.f, C.YawRate + 40.f) : C.YawRate;
-    int32 Looks = C.Speed < 0.3f && FMath::Abs(R.YawRate) < 3.f ? 0 : PalmCity::Now(F.World).Late > 0.2f ? 1 : 2;
-    if (Looks == 0) { for (float& Near : R.Near) { Near = 0.f; } }
-    for (; Looks > 0; --Looks)
+    // How much shorter it will have to be in T seconds.
+    const auto Shorter = [&](float T)
     {
-        const int32 I = R.Next; R.Next = (R.Next + 1) % FRide::Looks;
-        const float T = FRide::Soon[I];
         FVector Way = FRotator(0.f, Turning * T * 0.5f, 0.f).RotateVector(FVector(Vel.X, Vel.Y, 0.0)) * static_cast<double>(T);
         if (const double Far = Way.Size(); Far > 0.5 && F.World)
         {
@@ -1407,9 +1439,17 @@ void Ride(const FFacts& F, FPalmDriveCamState& S, float FrameDt, FVector& OutLoc
             if (F.Driver) { Params.AddIgnoredActor(F.Driver); }
             if (F.World->LineTraceSingleByChannel(Hit, Now.At * 100.0, (Now.At + Way) * 100.0, ECC_Camera, Params)) { Way *= FMath::Max(0.0, Hit.Distance * 0.01 - 0.5) / Far; }
         }
-        const float Round = bEase ? FMath::Clamp(Turning * T + (R.YawRate - Turning) * 0.45f * (1.f - FMath::Exp(-T / 0.45f)), -60.f, 60.f) : FMath::Clamp(R.YawRate * T, -45.f, 45.f);
-        const FVector Then = FRotator(0.f, Round, 0.f).RotateVector(Back);
-        R.Near[I] = Now.Len - Room(F, Now.At + Way, Then, Now.Len, Past);
+        const float Round = bEase ? FPalmBoomCorner::Round(T, Turning, R.YawRate, R.Hand) + R.Linger.Soon(T) : FMath::Clamp(R.YawRate * T, -45.f, 45.f);
+        return Now.Len - Room(F, Now.At + Way, FRotator(0.f, Round, 0.f).RotateVector(Back), Now.Len, Past);
+    };
+    int32 Looks = C.Speed < 0.3f && FMath::Abs(R.YawRate) < 3.f ? 0 : PalmCity::Now(F.World).Late > 0.2f ? 1 : 2;
+    if (R.Linger.bOn && Looks == 2) { Looks = 4; }       // for as long as he throws it
+    const int32 Feels = Looks;
+    if (Looks == 0) { for (float& Near : R.Near) { Near = 0.f; } }
+    for (; Looks > 0; --Looks)
+    {
+        const int32 I = R.Next; R.Next = (R.Next + 1) % FRide::Looks;
+        R.Near[I] = Shorter(FRide::Soon[I]);
         R.By[I] = GStops;
     }
     // Short of a wall it does not go out again over the top of it, only to look at a roof. Standing, that asks for a lift as well.
@@ -1423,14 +1463,25 @@ void Ride(const FFacts& F, FPalmDriveCamState& S, float FrameDt, FVector& OutLoc
     if (Posts > 0) { ++S.Even.Passed; }
     const float ShortWas = R.Short.X, Sight = Give;
     for (int32 I = 0; I < FRide::Looks; ++I) { Give = FMath::Max(Give, FMath::Min(R.Near[I], Now.Len - 1.f) - 3.f * FMath::Max(0.f, FRide::Soon[I] - 0.15f)); }
-    if (bNew || S.bCut) { R.Short.Set(FMath::Max(0.f, Now.Len - Reach)); R.Ease.Set(R.Short.X); R.Clear = 0.f; }
+    if (bNew || S.bCut) { R.Short.Set(FMath::Max(0.f, Now.Len - Reach)); R.Ease.Set(R.Short.X); R.Clear = 0.f; R.Corner.Forget(); }
     else if (bEase)
     {
         float Needs[FRide::Looks];
         for (int32 I = 0; I < FRide::Looks; ++I) { Needs[I] = FMath::Min(R.Near[I], Now.Len - 1.f); }
+        if (!bCorner || Feels == 0) { R.Corner.Forget(); }
+        else
+        {
+            R.Corner.Look(Needs, FRide::Soon, FRide::Looks, R.Short.X, Dt, Feels, [&](float T)
+            {
+                const float Is = FMath::Min(Shorter(T), Now.Len - 1.f);
+                if (Is > R.Short.X + 0.15f) { R.CornerBy = GStops; }
+                return Is;
+            });
+        }
         R.Ease.X = R.Short.X; R.Ease.V = R.Short.V;
-        R.Ease.Move(Sight, Needs, FRide::Soon, FRide::Looks, FMath::Max(0.f, Now.Len - F.Length * 0.5f - 0.6f), Dt);
+        R.Ease.Move(Sight, Needs, FRide::Soon, FRide::Looks, FMath::Max(0.f, Now.Len - F.Length * 0.5f - 0.6f), Dt, bCorner ? &R.Corner : nullptr);
         R.Short.X = R.Ease.X; R.Short.V = R.Ease.V;
+        if (const float Can = ShortWas + FPalmBoomLinger::Pace * Dt; R.Linger.bOn && R.Short.X > Can) { R.Short.X = Can; R.Short.V = FMath::Min(R.Short.V, FPalmBoomLinger::Pace); }
         R.Clear = R.Ease.Clear;
     }
     else if (Give > R.Short.X - 0.02f) { R.Clear = 0.f; R.Short.To(FMath::Max(0.f, Give), 18.f, Dt); }
@@ -1461,13 +1512,25 @@ void Ride(const FFacts& F, FPalmDriveCamState& S, float FrameDt, FVector& OutLoc
         }
         if (Q.bOn)
         {
-            Q.For += Dt; Q.Snaps += bPulled ? 1 : 0;
+            Q.For += Dt; Q.Snaps += bPulled ? 1 : 0; Q.Hung = FMath::Max(Q.Hung, FMath::Abs(R.Linger.Behind));
+            if (R.Corner.Known())
+            {
+                if (Q.Seen < 0.f) { Q.Seen = R.Corner.Seen; Q.Corner = R.CornerBy; Q.Aside = S.FreeYaw; }
+                Q.Needs = FMath::Max(Q.Needs, R.Corner.Needs());
+            }
+            if (!Q.bCame && Q.Seen >= 0.f && Now.Len - Straight > 0.3f) { Q.bCame = true; Q.Early = ShortWas; Q.Left = FMath::Max(0.f, Now.Len - Straight - ShortWas); }
             if (!S.bCut) { Q.Most = FMath::Max(Q.Most, FMath::Abs(R.Short.X - ShortWas)); }
             if (R.Short.X > Q.Deep) { Q.Deep = R.Short.X; Q.DeepAt = Q.For; }
             if (R.Short.X < 0.1f || S.bCut || Q.For > 20.f)
             {
-                UE_LOG(LogPalmDriveCam, Display, TEXT("PALM_BOOM id=%s kmh=%.0f by=%s ahead=%.2f deep_cm=%.0f step_cm=%.1f snaps=%d seconds=%.2f back_s=%.2f row=%.1f cut=%d ease=%d"),
-                    *F.Id, Q.Kmh, *Q.By.ToString(), Q.Soon, Q.Deep * 100.f, Q.Most * 100.f, Q.Snaps, Q.For, Q.For - Q.DeepAt, R.Ease.Row, S.bCut ? 1 : 0, bEase ? 1 : 0);
+                UE_LOG(LogPalmDriveCam, Display, TEXT("PALM_BOOM id=%s kmh=%.0f by=%s ahead=%.2f deep_cm=%.0f step_cm=%.1f snaps=%d seconds=%.2f back_s=%.2f row=%.1f cut=%d ease=%d hung=%.0f"),
+                    *F.Id, Q.Kmh, *Q.By.ToString(), Q.Soon, Q.Deep * 100.f, Q.Most * 100.f, Q.Snaps, Q.For, Q.For - Q.DeepAt, R.Ease.Row, S.bCut ? 1 : 0, bEase ? 1 : 0, Q.Hung);
+                // Of a corner: how long before it was found, how much of the way had been given by the frame in which it was there, and how much was left for that one.
+                if (Q.Seen >= 0.f)
+                {
+                    UE_LOG(LogPalmDriveCam, Display, TEXT("PALM_CORNER id=%s kmh=%.0f by=%s ahead=%.2f needs_cm=%.0f early_cm=%.0f left_cm=%.1f step_cm=%.1f came=%d free=%.0f"),
+                        *F.Id, Q.Kmh, *Q.Corner.ToString(), Q.Seen, Q.Needs * 100.f, Q.Early * 100.f, Q.Left * 100.f, Q.Most * 100.f, Q.bCame ? 1 : 0, Q.Aside);
+                }
                 Q.bOn = false;
             }
         }

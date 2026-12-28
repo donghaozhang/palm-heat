@@ -30,7 +30,7 @@ TAutoConsoleVariable<int32> CVarRoadDetailParts(TEXT("palm.RoadDetail.Parts"), 3
 const TCHAR* const Names[] = {TEXT("Road_Grain"), TEXT("Road_Mark0"), TEXT("Road_Mark1"), TEXT("Road_Mark2"), TEXT("Road_Mark3"), TEXT("Road_Kerb0"), TEXT("Road_Kerb1"), TEXT("Road_Verge")};
 constexpr int32 GrainAt = 0, MarkAt = 1, KerbAt = 5, VergeAt = 7;
 constexpr int32 Room[] = {4, 38, 34, 16};               // decals for each part
-constexpr int32 Order[] = {-14, -13, -9, -8};           // the wear of the road has -12, the map's puddles -10, the water of the rain more than any of these
+constexpr int32 Order[] = {-15, -14, -9, -8};           // the wear of the road has -13 to -11, the map's puddles -10, the water of the rain more than any of these
 constexpr double Reach[] = {5400., 4600., 5600., 5000.}, Full[] = {0., 2900., 3800., 3300.};
 constexpr double GrainTile = 200., MarkCell = 900., MarkLong = 256., MarkWide = 128.;
 // As road.py has them: the picture of a kerb looks down and so much toward the pavement, and runs from behind the stone to a hand beyond the gutter.

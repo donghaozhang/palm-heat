@@ -73,6 +73,10 @@ private:
 
     TArray<FStrip> Strips;
     TArray<FPatch> Patches;
+    TSet<FIntPoint> Shallow;        // where no patch is worth its while. The street does not change: it is asked about each place once
+    int64 Asked = 0, Spared = 0, Looked = 0;
+    double AskedFor = 0.;           // seconds; all four since the switch was last turned
+    bool bRecalls = true;
     TArray<bool> OnWalk;            // for each decal
     TSharedPtr<PalmWaterPaint::FPicture, ESPMode::ThreadSafe> Painting;
     int32 PaintSlot = INDEX_NONE, NextCell = 0, Hung = 0, Fined = 0;

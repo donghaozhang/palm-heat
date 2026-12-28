@@ -1155,6 +1155,7 @@ bool APalmVehicle::BeginCarEntry(ACharacter* Character, APlayerController* PC)
             const auto Joint=[Source](const TCHAR* Name) { return Source->GetSocketTransform(Name,RTS_Component).GetLocation(); };
             CalimaTransfer::Raise[0][0]=CalimaTransfer::Raise[0][1]=0.;        // he begins just as he stands
             CalimaTransfer::Settle(BoardingDoor,Model,1,Floor.ImpactPoint.Z,Joint,[this](const FVector& At, FHitResult& Hit) { return Surface(At,Hit); });
+            CalimaTransfer::Leaving=false;
             CalimaTransfer::Underfoot(Model,DoorSide,Floor.ImpactPoint.Z,[this](const FVector& At, FHitResult& Hit) { return Surface(At,Hit); });
             ApproachLength -= FVector::Dist(ApproachPoints.Last(1), ApproachPoints.Last());
             ApproachPoints.Last()=BoardingDoor.GetLocation();
@@ -1827,7 +1828,9 @@ bool APalmVehicle::BeginCarExit(APlayerController* PC)
     const auto LayOut = [&]
     {
         const FVector DoorAt = GExit.bFarPlace ? GExit.DoorPoint : ExitCapsule;
-        BoardingDoor = (StandingOnActor * FTransform(FRotator(0, Yaw - DoorSide * 68.f, 0), DoorAt)).GetRelativeTransform(Model);
+        // Out of the coupe to a place of his own beside the door: he faces the road all the way. Elsewhere he turns as before.
+        CalimaTransfer::Leaving = ModelId==TEXT("Calima") && GExit.Where==0 && !GExit.bFarPlace && CalimaTransfer::GPalmCalimaClose>1;
+        BoardingDoor = (StandingOnActor * FTransform(FRotator(0, CalimaTransfer::Leaving ? Yaw : Yaw - DoorSide * 68.f, 0), DoorAt)).GetRelativeTransform(Model);
         BoardingStart = (StandingOnActor * FTransform(FRotator(0, Yaw, 0), DoorAt)).GetRelativeTransform(Model);
         if (FHitResult Floor; ModelId==TEXT("Calima") && Rider && Rider->GetSkinnedAsset() &&
             Surface(DoorAt-FVector(0.,0.,Driver->GetCapsuleComponent()->GetScaledCapsuleHalfHeight()),Floor))
@@ -1850,6 +1853,7 @@ bool APalmVehicle::BeginCarExit(APlayerController* PC)
         BoardingDuration = Low ? 2.16f : 1.22f;
         if (ModelId==TEXT("Calima")) BoardingDuration=GExit.DoorMax>0.f ? 3.04f : .42f;
         ApproachFraction = Low ? .24f : .19f;
+        if (CalimaTransfer::Leaving) ApproachFraction = .14f;      // no steps to turn round in: only the door has to come home
         if (HasBoardingLegs())
         {
             PlanFootsteps();
@@ -2105,7 +2109,8 @@ void APalmVehicle::PoseBoarding(float IntoSeat)
     {
         const double Curb=BoardingDoor.GetLocation().Z-CalimaTransfer::Tread+
             CalimaTransfer::LowShoe(Rider->GetSkinnedAsset()->GetRefSkeleton(),StandingBones);
-        CalimaTransfer::Pose(Rider.Get(),Root,DoorSide,SeatPhase,FMath::Abs(Curb)<45. ? Curb : 0.,ApproachLength<=80.f,BoardingDoor,StandingBones);     // else he came from the roof
+        CalimaTransfer::Pose(Rider.Get(),Root,DoorSide,SeatPhase,FMath::Abs(Curb)<45. ? Curb : 0.,ApproachLength<=80.f,
+            BoardingPhase!=EBoardingPhase::Enter && CalimaTransfer::Leaving,BoardingDoor,StandingBones);     // else he came from the roof
     }
     Rider->RefreshBoneTransforms();
     if (Lift && GPalmBoardWalkTrace)

@@ -11,6 +11,6 @@ for at in (.5,): h += 1.1*np.exp(-((v-at)/.006)**2)-.8*np.exp(-((v-at-.011)/.004
 h += .035*(np.sin(T*u*170)*np.sign(np.sin(T*v*85))+np.sin(T*v*170)*np.sign(np.sin(T*u*85)))
 mm = 1000/S
 du = (np.roll(h, -1, 1)-np.roll(h, 1, 1))/(2*mm); dv = (np.roll(h, -1, 0)-np.roll(h, 1, 0))/(2*mm)
-n = np.dstack((-du*2.6, -dv*2.6, np.ones_like(h))); n /= np.linalg.norm(n, axis=2, keepdims=True)
+n = np.dstack((-du*4.1, -dv*4.1, np.ones_like(h))); n /= np.linalg.norm(n, axis=2, keepdims=True)
 b = oiio.ImageBuf(oiio.ImageSpec(S, S, 3, oiio.UINT8)); b.set_pixels(oiio.ROI(0, S, 0, S), (n*.5+.5).astype('f'))
-b.specmod().attribute('Compression', 'jpeg:92'); b.specmod().attribute('jpeg:subsampling', '4:4:4'); b.write(sys.argv[sys.argv.index('--')+1]); print('CLOTH', np.abs(dv*2.6).max().round(2), np.abs(dv*2.6).mean().round(3))
+b.specmod().attribute('Compression', 'jpeg:92'); b.specmod().attribute('jpeg:subsampling', '4:4:4'); b.write(sys.argv[sys.argv.index('--')+1]); print('CLOTH', np.abs(dv*4.1).max().round(2), np.abs(dv*4.1).mean().round(3))

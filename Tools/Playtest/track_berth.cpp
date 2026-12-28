@@ -56,13 +56,13 @@ void Tank(double T, double& X, double& Y, double& V)
 }
 
 // Room between the two bodies; negative: they are in each other.
-double Apart(const FTaxi& C, double X, double Y)
+double Apart(const FTaxi& C, double X, double Y, double Yaw = TankYaw, double Long = TankL, double Wide = TankW)
 {
     double Most = -1.e9;
-    for (const double A : {C.H, C.H + Pi / 2., TankYaw, TankYaw + Pi / 2.})
+    for (const double A : {C.H, C.H + Pi / 2., Yaw, Yaw + Pi / 2.})
     {
-        const auto Half = [A](double H, double Long, double Wide) { return Long * std::abs(std::cos(H - A)) + Wide * std::abs(std::sin(H - A)); };
-        Most = std::max(Most, std::abs((C.X - X) * std::cos(A) + (C.Y - Y) * std::sin(A)) - Half(C.H, L, W) - Half(TankYaw, TankL, TankW));
+        const auto Half = [A](double H, double Along, double Across) { return Along * std::abs(std::cos(H - A)) + Across * std::abs(std::sin(H - A)); };
+        Most = std::max(Most, std::abs((C.X - X) * std::cos(A) + (C.Y - Y) * std::sin(A)) - Half(C.H, L, W) - Half(Yaw, Long, Wide));
     }
     return Most;
 }
@@ -193,6 +193,55 @@ FEnd Run(bool Berths, double Y0, double Back)
     }
     return Out;
 }
+
+// Out beside somebody he passes, who rolls or stands there, when the crawler sets off. Through: he gets by him and in, and does not slow down for it.
+// At: where he is after so many seconds, for the log. Rub: the room he had to the one he passed.
+struct FBy { double Least = 1.e9, Rub = 1.e9, When = 0., Hits = 0., X = 0., Y = 0., Speed = 0.; };
+FBy Passing(bool Through, double Y0, double Speed0, double Fast, double MateY, double MateGoes, double At = 31.7)
+{
+    using F = FPalmTrackBerth;
+    constexpr double MateX = 78., MateL = 240., MateW = 95.;
+    FTaxi C;
+    C.X = Line - 229.; C.Y = Y0; C.Vy = -Speed0;
+    FBy Out;
+    double Aside = 229., Throttle = 0., Shy = 0., Pace = 1.e6, Till = -1., Look = 0., Back = 1.e9;
+    bool Is = false;            // nobody is beside him any more
+    for (double T = 28.28; T < 34.; T += 1. / 30.)
+    {
+        double X, Y, V;
+        Tank(T, X, Y, V);
+        MateY -= MateGoes / 30.;
+        const double Speed = C.Speed(), Beside = Line - C.X, Edge = Line - X - TankW - 314. * .0183, Ahead = C.Y - Y - 314. - L;
+        const double Comes = std::min(1230., V + 225.), Meets = Ahead / std::max(1., Speed + Comes), To = C.Y - MateY + MateL;
+        if (T >= Look)
+        {
+            Look = T + .1;
+            const double Has = Edge - F::Flank(Beside, -std::sin(C.H), std::cos(C.H), L, W);
+            const bool Sees = Meets <= 5. && (Ahead > 0. || T < Till) && C.Y - Y + 314. > -L && Edge < W + 20.;
+            if (Back < 1.e8 && To < -L - 160.) Is = true;
+            if (Back > 1.e8 && To < -L - (Through && Sees && Has < F::Least ? F::Tail(MateGoes) : 380.)) Back = T;
+            if (Sees)
+            {
+                Till = T + .5; Shy = F::Berth(Edge, std::min(Parked, std::clamp(W + 80. - Edge, 60., 260.)), W);
+                Pace = Is ? F::Fits(Edge, Shy, W) || F::GoesIn(Has, Beside, Shy, true) ? F::Pace(Ahead, Comes, Beside + Shy, Has) : 500.
+                    : Through && F::GetsBy(To + L + F::Tail(MateGoes), MateGoes, .5 * (Speed + Fast), Ahead, Comes) ? Fast : Edge - Beside - W > 20. ? 560. : Meets < 1. ? 0. : 500.;
+            }
+        }
+        const bool Goes = Is && T < Till;
+        Aside = Towards(Aside, !Is ? 229. : Goes ? -Shy : 0., (Goes ? F::Rate(Speed) : 120.) / 30.);
+        const double Aim = Goes ? F::Aim(Speed) : Is ? 700. : std::clamp(Speed * .7 + 200., 420., 700.);
+        const double Turn = std::remainder(std::atan2(-Aim, Line - Aside - C.X) - C.H, 2. * Pi) * 180. / Pi;
+        const double Target = std::min({T < Till ? Pace : 1.e6, Is ? 1000. : Fast, Behind(C, X, Y, Goes, Shy)}), Wants = std::clamp((Target - Speed) / 180., -1., .95);
+        Throttle = Target <= 0. && Speed < 8. ? 0. : Wants > -.6 ? Towards(Throttle, Wants, 3.4 / 30.) : Wants;
+        for (int I = 0; I < 4; ++I) C.Step(1. / 120., Throttle, std::clamp(Turn / 35., -1., 1.));
+        if (T < At) { Out.X = C.X; Out.Y = C.Y; Out.Speed = C.Speed(); }
+        const double Gap = Apart(C, X, Y);
+        if (Out.Least > 0. && Gap <= 0.) { Out.When = T; Out.Hits = C.Speed(); }
+        Out.Least = std::min(Out.Least, Gap);
+        if (Out.Least > 0.) Out.Rub = std::min(Out.Rub, Apart(C, Line + MateX, MateY, -Pi / 2., MateL, MateW));
+    }
+    return Out;
+}
 }
 
 int main()
@@ -297,5 +346,27 @@ int main()
     // Where there is room for both, or will be when they meet, that rule holds nobody up.
     assert(!F::Full(16., 91., W, -5., 3., false) && !F::Full(-28., 100., W, 0., 1., false) && F::Full(-28., 100., W, 0., 1., true) && !F::Full(-28., 100., W, -23., 1., true) && F::Full(-160., 100., W, 0., 5., false));
     assert(F::Room(500., 500., W, 60.) > 260. && F::Room(600., 250., W, 260.) < 125. && F::Room(0., 250., W, 260.) < 125. && F::Room(600., 0., W, 91.) == 91. && F::Room(0., 0., W, 91.) == 91.);
+    // Logged: abreast of one that stood at the kerb, 44 m before the crawler as that set off, he slowed down to 18 km/h, came in a second and a half later and met it with half of
+    // him still out: (-229,1503) and 487 cm/s at 29.8 s, (-202,950) at 30.8 s, and they touched at 31.73 s.
+    const FBy Slows = Passing(false, 2451., 1082., 1300., 2354., 0., 29.8), Comes = Passing(false, 2451., 1082., 1300., 2354., 0., 30.8), By = Passing(true, 2451., 1082., 1300., 2354., 0.);
+    std::printf("beside one that stands, as it was: (%.0f,%.0f) %.0f cm/s, (%.0f,%.0f), touches at %.2f s; now %.0f cm to the crawler and %.0f to the one he passed\n", Slows.X, Slows.Y, Slows.Speed, Comes.X, Comes.Y, Slows.When, By.Least, By.Rub);
+    assert(std::abs(Slows.Y - 1503.) < 40. && std::abs(Slows.Speed - 487.) < 30. && std::abs(Comes.X + 202.) < 15. && std::abs(Comes.Y - 950.) < 40. && std::abs(Slows.When - 31.73) < .15 && Slows.Least <= 0.);
+    assert(By.Least > 30. && By.Rub > 60.);
+    // And wherever the two of them are, whatever they do then: the one he passes stands or rolls, he has hardly begun or is nearly by, near the crawler or far from it.
+    int Hit[2] = {}, New = 0, Rubs = 0, Rub = 0;
+    double Hard[2] = {};
+    All = 0;
+    for (double Goes = 0.; Goes <= 700.; Goes += 100.)
+        for (double On = -500.; On <= 700.; On += 100.)
+            for (double Speed = 700.; Speed <= 1300.; Speed += 200.)
+                for (double Y0 = 1200.; Y0 <= 4800.; Y0 += 300.)
+                {
+                    FBy End[2];
+                    for (const int Is : {0, 1}) { End[Is] = Passing(Is != 0, Y0, Speed, 1300., Y0 + On, Goes); Hit[Is] += End[Is].Least <= 0.; Hard[Is] += End[Is].Least <= 0. ? std::max(0., End[Is].Hits) : 0.; }
+                    ++All; New += End[0].Least > 0. && End[1].Least <= 0.;
+                    Rub += End[1].Rub <= 0.; Rubs += End[1].Rub <= 0. && End[0].Rub > 0. && End[0].Least > 0.;
+                }
+    std::printf("%d ways to be out there: %d met it, now %d; the speed they had then adds up to %.2f of what it was; %d got by before and do not now; %d touch the one they pass instead, %d of them had touched nobody\n", All, Hit[0], Hit[1], Hard[1] / Hard[0], New, Rub, Rubs);
+    assert(Hit[1] < .55 * Hit[0] && Hard[1] < .5 * Hard[0] && New == 0 && Rubs == 0 && Rub < 10);
     std::puts("The taxi has its tail in before the crawler is there");
 }

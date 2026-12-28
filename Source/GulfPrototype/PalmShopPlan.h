@@ -546,14 +546,12 @@ inline void ShareThree(std::vector<FFront>& All)
 inline void ShareSeven(std::vector<FFront>& All)
 {
     const int Many = int(All.size());
-    // The cafe is where most chairs stand outside a door, one within sixty metres.
-    const auto Serves = [&](int I) { return All[I].Room.Gap > 0. && All[I].Room.Half > 200. && All[I].Room.Deep > 420. ? All[I].Seats : 0; };
+    // One cafe on the whole avenue: the door that has windows on either side, and of those the one with most chairs outside.
+    int Best = -1, Most = -1;
     for (int I = 0; I < Many; ++I)
-    {
-        bool bMost = Serves(I) > 11;
-        for (int J = 0; J < Many; ++J) if (J != I && std::fabs(All[J].Mid() - All[I].Mid()) < 6000. && (Serves(J) > Serves(I) || (Serves(J) == Serves(I) && J < I))) bMost = false;
-        if (bMost) All[I].Kind = Cafe;
-    }
+        if (const FRoom& Room = All[I].Room; Room.Gap > 0. && Room.Half > 200. && Room.Deep > 420.)
+            if (const int Is = int(Room.Wings.size()) * 1000 + All[I].Seats; Is > Most) { Most = Is; Best = I; }
+    if (Best >= 0) All[Best].Kind = Cafe;
     int Used[Kinds] = {};
     for (int I = 0; I < Many; ++I)
     {
@@ -563,10 +561,10 @@ inline void ShareSeven(std::vector<FFront>& All)
         const int Look = Room.Gap > 0. ? 2 : Room.Half < 120. ? 0 : Room.Half < 350. ? 1 : 3;
         static constexpr int Suits[Kinds][4] = {{-99, -99, -99, -99}, {0, 14, 20, 30}, {10, 10, 10, 10}, {10, 16, 28, 18}, {28, 18, 12, 10}, {14, 26, 16, 14}, {30, 12, 10, 0}};
         const int Before = I ? All[I - 1].Kind : -1, After = I + 1 < Many ? All[I + 1].Kind : -1;
-        int Best = Gift, Most = -999;
-        for (int K = 0; K < Kinds; ++K) if (const int Is = Suits[K][Look] - 20 * Used[K]; K != Before && K != After && Is > Most) { Most = Is; Best = K; }
-        All[I].Kind = Best;
-        ++Used[Best];
+        int Now = Gift, Top = -999;
+        for (int K = 0; K < Kinds; ++K) if (const int Is = Suits[K][Look] - 20 * Used[K]; K != Before && K != After && Is > Top) { Top = Is; Now = K; }
+        All[I].Kind = Now;
+        ++Used[Now];
     }
 }
 

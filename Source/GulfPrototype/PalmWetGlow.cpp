@@ -35,6 +35,8 @@ TAutoConsoleVariable<int32> CVarWetGlowSigns(TEXT("palm.Weather.WetGlow.Signs"),
     TEXT("1 = the neon signs over a street draw their colours on it when it is wet, with some of the streaks of the street lamps, so that there are no more of them than before. 0 = lamps alone, as before."), ECVF_Default);
 TAutoConsoleVariable<int32> CVarWetGlowDusk(TEXT("palm.Weather.WetGlow.Dusk"), 1,
     TEXT("1 = the streaks are there as soon as the sun has set, when the road is dark between what it mirrors of the sky. 0 = they come up with the night, as before."), ECVF_Default);
+TAutoConsoleVariable<int32> CVarWetGlowRest(TEXT("palm.Weather.WetGlow.Rest"), 1,
+    TEXT("1 = a streak that lies behind the camera follows him in every eighth frame only. 0 = in every one, as before."), ECVF_Default);
 
 constexpr double Reach = 6000., LongReach = 9000.;      // from the camera; the lamps of cars are told of up to the first only
 constexpr double Lift = 3.;             // above the ground: roads are not as flat as the streak
@@ -205,6 +207,13 @@ void UPalmWetGlow::Prepare(UWorld& World)
 bool UPalmWetGlow::WantsReal() const { return Waters.Num() > 0 && CVarWetGlowLong.GetValueOnGameThread() != 0 && CVarWetGlowReal.GetValueOnGameThread() != 0; }
 
 // From the lamp's foot to where the ground would have to lean three times as much as it mostly does; as wide as that is across, at the higher of lamp and eye.
+// The corner of the sheet that is farthest ahead decides, and a metre is to spare for a camera that is a frame ahead of this.
+bool UPalmWetGlow::Behind(const FVector& Foot, double Yaw, const FVector2D& Size) const
+{
+    const FVector Way = FRotator(0., Yaw, 0.).Vector(), Side(-Way.Y, Way.X, 0.);
+    return ((Foot - EyeAt[0]) | EyeAhead[0]) + FMath::Max((Way | EyeAhead[0]) * Size.X, 0.) + FMath::Abs(Side | EyeAhead[0]) * Size.Y * .5 < -100.;
+}
+
 void UPalmWetGlow::Lay(int32 I, FStreak& S, const FVector& Camera, double Away, double Yaw, float Wet)
 {
     const float Slope = FMath::Lerp(SlopeMoist, SlopeSoaked, Wet) * S.Wide, High = float(S.At.Z - S.FloorZ - Lift);
@@ -214,6 +223,9 @@ void UPalmWetGlow::Lay(int32 I, FStreak& S, const FVector& Camera, double Away, 
     const FVector Foot(S.At.X, S.At.Y, S.FloorZ + Lift);
     const FVector2D Size(FMath::Max(StreakEnd(Lamp, Eye, -FMath::Max(6. * Slope * Away * FMath::Min(1. + Steep * Steep, 3.), 1.)) * Away, 60.), FMath::Clamp(6.4 * Slope * FMath::Max(Lamp, Eye) + 24., 60., 800.));
     if (FVector::DistSquared(Foot, S.PlaceShown) < 1. && FMath::Abs(FMath::FindDeltaAngleDegrees(Yaw, S.YawShown)) < .1 && FMath::Abs(Size.X - S.SizeShown.X) < 4. && FMath::Abs(Size.Y - S.SizeShown.Y) < 2.) return;
+    // Behind the camera, where it lies and where it should lie, it follows him in every eighth frame only.
+    if (bRests && EyesNow == 1 && !S.SizeShown.IsZero() && ((Ticks + I) & 7u) != 0u && Behind(Foot, Yaw, Size) && Behind(S.PlaceShown, S.YawShown, S.SizeShown)) { ++Left; return; }
+    ++Laid;
     S.PlaceShown = Foot;
     S.YawShown = Yaw;
     S.SizeShown = Size;
@@ -504,6 +516,14 @@ void UPalmWetGlow::Step(UWorld& World, float Wet, float Dark, float DeltaTime)
     if (Eyes == 0 || !PC) { Hide(); return; }
     bShown = true;
     Time += DeltaTime;
+    if (const bool bWant = CVarWetGlowRest.GetValueOnGameThread() != 0; bWant != bRests)
+    {
+        UE_LOG(LogTemp, Display, TEXT("PALM_WETGLOW_REST was=%d frames=%u laid=%lld left=%lld"), bRests ? 1 : 0, Ticks, Laid, Left);
+        bRests = bWant;
+        Ticks = 0;
+        Laid = Left = 0;
+    }
+    ++Ticks;
     if (Eyes != EyesNow)
     {
         EyesNow = Eyes;

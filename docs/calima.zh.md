@@ -69,6 +69,8 @@ python3 Tools/Vehicles/calima_tail.py Resources/PalmDetail/Arcade/Calima.phv Res
 |开关（随改随生效）|1（默认）|0|
 |---|---|---|
 |`palm.CarJewel`|下面四样的总开关|全部还原|
+|`palm.PaintScar`|子弹打在车漆上，弹着点留一处四五厘米的凹坑、底漆和掉漆边，贴着车门走|漆面没有痕迹|
+|`palm.CarPane`|车窗每中一枪，弹着点留一朵细裂纹，玻璃照样反光；侧窗第 5 枪掉落|旧玻璃材质的粗白条|
 |`palm.CarJewel.Head`|透明罩、有厚度的黑边框、带台阶的深色灯腔、四个投射透镜和一条导光条；天暗了透镜才亮|平的白片|
 |`palm.CarJewel.Tail`|透明红罩、有厚度的黑边框、深色内衬、一条示廓导光条和一格一格的刹车灯珠，灯珠只在刹车时亮；侧标改成反光棱片，不随刹车变亮|平的红片|
 |`palm.CarJewel.Brakes`|打孔盘：同心车纹、外缘散热槽和叶片、浮动扣、盘帽；六活塞卡钳：刹车片、插销、油管、放气螺栓和车名|原来的盘和钳|

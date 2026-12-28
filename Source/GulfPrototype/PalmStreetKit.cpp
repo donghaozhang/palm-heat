@@ -34,7 +34,8 @@ namespace
 TAutoConsoleVariable<int32> CVarKit(TEXT("palm.StreetKit"), 1, TEXT("1 = things stand along the walls of the promenade, bills hang there, and its plaster has aged. 0 = as the map has it."));
 TAutoConsoleVariable<float> CVarKitGrain(TEXT("palm.StreetKit.Grain"), 1.8f, TEXT("How deep the relief of the plaster along the promenade is, times what the map says. 1 = as the map has it."));
 TAutoConsoleVariable<int32> CVarKitDirt(TEXT("palm.StreetKit.Dirt"), 1, TEXT("1 = splashes at the foot of those walls, runs under their edges and sills, cracks. 0 = none. Read when they are put up."));
-TAutoConsoleVariable<int32> CVarKitCloth(TEXT("palm.StreetKit.Cloth"), 1, TEXT("1 = the awnings of the promenade hang in folds and have dark hems. 0 = as the map has them. Read when they are put up."));
+TAutoConsoleVariable<int32> CVarKitCloth(TEXT("palm.StreetKit.Cloth"), 1, TEXT("1 = the awnings of the promenade reflect as much as canvas does. 0 = as the map has them, brighter than white paper."));
+TAutoConsoleVariable<int32> CVarKitFolds(TEXT("palm.StreetKit.Folds"), 0, TEXT("1 = those awnings have our folds in the place of their weave, too. It repeats every hand or two, and on a long awning that looks like shingles. Our own canopies hang in real ones. Read when the awnings are put up."));
 
 TAutoConsoleVariable<int32> CVarKitCanopy(TEXT("palm.StreetKit.Canopy"), 1, TEXT("1 = canvas with folds, seams and tongues over the striped boards of the canopies. 0 = the boards alone."));
 TAutoConsoleVariable<int32> CVarKitStrict(TEXT("palm.StreetKit.Strict"), 1, TEXT("1 = bills, cracks and things are put only where nine points lie on one bare wall and nothing else stands, and no bill hangs twice within 12 metres. 0 = as before. Read when they are put up."));
@@ -370,6 +371,7 @@ void UPalmStreetKit::Drape(bool bOurs)
 {
     // Cloth that is brighter than white paper in the sun shows no folds: with ours it reflects as much as canvas does.
     const bool bNow = bOurs && Folds;
+    const bool bRelief = bNow && CVarKitFolds.GetValueOnGameThread() != 0;
     const auto Shine = [bNow](UMaterialInstanceDynamic& On, float Inner, float Outer)
     {
         if (Inner > 0.f) On.SetScalarParameterValue(TEXT("Falloff Inner Brightness"), Inner * (bNow ? .80f : 1.f));
@@ -378,7 +380,7 @@ void UPalmStreetKit::Drape(bool bOurs)
     for (const auto& Each : Deeper)
         if (UTexture* Was = nullptr; Each.Key && Each.Value && Each.Key->GetTextureParameterValue(FHashedMaterialParameterInfo(TEXT("FabricMask")), Was) && Each.Key->GetTextureParameterValue(FHashedMaterialParameterInfo(TEXT("Normal")), Was))
         {
-            Each.Value->SetTextureParameterValue(TEXT("Normal"), bNow ? Folds.Get() : Was);
+            Each.Value->SetTextureParameterValue(TEXT("Normal"), bRelief ? Folds.Get() : Was);
             float Inner = 0.f, Outer = 0.f;
             Each.Key->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("Falloff Inner Brightness")), Inner);
             Each.Key->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("Falloff Brightness")), Outer);
@@ -387,7 +389,7 @@ void UPalmStreetKit::Drape(bool bOurs)
     for (const auto& Each : Theirs)
         if (UMaterialInstanceDynamic* const Own = Each.Key.Get(); Own && Each.Value.bCloth && !Each.Value.bRound && Each.Value.Relief.IsValid())
         {
-            Own->SetTextureParameterValue(TEXT("Normal"), bNow ? Folds.Get() : Each.Value.Relief.Get());
+            Own->SetTextureParameterValue(TEXT("Normal"), bRelief ? Folds.Get() : Each.Value.Relief.Get());
             Shine(*Own, Each.Value.Inner, Each.Value.Outer);
         }
 }

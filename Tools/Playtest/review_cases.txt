@@ -1,0 +1,31 @@
+# Known answers for review.py, taken from recordings of earlier builds. Short names and numbers only.
+#   python3 Tools/Playtest/review.py all Tools/Playtest/review_cases.txt --root <folder of the recordings>
+# "=> item:verdict[=number]" is what must come out; exit code 0 when every answer is matched.
+
+# steps: 15c steps in and out with one stride of 1.35 m (limit 95 cm), all the rest is in order
+poses f15c/liftRide => 上下车:过 上车接缝:过=1.0 下车接缝:过=0.6 掌距:不过=137.6 骨盆:不过=62.7 车边脚滑:过=0.1 胯竖跳:过=1.6 脚竖跳:过=4.1 门叶离身体:过=30.3 坐椅踩实的脚:未测 身体碰车壳:未测
+# 14e: four steps in or out that the log cannot answer for, three of them out of time
+poses f14e/liftStep => 上下车:不过=4 上车接缝:不过=265.5 下车接缝:不过=282.6 掌距:不过=160.2
+poses f14e/liftLeft => 上下车:不过=1
+# chairs: no foot leaves the floor and comes back; nobody gets into a car, so those items are not measured
+poses f15c/chairs => 坐椅踩实的脚:过=0 掌距:未测 上下车:未测
+
+# camera: out of the yard and round the corner to the right, one frame takes half a metre off the boom
+jumps n12a/f14a => 杆长:不过=51.0 镜头位置:不过=51.2 镜头朝向:过 根骨:未测
+# one line a second only: the boom is known, place and heading are not
+jumps f15c/liftRide => 杆长:过=6.1 镜头位置:未测 镜头朝向:未测 根骨:过=6.6
+jumps f16a/camCoast => 杆长:过=7.0 镜头位置:过=10.2 镜头朝向:过=0.9
+
+# speed: recorded at a fixed step, frame rate means nothing
+speed f15c/trafficproof f14e/liftRide => 帧率:未测
+# one run of each build: nobody can tell
+speed n13d/baseplay n13c/baseplay => start:未测 crowd:未测
+# a switch that costs 12 ms a frame, and one that saves nearly 2
+speed n13b/g14p => crowd-hzb:不过 night-hzb:不过 crowd-hw:未测 crowd-body:未测 crowd-body3:未测
+speed n13d/g14v => night-lists:过 high-split:未测 night-split:未测
+
+# pictures: a new awning is a fifth of the picture, a new window nothing at all; one follows him about and cannot be compared
+pictures photo16a/photoD photo15b/photoD => photoD/d06_awning:只列数=18.2 photoD/d03_window:只列数=0.2
+pictures photo16a/photoA photo15b/photoA => photoA/a10_duskfront:只列数=3.8 photoA/a08_eyes:未测
+# 16a past the corner of a wall four times; the script puts the car back three times, which is a cut and not a jump
+jumps f16a/camGate => 杆长:过=27.0 镜头位置:过

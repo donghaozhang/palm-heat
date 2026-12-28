@@ -403,6 +403,7 @@ struct FRide
     FName CornerBy;
     float HandWas = 0.f, Hand = 0.f;
     FPalmBoomLinger Linger;                     // palm.ChaseCam.Linger
+    float LenWas = 0.f;                         // how long the boom would have been a frame ago with nothing in its way
 
     PalmDriveRig::FDodge Dodge;                 // palm.ChaseCam: round what stands behind the car
 
@@ -1482,6 +1483,11 @@ void Ride(const FFacts& F, FPalmDriveCamState& S, float FrameDt, FVector& OutLoc
         R.Ease.Move(Sight, Needs, FRide::Soon, FRide::Looks, FMath::Max(0.f, Now.Len - F.Length * 0.5f - 0.6f), Dt, bCorner ? &R.Corner : nullptr);
         R.Short.X = R.Ease.X; R.Short.V = R.Ease.V;
         if (const float Can = ShortWas + FPalmBoomLinger::Pace * Dt; R.Linger.bOn && R.Short.X > Can) { R.Short.X = Can; R.Short.V = FMath::Min(R.Short.V, FPalmBoomLinger::Pace); }
+        // A blow draws the lens near by itself. What stands behind gets the rest of that frame, until it is in the way: the two of them together take no more than one may.
+        if (const float Drawn = R.LenWas - Now.Len, Can = ShortWas + FMath::Max(0.f, FPalmBoomLinger::Pace * Dt - Drawn); R.Rig.Blow.bGraded && Drawn > .02f && R.Short.X > Can)
+        {
+            R.Short.X = Can; R.Short.V = FMath::Min(R.Short.V, FPalmBoomLinger::Pace);
+        }
         R.Clear = R.Ease.Clear;
     }
     else if (Give > R.Short.X - 0.02f) { R.Clear = 0.f; R.Short.To(FMath::Max(0.f, Give), 18.f, Dt); }
@@ -1500,6 +1506,7 @@ void Ride(const FFacts& F, FPalmDriveCamState& S, float FrameDt, FVector& OutLoc
     }
     if (R.Short.X > 0.1f) { ++S.Even.Held; }
     S.Dist = Now.Len - R.Short.X;
+    R.LenWas = Now.Len;
     if (bHeavy)
     {
         // One line for each time it is pressed up to the car: by what, how far ahead it was seen, the largest step of one frame, and how long it takes to go out again.
@@ -2140,7 +2147,7 @@ void View(const FFacts& F, FPalmDriveCamState& S, float Dt, FMinimalViewInfo& Ou
         GLast.Mode = !bWant ? TEXT("old") : bHoodNow ? (ViewNow == 2 ? (S.bLookingBack ? TEXT("cabinback") : TEXT("cabin")) : S.bLookingBack ? TEXT("hoodback") : TEXT("hood")) :
             ViewNow >= 1 ? (S.bLookingBack ? TEXT("noroomback") : TEXT("noroom")) :
             S.bRearView ? TEXT("rear") : S.bLookingBack ? TEXT("back") : TEXT("chase");
-        GLast.Id = F.Id; GLast.Kmh = F.Kmh; GLast.Boom = bWant && !bHoodNow ? S.Dist : 0.f; GLast.Wanted = bWant && !bHoodNow ? S.Wanted : 0.f;
+        GLast.Id = F.Id; GLast.Kmh = F.Kmh; GLast.Boom = !bWant || bHoodNow ? 0.f : S.bRearView ? FMath::Max(0.f, F.Length * 0.5f - 1.f) : S.Dist; GLast.Wanted = bWant && !bHoodNow ? S.Wanted : 0.f;
         GLast.Height = !bWant ? 0.f : bHoodNow ? static_cast<float>(S.HoodLens.Z) * 0.01f : S.LensHeight;
         GLast.VFov = bWant ? VFov : 0.f; GLast.HFov = Fov;
         GLast.OffTail = FMath::FindDeltaAngleDegrees(YawOf(F.Fwd), static_cast<float>(Out.Rotation.Yaw));

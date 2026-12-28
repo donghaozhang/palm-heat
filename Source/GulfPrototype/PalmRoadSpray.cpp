@@ -182,6 +182,17 @@ bool UPalmRoadSpray::DoesSupportWorldType(const EWorldType::Type WorldType) cons
     return WorldType == EWorldType::Game || WorldType == EWorldType::PIE;
 }
 
+namespace PalmSprayShape
+{
+/** How much of a car stands on the road, 0 to 1. Of one whose wheels nobody knows: all of it. */
+float OnRoad(const APalmVehicle& Car)
+{
+    int32 Known = 0, Down = 0;
+    for (int32 I = 0; I < 4; ++I) if (FPalmRideStand Stand; FPalmRide::Stands(Car, I, Stand)) { ++Known; Down += Stand.bDown ? 1 : 0; }
+    return Known > 0 ? float(Down) / Known : 1.f;
+}
+}
+
 UStaticMeshComponent* UPalmRoadSpray::Place(UStaticMesh* Mesh, UMaterialInterface* Material)
 {
     UMaterialInstanceDynamic* const Glow = UMaterialInstanceDynamic::Create(Material, this);
@@ -382,11 +393,14 @@ void UPalmRoadSpray::Step(UWorld& World, const FVector& Camera, float Wet, float
         const FVector At = Car->GetActorLocation(), Forward = Car->GetActorForwardVector();
         const float Speed = FMath::Max(Car->GetSpeedKmh() / .036f, FMath::Abs(Car->GetSignedSpeed())), Yaw = float(Car->GetActorRotation().Yaw);
         const bool bBack = Car->GetSignedSpeed() < -100.f;
-        const float Goal = Mist.bWanted && !bBack && At.Z < Ground + PalmSprayShape::Flies ? FMath::GetMappedRangeValueClamped(FVector2f(PalmSprayShape::Slowest, PalmSprayShape::Full), FVector2f(.12f, 1.f), Speed) : 0.f;
+        const float Rolls = Mist.bWanted && !bBack && At.Z < Ground + PalmSprayShape::Flies ? FMath::GetMappedRangeValueClamped(FVector2f(PalmSprayShape::Slowest, PalmSprayShape::Full), FVector2f(.12f, 1.f), Speed) : 0.f;
+        // Near the camera the mist comes off each tyre by itself (UPalmTyres::Deep). This one is for the cars further off, and by the same rule: none from a slow one, none from one in the air.
+        const bool bDeep = UPalmTyres::Deep();
+        const float Goal = bDeep && Rolls > 0.f ? FPalmTyreDepth::ByPace(Speed * .036f) * PalmSprayShape::OnRoad(*Car) : Rolls;
         Mist.Share = FMath::FInterpConstantTo(Mist.Share, Goal, DeltaTime, Goal > Mist.Share ? 1.6f : 2.5f);
         const FVector2D Way = FVector2D(Forward).GetSafeNormal(), Right(-Way.Y, Way.X);
         Mist.NextLook -= DeltaTime;
-        if (Mist.NextLook <= 0.f && Water && Speed > 350.f && Goal > 0.f)
+        if (Mist.NextLook <= 0.f && Water && Speed > 350.f && Rolls > 0.f)
         {
             Mist.NextLook = .09f;       // under the front wheels: how deep, and has one just run into a pool?
             float Sum = 0.f;
@@ -416,7 +430,8 @@ void UPalmRoadSpray::Step(UWorld& World, const FVector& Camera, float Wet, float
             Mist.Cover = Sum;
         }
         const double Room = FVector::Dist(Camera, FVector(At.X - Way.X * 340., At.Y - Way.Y * 340., Ground + 60.));       // his own car's must not hang before the camera behind it
-        const float Glow = Light * Power * (UPalmTyres::Throws() ? .45f : 1.6f) * Mist.Share * (.45f + .75f * Mist.Cover) * float(FMath::Clamp((Room - 90.) / 330., .15, 1.));
+        const float Drawn = !UPalmTyres::Throws() ? 1.6f : bDeep ? 1.3f * float(FMath::SmoothStep(UPalmTyres::Thins, UPalmTyres::Gone, FVector::Dist(Camera, At))) : .45f;
+        const float Glow = Light * Power * Drawn * Mist.Share * (.45f + .75f * Mist.Cover) * float(FMath::Clamp((Room - 90.) / 330., .15, 1.));
         Pieces[I]->SetVisibility(Glow > .0008f);
         if (Glow <= .0008f)
         {

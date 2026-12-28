@@ -107,9 +107,9 @@ TArray<TArray<FColor>> PaintRings(bool bSmall)
 // strip, of whose width the light fills a third. At the distance it is made for, a strip is three to four points of the picture wide: narrower ones break up into dots.
 struct FSpun { double Tile, High; int32 Round, Below, Above, Count; float Short, Long, Thin, Thick, Bright, Whole; double Speed; };
 constexpr FSpun Spun[3] = {
-    {600., 210., 1, 1, 2, 22, 15.f, 30.f, .50f, .90f, .42f, 540.f, 980.},
-    {620., 170., 2, 1, 3, 216, 22.f, 42.f, 1.4f, 2.4f, .78f, 660.f, 940.},
-    {1700., 320., 2, 1, 4, 150, 40.f, 76.f, 3.4f, 5.4f, .50f, 1700.f, 900.}};
+    {600., 210., 1, 1, 2, 22, 15.f, 30.f, .50f, .90f, 1.05f, 540.f, 980.},
+    {620., 170., 2, 1, 3, 216, 22.f, 42.f, 1.4f, 2.4f, 2.5f, 660.f, 940.},
+    {1700., 320., 2, 1, 4, 150, 40.f, 76.f, 3.4f, 5.4f, 1.65f, 1700.f, 900.}};
 const FLinearColor ThreadWater(5.6f, 6.7f, 8.2f);
 constexpr double AsideX = .37, AsideY = .61;            // of a tile, from one storey to the next
 // Round a lamp: how many threads, how long and wide, for a lamp up to 11, 24 and 55 metres away. All within HaloReach of its middle, which is a little under the lamp.
@@ -118,7 +118,7 @@ constexpr FHaloKind HaloKinds[3] = {{1100., 230, 20.f, 38.f, 1.4f, 2.3f}, {2400.
 constexpr double HaloReach = 250., HaloFall = 95., HaloUnder = 50.;
 // On the ground: a disc before the camera whose drops one can tell apart, and a wide one behind it that only glints. Where their middles lie, and how far they reach.
 constexpr double NearDisc = 340., NearReach = 235., FarDisc = 1050., FarReach = 560., DripTime = .046;
-constexpr int32 NearDrops = 130, Glints = 760, RingSides = 9;
+constexpr int32 NearDrops = 130, Glints = 760, RingSides = 24;
 constexpr float PhaseLight[5] = {.62f, .40f, .26f, .13f, .50f};
 
 // Where on the picture of the spot, whose light is (1 - distance from its middle) to the power of 2.2, it is this bright.
@@ -592,7 +592,7 @@ void UPalmRain::MoveHalos(const FVector& Camera, const FVector& Ahead, bool bAlo
         FHalo& Halo = Halos[I];
         UStaticMeshComponent* const Piece = Fine[Halo0 + I];
         Halo.Share = FMath::FInterpConstantTo(Halo.Share, Halo.bWanted && Halo.Lamp.IsValid() ? 1.f : 0.f, DeltaTime, 2.f);
-        const float Glow = Halo.Size == INDEX_NONE ? 0.f : .62f * Power * Halo.Share;
+        const float Glow = Halo.Size == INDEX_NONE ? 0.f : 1.6f * Power * Halo.Share;
         Piece->SetVisibility(Glow > .004f);
         if (Glow <= .004f) continue;
         if (FMath::Abs(Glow - Halo.Shown) > .02f) { Halo.Shown = Glow; FineLooks[Halo0 + I]->SetScalarParameterValue(TEXT("Glow"), Glow); }
@@ -1041,15 +1041,15 @@ void UPalmRain::Step(UWorld& World, float Rain, float Wet, float Dark, float Del
     }
     if (bFine)
     {
-        // Without a lamp behind it rain is all but dark; the lamps bring theirs.
+        // Light falls to under two thirds at night, and so does this; any less and one saw no rain at all but round the lamps.
         TakeLamps(World, Camera, Ahead, Rain > 0.f ? Dark : 0.f);
         ShineNow += (Shine - ShineNow) * FMath::Min(1.f, 2.5f * DeltaTime);
         const float Wider = FMath::Clamp(.4663f / FMath::Tan(FMath::DegreesToRadians(.5f * FMath::Clamp(PC->PlayerCameraManager->GetFOVAngle(), 5.f, 140.f))), .6f, 2.2f);
-        MoveThreads(Hangs, Glow * FMath::Lerp(1.f, .6f, FMath::SmoothStep(.3f, .8f, Dark)), Wider, DeltaTime);
+        MoveThreads(Hangs, Glow, Wider, DeltaTime);
         MoveHalos(Camera, Ahead, PicturesNow < 2, Rain, Dark, DeltaTime);
     }
     else ShineNow = FLinearColor::Black;
-    if (bDrips) MoveDrips(World, Camera, Ahead, His, Glow * 1.6f * FMath::Lerp(1.f, .7f, FMath::SmoothStep(.3f, .8f, Dark)) * (1.f - Inside), DeltaTime);
+    if (bDrips) MoveDrips(World, Camera, Ahead, His, Glow * 3.3f * FMath::Lerp(1.f, .8f, FMath::SmoothStep(.3f, .8f, Dark)) * (1.f - Inside), DeltaTime);
     if (bFine && bDrips)
     {
         MovePuddles(World, Camera, Wet, DeltaTime);

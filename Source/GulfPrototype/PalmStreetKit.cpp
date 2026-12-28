@@ -8,6 +8,7 @@
 #include "PalmMapBeachWk.h"
 #include "PalmModel.h"
 #include "PalmPicture.h"
+#include "Algo/Find.h"
 #include "Async/Async.h"
 #include "CollisionQueryParams.h"
 #include "Components/InstancedStaticMeshComponent.h"
@@ -34,6 +35,10 @@ TAutoConsoleVariable<float> CVarKitGrain(TEXT("palm.StreetKit.Grain"), 1.8f, TEX
 TAutoConsoleVariable<int32> CVarKitDirt(TEXT("palm.StreetKit.Dirt"), 1, TEXT("1 = splashes at the foot of those walls, runs under their edges and sills, cracks. 0 = none. Read when they are put up."));
 TAutoConsoleVariable<int32> CVarKitCloth(TEXT("palm.StreetKit.Cloth"), 1, TEXT("1 = the awnings of the promenade hang in folds and have dark hems. 0 = as the map has them. Read when they are put up."));
 
+TAutoConsoleVariable<int32> CVarKitCanopy(TEXT("palm.StreetKit.Canopy"), 1, TEXT("1 = canvas with folds, seams and tongues over the striped boards of the canopies. 0 = the boards alone."));
+TAutoConsoleVariable<int32> CVarKitStrict(TEXT("palm.StreetKit.Strict"), 1, TEXT("1 = bills, cracks and things are put only where nine points lie on one bare wall and nothing else stands, and no bill hangs twice within 12 metres. 0 = as before. Read when they are put up."));
+TAutoConsoleVariable<int32> CVarKitSay(TEXT("palm.StreetKit.Say"), 0, TEXT("1 = the log names every bill and every thing that was moved or left out, and why. Read when they are put up."));
+
 // The shapes in the bundle, in its order: half their size on the ground, and how high they are.
 enum EShape : int32 { Cabinet, Can, Chest, Carton, Crate, Truck, Bottle, Caution, Gas, Tub, Sack, Shapes };
 const FVector Halves[Shapes] = {{26., 22., 112.}, {39., 28., 91.}, {27., 59., 46.}, {20., 26., 34.}, {15., 21., 26.}, {30., 35., 140.}, {14., 19., 66.}, {15., 18., 63.}, {17., 17., 55.}, {23., 32., 42.}, {23., 35., 18.}};
@@ -57,19 +62,22 @@ constexpr int32 AtTerrace = 2, AtWall = 1;     // so many of the first; from thi
 constexpr double AvenueFrom = 2500., AvenueTo = 38500., Pavement = -985., Deepest = 1650., Pace = 40.;
 constexpr double Apart = 900., ApartLow = 440., Block = 3600.;
 constexpr int32 Side = 2048, Sheet = 1024;
+constexpr double SameApart = 1200.;            // the same bill does not hang nearer than this
+const TCHAR* const WrongNames[] = {TEXT("fine"), TEXT("no_wall"), TEXT("uneven"), TEXT("turned"), TEXT("mixed"), TEXT("twin"), TEXT("crowded")};
 
 float Dice(uint32 Seed, uint32 Salt) { return ((HashCombine(Seed, Salt * 7919u + 13u) * 2654435761u) >> 8) / float(1 << 24); }
 
-bool Open(const TCHAR* File, int32 Wide, PalmPicture::EUse Use, int32 Drop, PalmPicture::FSizes& Out)
+bool Open(const TCHAR* File, int32 Wide, PalmPicture::EUse Use, int32 Drop, PalmPicture::FSizes& Out, int32 High = 0)
 {
     FImage Image;
-    if (!FImageUtils::LoadImage(*(FPaths::ProjectDir() / TEXT("Resources/PalmDetail/Street") / File), Image) || Image.SizeX != Wide || Image.SizeY != Wide || Image.NumSlices != 1) return false;
+    if (!High) High = Wide;
+    if (!FImageUtils::LoadImage(*(FPaths::ProjectDir() / TEXT("Resources/PalmDetail/Street") / File), Image) || Image.SizeX != Wide || Image.SizeY != High || Image.NumSlices != 1) return false;
     if (Image.Format != ERawImageFormat::BGRA8) Image.ChangeFormat(ERawImageFormat::BGRA8, Image.GammaSpace);
     TArray<FColor> Dots;
-    Dots.Append(Image.AsBGRA8().GetData(), Wide * Wide);
+    Dots.Append(Image.AsBGRA8().GetData(), Wide * High);
     // Occlusion, roughness, metal becomes what the city's paint reads: metal, occlusion, nothing, gloss.
     if (Drop) for (FColor& C : Dots) C = FColor(C.B, C.R, 0, 255 - C.G);
-    PalmPicture::Shrink(MoveTemp(Dots), Wide, Wide, Use, Out);
+    PalmPicture::Shrink(MoveTemp(Dots), Wide, High, Use, Out);
     for (; Drop > 0 && Out.Mips.Num() > 1; --Drop) { Out.Mips.RemoveAt(0); Out.W /= 2; Out.H /= 2; }
     return Out.Mips.Num() > 0;
 }
@@ -197,8 +205,8 @@ void Bill(FPalmModel& On, double At, double Up, double O, double HalfWide, doubl
 struct UPalmStreetKit::FStock
 {
     TArray<FPalmCast> Casts;
-    PalmPicture::FSizes Colour, Bumps, Mask, Print, Folds;
-    bool bProps = false, bPrint = false, bFolds = false;
+    PalmPicture::FSizes Colour, Bumps, Mask, Print, Folds, Canvas, Creases;
+    bool bProps = false, bPrint = false, bFolds = false, bCanvas = false;
     // What hangs on the walls, by stretch of the avenue and by the way the wall looks.
     struct FPart { FTransform At; FPalmModel Dirt, Print, Trim; };
     TMap<FIntVector, FPart> Parts;
@@ -228,6 +236,9 @@ void UPalmStreetKit::Clear()
     Stage = EStage::Waits;
     LevelNow = Next = Waited = Skipped = Printed = Plastered = Cut = 0;
     Hung.Reset();
+    Canvases.Reset(); Dyed.Reset(); DyedLike.Reset(); DyedIn.Reset(); Racks.Reset(); Canopies.Reset(); Pasted.Reset(); WouldBe.Reset(); Stood.Reset();
+    for (int32 K = 0; K < Wrongs; ++K) Why[K] = Before[K] = 0;
+    Moved = Asked = Scars = ScarsOff = Holes = Nudged = InWall = InOther = Boards = ClothTris = 0;
     WetShown = -1.f;
 }
 
@@ -272,6 +283,7 @@ bool UPalmStreetKit::Grain()
             const FBoxSphereBounds& B = Part->Bounds;
             bool bAwning = false;
             if (B.Origin.X + B.BoxExtent.X < Pavement - Deepest || B.Origin.X - B.BoxExtent.X > Pavement || B.Origin.Y < AvenueFrom || B.Origin.Y > AvenueTo) continue;
+            if (UInstancedStaticMeshComponent* const Many = Cast<UInstancedStaticMeshComponent>(Part)) Racks.Add(Many);
             for (int32 Slot = 0; Slot < Part->GetNumMaterials(); ++Slot)
             {
                 UMaterialInterface* const Was = Part->GetMaterial(Slot);
@@ -290,7 +302,12 @@ bool UPalmStreetKit::Grain()
                         FTheirs New;
                         New.bCloth = Was->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("WindIntensity")), Deep) && Was->GetTextureParameterValue(FHashedMaterialParameterInfo(TEXT("FabricMask")), Relief)
                             && Was->GetTextureParameterValue(FHashedMaterialParameterInfo(TEXT("Normal")), Relief);
-                        if (New.bCloth) New.Relief = Relief;
+                        if (New.bCloth)
+                        {
+                            New.Relief = Relief;
+                            Was->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("Falloff Inner Brightness")), New.Inner);
+                            Was->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("Falloff Brightness")), New.Outer);
+                        }
                         else if (!Was->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("Normal Intensity Layer 1")), New.Layer) || New.Layer <= 0.f) continue;
                         else Was->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("Detail Normal Intensity")), New.Detail);
                         Held = &Theirs.Add(Own, New);
@@ -348,17 +365,34 @@ bool UPalmStreetKit::Grain()
 
 void UPalmStreetKit::Drape(bool bOurs)
 {
+    // Cloth that is brighter than white paper in the sun shows no folds: with ours it reflects as much as canvas does.
+    const bool bNow = bOurs && Folds;
+    const auto Shine = [bNow](UMaterialInstanceDynamic& On, float Inner, float Outer)
+    {
+        if (Inner > 0.f) On.SetScalarParameterValue(TEXT("Falloff Inner Brightness"), Inner * (bNow ? .80f : 1.f));
+        if (Outer > 0.f) On.SetScalarParameterValue(TEXT("Falloff Brightness"), Outer * (bNow ? .72f : 1.f));
+    };
     for (const auto& Each : Deeper)
         if (UTexture* Was = nullptr; Each.Key && Each.Value && Each.Key->GetTextureParameterValue(FHashedMaterialParameterInfo(TEXT("FabricMask")), Was) && Each.Key->GetTextureParameterValue(FHashedMaterialParameterInfo(TEXT("Normal")), Was))
-            Each.Value->SetTextureParameterValue(TEXT("Normal"), bOurs && Folds ? Folds.Get() : Was);
+        {
+            Each.Value->SetTextureParameterValue(TEXT("Normal"), bNow ? Folds.Get() : Was);
+            float Inner = 0.f, Outer = 0.f;
+            Each.Key->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("Falloff Inner Brightness")), Inner);
+            Each.Key->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("Falloff Brightness")), Outer);
+            Shine(*Each.Value, Inner, Outer);
+        }
     for (const auto& Each : Theirs)
         if (UMaterialInstanceDynamic* const Own = Each.Key.Get(); Own && Each.Value.bCloth && !Each.Value.bRound && Each.Value.Relief.IsValid())
-            Own->SetTextureParameterValue(TEXT("Normal"), bOurs && Folds ? Folds.Get() : Each.Value.Relief.Get());
+        {
+            Own->SetTextureParameterValue(TEXT("Normal"), bNow ? Folds.Get() : Each.Value.Relief.Get());
+            Shine(*Own, Each.Value.Inner, Each.Value.Outer);
+        }
 }
 
 bool UPalmStreetKit::Ray(FHitResult& Hit, const FVector& A, const FVector& B) const
 {
     FCollisionQueryParams Query(SCENE_QUERY_STAT(PalmStreetKit), true);
+    Query.bReturnFaceIndex = true;
     for (int32 K = 0; K < 10; ++K)
     {
         if (!GetWorld()->LineTraceSingleByObjectType(Hit, A, B, FCollisionObjectQueryParams(ECC_WorldStatic), Query)) return false;
@@ -491,6 +525,115 @@ bool UPalmStreetKit::Feel()
     return true;
 }
 
+UPalmStreetKit::EWrong UPalmStreetKit::Bare(const FRun& Run, double At, double Up, double HalfWide, double HalfHigh, double& Depth) const
+{
+    constexpr double Off = 34.;
+    const FVector Right = Run.Right();
+    const UMaterialInterface* Stuff = nullptr;
+    double Near = 1.e9, Far = -1.e9;
+    // The middle first, then the corners: most places that are no good fail there.
+    for (const int32 K : {4, 0, 2, 6, 8, 1, 3, 5, 7})
+    {
+        const FVector A = Run.From + Right * (At + HalfWide * (K % 3 - 1)) + FVector(0., 0., Up + HalfHigh * (K / 3 - 1)) + Run.Out * Off;
+        FHitResult Hit;
+        if (!Ray(Hit, A, A - Run.Out * (Off + 9.))) return NoWall;
+        if ((Hit.ImpactNormal | Run.Out) < .996) return Turned;
+        const double D = (Hit.ImpactPoint - Run.From) | Run.Out;
+        Near = FMath::Min(Near, D);
+        Far = FMath::Max(Far, D);
+        if (Far - Near > .9 || FMath::Abs(D) > 8.) return Uneven;
+        int32 Section = 0;
+        const UMaterialInterface* const Is = Hit.FaceIndex >= 0 && Hit.GetComponent() ? Hit.GetComponent()->GetMaterialFromCollisionFaceIndex(Hit.FaceIndex, Section) : nullptr;
+        if (Is && Stuff && Is != Stuff) return Mixed;
+        if (Is) Stuff = Is;
+    }
+    Depth = Far;
+    return Fine;
+}
+
+bool UPalmStreetKit::Paste(const FRun& Run, double& At, double& Up, double HalfWide, double HalfHigh, int32 First, int32 Step, int32 Kinds, int32 Sort, int32& Is, double& Depth)
+{
+    const FVector Right = Run.Right();
+    const bool bStrict = CVarKitStrict.GetValueOnGameThread() != 0, bSay = CVarKitSay.GetValueOnGameThread() != 0;
+    const double Size = FMath::Max(HalfWide, HalfHigh);
+    const auto Spot = [&](double R, double U) { return Run.From + Right * R + FVector(0., 0., U); };
+    const auto Same = [Sort](const TArray<FPasted>& All, const FVector& P, int32 Kind) { return All.ContainsByPredicate([&](const FPasted& O) { return O.Sort == Sort && O.Is == Kind && FVector::DistSquared(O.At, P) < FMath::Square(SameApart); }); };
+    const auto Full = [&](const TArray<FPasted>& All, const FVector& P) { return All.ContainsByPredicate([&](const FPasted& O) { return (O.Out | Run.Out) > .9 && FVector::DistSquared(O.At, P) < FMath::Square(O.Half + HalfWide + 3.); }); };
+    // What the rule before this one did there, for the log.
+    ++Asked;
+    const FVector Old = Spot(At, Up);
+    EWrong Was = Bare(Run, At, Up, HalfWide, HalfHigh, Depth);
+    if (Was == Fine) Was = Full(WouldBe, Old) ? Crowded : Same(WouldBe, Old, First) ? Twin : Fine;
+    ++Before[Was];
+    WouldBe.Add({Old, Run.Out, HalfWide, Sort, First});
+    Is = First;
+    if (!bStrict) { Depth = 0.; ++Why[Fine]; return true; }
+    EWrong Now = Was;
+    for (const double Lower : {0., -14.})
+        for (const double Aside : {0., 34., -34., 68., -68., 102., -102.})
+        {
+            if (Lower < 0. && HalfHigh < 20.) break;
+            const double R = At + Aside * (HalfWide < 20. ? .5 : 1.), U = Up + Lower;
+            const EWrong Here = Aside == 0. && Lower == 0. && Was != Twin && Was != Crowded ? Was : Bare(Run, R, U, HalfWide, HalfHigh, Depth);
+            const FVector P = Spot(R, U);
+            if (Here != Fine) continue;
+            if (Full(Pasted, P)) { Now = Crowded; continue; }
+            int32 Kind = First, K = 0;
+            for (; K < Kinds && Same(Pasted, P, Kind); ++K) Kind = (Kind + Step) % Kinds;
+            if (K == Kinds) { Now = Twin; continue; }
+            Is = Kind;
+            const bool bElse = Aside != 0. || Lower != 0. || Kind != First;
+            Moved += bElse;
+            ++Why[Fine];
+            Pasted.Add({P, Run.Out, HalfWide, Sort, Kind});
+            if (bSay) UE_LOG(LogTemp, Display, TEXT("PALM_STREET_KIT_BILL sort=%d is=%d at=%.0f,%.0f,%.0f half=%.0f first=%s moved=%.0f,%.0f was=%d off=%.1f"), Sort, Kind, P.X, P.Y, P.Z, Size, WrongNames[Was], R - At, U - Up, First, Depth);
+            At = R;
+            Up = U;
+            return true;
+        }
+    ++Why[Now == Fine ? Crowded : Now];
+    if (bSay) UE_LOG(LogTemp, Display, TEXT("PALM_STREET_KIT_BILL sort=%d left out at=%.0f,%.0f,%.0f why=%s"), Sort, Old.X, Old.Y, Old.Z, WrongNames[Now]);
+    return false;
+}
+
+void UPalmStreetKit::Reach(const FRun& Run, double Up, TArray<FVector2D>& Into) const
+{
+    Into.Reset();
+    if (!CVarKitStrict.GetValueOnGameThread()) { Into.Add(FVector2D(0., Run.Long)); return; }
+    const FVector Right = Run.Right();
+    const int32 Many = FMath::Max(1, FMath::CeilToInt32(Run.Long / 30.));
+    const double Wide = Run.Long / Many;
+    bool bOpen = false;
+    for (int32 K = 0; K < Many; ++K)
+    {
+        FHitResult Hit;
+        const FVector A = Run.From + Right * (Wide * (K + .5)) + FVector(0., 0., Up) + Run.Out * 30.;
+        const bool bThere = Ray(Hit, A, A - Run.Out * 36.) && (Hit.ImpactNormal | Run.Out) > .985 && FMath::Abs((Hit.ImpactPoint - Run.From) | Run.Out) < 3.;
+        if (bThere && !bOpen) Into.Add(FVector2D(Wide * K, Wide * (K + 1)));
+        else if (bThere) Into.Last().Y = Wide * (K + 1);
+        bOpen = bThere;
+    }
+}
+
+bool UPalmStreetKit::Meets(const FVector& Ground, const FVector& Half, float Yaw) const
+{
+    const FQuat Turn(FRotator(0., Yaw, 0.));
+    const FVector X = Turn.GetAxisX(), Y = Turn.GetAxisY();
+    for (const FStood& Each : Stood)
+    {
+        if (Ground.Z > Each.At.Z + Each.Half.Z - 2. || Each.At.Z > Ground.Z + Half.Z - 2.) continue;       // one on the other
+        const FVector To = Each.At - Ground;
+        if (To.SizeSquared2D() > FMath::Square(Half.Size2D() + Each.Half.Size2D())) continue;
+        const FQuat Other(FRotator(0., Each.Yaw, 0.));
+        const FVector A = Other.GetAxisX(), B = Other.GetAxisY();
+        bool bApart = false;
+        for (const FVector& N : {X, Y, A, B})
+            bApart |= FMath::Abs(To | N) > FMath::Abs(X | N) * Half.X + FMath::Abs(Y | N) * Half.Y + FMath::Abs(A | N) * Each.Half.X + FMath::Abs(B | N) * Each.Half.Y - .4;
+        if (!bApart) return true;
+    }
+    return false;
+}
+
 bool UPalmStreetKit::Free(const FVector& Ground, const FVector& Half, float Yaw) const
 {
     FCollisionQueryParams Query(SCENE_QUERY_STAT(PalmStreetKitFree), false);
@@ -512,6 +655,17 @@ bool UPalmStreetKit::Free(const FVector& Ground, const FVector& Half, float Yaw)
             if (!Shape || !Shape->GetStaticMesh() || Shape->GetStaticMesh()->GetBounds().BoxExtent.Z > 24. || K == 5) return false;
             Query.AddIgnoredComponent(Part);
         }
+    // All round it, at its foot and near its top: nothing may reach into it.
+    if (CVarKitStrict.GetValueOnGameThread())
+    {
+        const FVector Ax = Turn.GetAxisX() * Half.X, Ay = Turn.GetAxisY() * Half.Y;
+        for (const double Tall : {5., FMath::Max(8., Half.Z * .9)})
+        {
+            const FVector C[] = {Ground + Ax + Ay, Ground + Ax - Ay, Ground - Ax - Ay, Ground - Ax + Ay};
+            for (int32 I = 0; I < 4; ++I)
+                if (Ray(Hit, C[I] + FVector(0., 0., Tall), C[(I + 1) % 4] + FVector(0., 0., Tall))) return false;
+        }
+    }
     // Whoever walks along there keeps his way.
     TArray<PalmBeachWalk::FStretch, TInlineAllocator<16>> Ways;
     PalmBeachWalk::Stretches(Ground, 400., Ways);
@@ -530,28 +684,66 @@ bool UPalmStreetKit::Set(const FRun& Run, double At, int32 Which, uint32 Seed)
     const FVector Right = Run.Right();
     const float Faces = Run.Out.Rotation().Yaw - 90.f;
     const double Flip = Dice(Seed, 3) < .5f ? -1. : 1.;
+    const bool bStrict = CVarKitStrict.GetValueOnGameThread() != 0, bSay = CVarKitSay.GetValueOnGameThread() != 0;
     FHitResult Hit;
     bool bLast = false;
-    int32 Stood = 0;
+    int32 Many = 0;
     double Rise = 0.;
+    FVector2D Shift(0., 0.);            // of what stands on the ground, for what stands on it
     for (const FPiece& Each : Groups[Which])
     {
         const FVector Half = Halves[Each.Shape] * Each.Size;
-        const FVector Spot = Run.From + Right * (At + Each.R * Flip) + Run.Out * Each.O;
-        const float Yaw = Faces + Each.Yaw * float(Flip) + (Dice(Seed, 20u + Stood) - .5f) * 7.f;
+        const float Yaw = Faces + Each.Yaw * float(Flip) + (Dice(Seed, 20u + Many) - .5f) * 7.f;
+        const FQuat Turn(FRotator(0., Yaw, 0.));
+        // As far as it reaches towards the wall behind it, however it is turned.
+        const double Deep = FMath::Abs(Turn.GetAxisX() | Run.Out) * Half.X + FMath::Abs(Turn.GetAxisY() | Run.Out) * Half.Y;
+        const auto Place = [&](double R, double O) { return Run.From + Right * (At + Each.R * Flip + R) + Run.Out * (Each.O + O); };
+        const auto Stands = [&](const FVector& Spot, double R)
+        {
+            const double X = At + Each.R * Flip + R;
+            return X > 8. && X < Run.Long - 8. && Ray(Hit, Spot + FVector(0., 0., 70.), Spot - FVector(0., 0., 30.)) && Hit.ImpactNormal.Z > .985 && FMath::Abs(Hit.ImpactPoint.Z - Run.From.Z) < 14.;
+        };
         if (Each.U <= 0.)
         {
-            bLast = At + Each.R * Flip > 8. && At + Each.R * Flip < Run.Long - 8. && Ray(Hit, Spot + FVector(0., 0., 70.), Spot - FVector(0., 0., 30.)) && Hit.ImpactNormal.Z > .985 && FMath::Abs(Hit.ImpactPoint.Z - Run.From.Z) < 14.
-                && Free(Hit.ImpactPoint, Half, Yaw);
+            const FVector Old = Place(0., 0.);
+            const bool bInWall = Deep > Each.O + .5, bInOther = Meets(FVector(Old.X, Old.Y, Run.From.Z), Half, Yaw);
+            InWall += bInWall;
+            InOther += bInOther;
+            Shift = FVector2D(0., 0.);
+            bLast = false;
+            if (!bStrict) bLast = Stands(Old, 0.) && Free(Hit.ImpactPoint, Half, Yaw);
+            else
+            {
+                const double Off = FMath::Max(0., Deep + 1.2 - Each.O);
+                for (const double Out : {0., 6., 13.})
+                {
+                    for (const double Aside : {0., 9., -9., 18., -18., 30., -30.})
+                    {
+                        const FVector Spot = Place(Aside, Off + Out);
+                        if (!Stands(Spot, Aside) || Meets(Hit.ImpactPoint, Half, Yaw) || !Free(Hit.ImpactPoint, Half, Yaw)) continue;
+                        Shift = FVector2D(Aside, Off + Out);
+                        bLast = true;
+                        break;
+                    }
+                    if (bLast) break;
+                }
+                const bool bNudged = bLast && (Shift.X != 0. || Shift.Y > .5);
+                Nudged += bNudged;
+                if (bSay && (!bLast || bNudged || bInWall || bInOther))
+                    UE_LOG(LogTemp, Display, TEXT("PALM_STREET_KIT_THING shape=%d group=%d at=%.0f,%.0f in_wall=%d in_other=%d %s by=%.0f,%.0f"), Each.Shape, Which, Old.X, Old.Y, bInWall ? 1 : 0, bInOther ? 1 : 0, bLast ? TEXT("moved") : TEXT("left out"), Shift.X, Shift.Y);
+            }
             Rise = Hit.ImpactPoint.Z;
             if (!bLast) ++Skipped;
         }
         if (!bLast) continue;
-        Places[Each.Shape].Add(FTransform(FRotator(0., Yaw, 0.), FVector(Spot.X, Spot.Y, Rise + Each.U), FVector(Each.Size)));
-        ++Stood;
+        const FVector Spot = Place(Shift.X, Shift.Y), Foot(Spot.X, Spot.Y, Rise + Each.U);
+        if (bStrict && Each.U > 0. && Meets(Foot, Half, Yaw)) { ++Skipped; continue; }
+        Places[Each.Shape].Add(FTransform(FRotator(0., Yaw, 0.), Foot, FVector(Each.Size)));
+        Stood.Add({Foot, Half, Yaw});
+        ++Many;
     }
-    if (Stood) Sets.Add(Run.From + Right * At);
-    return Stood > 0;
+    if (Many) Sets.Add(Run.From + Right * At);
+    return Many > 0;
 }
 
 void UPalmStreetKit::Hems()
@@ -633,6 +825,7 @@ void UPalmStreetKit::Dress()
     Places.SetNum(Shapes);
     int32 Turns[2] = {0, 0};
     const bool bDirt = CVarKitDirt.GetValueOnGameThread() != 0;
+    const double Tries[] = {0., 55., -55., 110., -110.};
     for (const FRun& Run : Runs)
     {
         const uint32 Seed = HashCombine(GetTypeHash(FMath::RoundToInt32(Run.From.X / 40.)), GetTypeHash(FMath::RoundToInt32(Run.From.Y / 40.)));
@@ -655,19 +848,37 @@ void UPalmStreetKit::Dress()
             FPalmModel& On = Part->Dirt;
             On.Origin = Origin;
             const double Thrown = PalmFrontStains::High(EPalmStain::Splash), Tall = FMath::Min(Run.Top - 1., Thrown), Drop = PalmFrontStains::High(EPalmStain::Runs);
-            if (Tall > 10.) Stain(On, FVector(0., Tall, .9), Run.Long, Tall, EPalmStain::Splash, Past, 1. - Tall / Thrown, 1.);
+            TArray<FVector2D> Bits;
+            if (Tall > 10.)
+            {
+                Reach(Run, FMath::Min(14., Tall * .5), Bits);
+                Holes += Bits.Num() != 1 || Bits[0].X > 0. || Bits[0].Y < Run.Long - .5;
+                for (const FVector2D& Bit : Bits) Stain(On, FVector(Bit.X, Tall, .9), Bit.Y - Bit.X, Tall, EPalmStain::Splash, Past + Bit.X, 1. - Tall / Thrown, 1.);
+            }
             // Under an edge that stands in the rain. The wall that goes on up to the ceiling has a roof over it.
             if (Run.Top < 330.)
             {
                 const double Long = FMath::Min(Run.Top - 2., Drop) * (Run.bSill ? .8 : 1.);
-                if (Long > 14.) Stain(On, FVector(0., Run.Top - .5, 1.2), Run.Long, Long, EPalmStain::Runs, Past + 131., 0., Long / Drop);
-                if (Run.bSill) for (const double At : {9., Run.Long - 9.}) Scar(On, At, Run.Top - .5, 1.5, 12., Run.Top - 3., EPalmStain::Drip, int32(Seed % 4u) + (At > 10. ? 1 : 0));
+                Reach(Run, Run.Top - FMath::Min(9., Run.Top * .3), Bits);
+                if (Long > 14.) for (const FVector2D& Bit : Bits) Stain(On, FVector(Bit.X, Run.Top - .5, 1.2), Bit.Y - Bit.X, Long, EPalmStain::Runs, Past + 131. + Bit.X, 0., Long / Drop);
+                if (Run.bSill) for (const double At : {9., Run.Long - 9.}) if (Bits.ContainsByPredicate([At](const FVector2D& Bit) { return Bit.X < At && At < Bit.Y; })) Scar(On, At, Run.Top - .5, 1.5, 12., Run.Top - 3., EPalmStain::Drip, int32(Seed % 4u) + (At > 10. ? 1 : 0));
             }
             for (double At = 120. + 260. * Dice(Seed, 1); At < Run.Long - 60. && Run.Top > 190.; At += 420. + 380. * Dice(Seed, 2))
             {
                 const uint32 Own = HashCombine(Seed, uint32(At));
                 const double Up = FMath::Lerp(105., FMath::Min(Run.Top - 8., 300.), double(Dice(Own, 1)));
-                Scar(On, At, Up, 1.5, 50., 200., Dice(Own, 2) < .55f ? EPalmStain::Crack : EPalmStain::Damp, int32(Own % 2u));
+                const EPalmStain Kind = Dice(Own, 2) < .55f ? EPalmStain::Crack : EPalmStain::Damp;
+                const double Tall2 = FMath::Min(200., PalmFrontStains::High(Kind)) * .5;
+                double Depth = 0., Aside = 0.;
+                // It may not run over a frame, round a corner or across a door.
+                if (CVarKitStrict.GetValueOnGameThread())
+                {
+                    const double* const Good = Algo::FindByPredicate(Tries, [&](double D) { return Bare(Run, At + D, Up - Tall2, 44., Tall2 - 4., Depth) == Fine; });
+                    if (!Good) { ++ScarsOff; continue; }
+                    Aside = *Good;
+                }
+                ++Scars;
+                Scar(On, At + Aside, Up, Depth + 1.5, 50., 200., Kind, int32(Own % 2u));
             }
         }
         // Bills and notices, where a bare wall is high enough and somebody comes by.
@@ -681,9 +892,11 @@ void UPalmStreetKit::Dress()
                 const int32 Many = 1 + int32(Dice(Own, 1) * 2.9f), First = int32(Own % 8u);
                 for (int32 K = 0; K < Many && At + K * 66. < Run.Long - 34.; ++K)
                 {
-                    const int32 Is = (First + K * 3) % 8;
+                    int32 Is = 0;
+                    double Here = At + K * 66., Up = FMath::Min(142., Run.Top - 50.) + 5. * (Dice(Own, 8u + K) - .5f), Depth = 0.;
+                    if (!Paste(Run, Here, Up, 30., 45., (First + K * 3) % 8, 3, 8, 0, Is, Depth)) continue;
                     const FVector2f A((Is % 4) * .25f + .002f, (Is / 4) * .375f + .002f), B((Is % 4 + 1) * .25f - .002f, (Is / 4 + 1) * .375f - .002f);
-                    Bill(On, At + K * 66., FMath::Min(142., Run.Top - 50.) + 5. * (Dice(Own, 8u + K) - .5f), 1.9 + .1 * K, 30., 45., A, B, (Dice(Own, 12u + K) - .5f) * .05f, .5f + 3.2f * Dice(Own, 16u + K));
+                    Bill(On, Here, Up, Depth + 1.9 + .1 * K, 30., 45., A, B, (Dice(Own, 12u + K) - .5f) * .05f, .5f + 3.2f * Dice(Own, 16u + K));
                     ++Printed;
                 }
             }
@@ -692,10 +905,12 @@ void UPalmStreetKit::Dress()
             for (double At = 60. + 300. * Dice(Seed, 5); At < Run.Long - 20.; At += 380. + 900. * Dice(Seed, 6))
             {
                 const uint32 Own = HashCombine(Seed, uint32(At) + 33u);
-                const int32 Is = int32(Own % 16u);
+                int32 Is = 0;
+                double Here = At, Up = FMath::Min(Run.Top - 14., 40. + 60. * Dice(Own, 2)), Depth = 0.;
+                if (!Paste(Run, Here, Up, 6.5, 6.5, int32(Own % 16u), 5, 16, 1, Is, Depth)) continue;
                 const FVector2f A((Is % 8) * .125f + .002f, .75f + (Is / 8) * .125f + .002f);
                 Part->Print.Origin = Origin;
-                Bill(Part->Print, At, FMath::Min(Run.Top - 14., 40. + 60. * Dice(Own, 2)), 1.9, 6.5, 6.5, A, A + FVector2f(.121f, .121f), (Dice(Own, 3) - .5f) * .5f, .1f);
+                Bill(Part->Print, Here, Up, Depth + 1.9, 6.5, 6.5, A, A + FVector2f(.121f, .121f), (Dice(Own, 3) - .5f) * .5f, .1f);
                 ++Printed;
             }
     }
@@ -718,6 +933,88 @@ void UPalmStreetKit::Dress()
             if (Set(Run, At, Which, HashCombine(Seed, uint32(At)))) ++Turn;
         }
     }
+}
+
+void UPalmStreetKit::Dye(float Wet)
+{
+    // As the boards below are painted, but no whiter than canvas; and it is darker when it is wet.
+    for (int32 K = 0; K < Dyed.Num(); ++K)
+    {
+        if (!Dyed[K]) continue;
+        FLinearColor C;
+        if (const UMaterialInterface* const Like = DyedLike[K].Get())
+        {
+            if (Like->GetVectorParameterValue(FHashedMaterialParameterInfo(TEXT("Albedo Color")), C)) DyedIn[K] = C * .80f;
+            else if (Like->GetVectorParameterValue(FHashedMaterialParameterInfo(TEXT("Color")), C)) DyedIn[K] = C * 1.05f;
+        }
+        const float Dry = 1.f - .26f * Wet;
+        Dyed[K]->SetVectorParameterValue(TEXT("Tint"), FLinearColor(FMath::Min(DyedIn[K].R, .82f) * Dry, FMath::Min(DyedIn[K].G, .81f) * Dry, FMath::Min(DyedIn[K].B, .78f) * Dry, 1.f));
+        Dyed[K]->SetScalarParameterValue(TEXT("Roughness"), FMath::Lerp(.88f, .56f, Wet));
+    }
+}
+
+bool UPalmStreetKit::Sew()
+{
+    if (!Stock->bCanvas || !CVarKitCanopy.GetValueOnGameThread()) return true;
+    if (Next == 0)
+    {
+        TArray<PalmStreetCanvas::FBoard> All;
+        const FBox Within(FVector(Pavement - Deepest, AvenueFrom, -1000.), FVector(Pavement + 400., AvenueTo, 3000.));
+        for (const TWeakObjectPtr<UInstancedStaticMeshComponent>& Each : Racks) if (Each.IsValid() && Each->IsVisible()) PalmStreetCanvas::Gather(*Each, Within, All);
+        Racks.Reset();
+        PalmStreetCanvas::Sort(MoveTemp(All), Canopies);
+        UTexture2D* const Colour = Canopies.Num() ? PalmPicture::Make(Stock->Canvas, false) : nullptr;
+        UTexture2D* const Creases = Colour ? PalmPicture::Make(Stock->Creases, false) : nullptr;
+        Stock->Canvas = {};
+        Stock->Creases = {};
+        if (!Colour || !Creases) { Canopies.Reset(); return true; }
+        Kept.Add(Colour);
+        Kept.Add(Creases);
+        // The boards of one paint get one cloth.
+        for (PalmStreetCanvas::FCanopy& Each : Canopies)
+            for (PalmStreetCanvas::FBoard& Board : Each.Boards)
+            {
+                ++Boards;
+                int32 K = DyedLike.IndexOfByPredicate([&](const TWeakObjectPtr<UMaterialInterface>& Like) { return Like.Get() == Board.Paint; });
+                if (K == INDEX_NONE)
+                {
+                    K = Dyed.Add(Paint(this, Colour, Creases, nullptr, .88f));
+                    DyedLike.Add(Board.Paint);
+                    DyedIn.Add(FLinearColor(.72f, .71f, .68f));
+                }
+                Board.Paint = Dyed[K];
+            }
+        Dye(0.f);
+    }
+    if (!Canopies.IsValidIndex(Next)) { Canopies.Reset(); return true; }
+    const PalmStreetCanvas::FCanopy& Of = Canopies[Next++];
+    TArray<UMaterialInterface*> Paints;
+    for (const PalmStreetCanvas::FBoard& Board : Of.Boards) if (Board.Paint) Paints.AddUnique(Board.Paint);
+    if (Paints.Num() == 0) return false;
+    const FVector Origin = Of.Boards[0].Middle;
+    const uint32 Seed = HashCombine(GetTypeHash(FMath::RoundToInt32(Origin.X / 10.)), GetTypeHash(FMath::RoundToInt32(Origin.Y / 10.)));
+    const FPalmCast Cloth = PalmStreetCanvas::Sew(Of, Origin, Seed, Paints);
+    UStaticMesh* const Mesh = Cloth.Mesh(this, Paints);
+    if (!Mesh) return false;
+    Kept.Add(Mesh);
+    ClothTris += Cloth.Tris;
+    UStaticMeshComponent* const Part = NewObject<UStaticMeshComponent>(Holder, NAME_None, RF_Transient);
+    Holder->AddInstanceComponent(Part);
+    Part->SetMobility(EComponentMobility::Movable);
+    Part->SetStaticMesh(Mesh);
+    Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    Part->SetGenerateOverlapEvents(false);
+    Part->SetCanEverAffectNavigation(false);
+    Part->SetReceivesDecals(false);
+    Part->SetVisibleInRayTracing(false);
+    Part->bAffectDistanceFieldLighting = false;
+    Part->bAffectDynamicIndirectLighting = false;
+    Part->SetupAttachment(Holder->GetRootComponent());
+    Part->SetRelativeLocation(Origin);
+    Part->SetCullDistance(16000.f);         // the boards below it look the same from there
+    Part->RegisterComponent();
+    Canvases.Add(Part);
+    return false;
 }
 
 bool UPalmStreetKit::Build()
@@ -786,6 +1083,7 @@ bool UPalmStreetKit::Step()
                 && Open(TEXT("Kit_arm.jpg"), Side, PalmPicture::EUse::Data, 1, Into->Mask);
             Into->bPrint = Open(TEXT("Print.jpg"), Sheet, PalmPicture::EUse::Colour, 0, Into->Print);
             Into->bFolds = Open(TEXT("Cloth_nor.jpg"), Sheet, PalmPicture::EUse::Data, 0, Into->Folds);
+            Into->bCanvas = Open(TEXT("Canopy_col.jpg"), Side, PalmPicture::EUse::Colour, 0, Into->Canvas, Sheet) && Open(TEXT("Canopy_nor.jpg"), Side, PalmPicture::EUse::Data, 0, Into->Creases, Sheet);
         });
         Stage = EStage::Paints;
         return true;
@@ -825,6 +1123,11 @@ bool UPalmStreetKit::Step()
         Dress();
         Hems();
         Next = 0;
+        Stage = EStage::Sews;
+        return false;
+    case EStage::Sews:
+        if (!Sew()) return false;
+        Next = 0;
         Stage = EStage::Builds;
         return false;
     case EStage::Builds:
@@ -836,6 +1139,13 @@ bool UPalmStreetKit::Step()
         UE_LOG(LogTemp, Display, TEXT("PALM_STREET_KIT groups=%d props=%d shapes=%d skipped=%d prop_tris=%d walls=%d wall_parts=%d prints=%d plaster_parts=%d plaster_paints=%d awnings=%d cloths=%d round=%d cut=%d files=%d/%d/%d stains=%d ms=%.0f"),
             Sets.Num(), Many, Kinds, Skipped, Tris, Runs.Num(), Stock->Order.Num(), Printed, Plastered, Deeper.Num() + Theirs.Num(), Awnings.Num(), Cloths, Round, Cut, Stock->bProps ? 1 : 0, Stock->bPrint ? 1 : 0, Stock->bFolds ? 1 : 0,
             World.GetSubsystem<UPalmFrontage>() && World.GetSubsystem<UPalmFrontage>()->Grime() ? 1 : 0, Seconds * 1000.);
+        UE_LOG(LogTemp, Display, TEXT("PALM_STREET_KIT_STRICT on=%d bills_asked=%d hang=%d moved=%d left_out=%d (no_wall=%d uneven=%d turned=%d mixed=%d twin=%d crowded=%d) by_the_old_rule_wrong=%d (no_wall=%d uneven=%d turned=%d mixed=%d twin=%d crowded=%d) cracks=%d cracks_left_out=%d walls_with_holes=%d things_moved=%d things_left_out=%d old_in_wall=%d old_in_other=%d"),
+            CVarKitStrict.GetValueOnGameThread(), Asked, Printed, Moved, Asked - Why[Fine], Why[NoWall], Why[Uneven], Why[Turned], Why[Mixed], Why[Twin], Why[Crowded],
+            Asked - Before[Fine], Before[NoWall], Before[Uneven], Before[Turned], Before[Mixed], Before[Twin], Before[Crowded], Scars, ScarsOff, Holes, Nudged, Skipped, InWall, InOther);
+        UE_LOG(LogTemp, Display, TEXT("PALM_STREET_KIT_CANOPY canopies=%d boards=%d cloths=%d tris=%d file=%d"), Canvases.Num(), Boards, Dyed.Num(), ClothTris, Stock->bCanvas ? 1 : 0);
+        bClothShown = CVarKitCloth.GetValueOnGameThread() != 0;
+        bCanopyShown = true;
+        Pasted.Empty(); WouldBe.Empty(); Stood.Empty();
         for (const FVector& Each : Sets) UE_LOG(LogTemp, Verbose, TEXT("PALM_STREET_KIT_AT %.0f %.0f %.0f"), Each.X, Each.Y, Each.Z);
         Stock.Reset();
         Low.Empty(); High.Empty(); Runs.Empty(); Places.Empty();
@@ -861,10 +1171,20 @@ void UPalmStreetKit::Tick(float DeltaSeconds)
         return;
     }
     if (const float Want = FMath::Clamp(CVarKitGrain.GetValueOnGameThread(), .2f, 4.f); Want != DeepShown) Deepen(Want);
+    // Both can be taken away and put back while he looks.
+    if (const bool bWant = CVarKitCloth.GetValueOnGameThread() != 0; bWant != bClothShown) { bClothShown = bWant; Drape(bWant); }
+    if (const bool bWant = CVarKitCanopy.GetValueOnGameThread() != 0; bWant != bCanopyShown)
+    {
+        bCanopyShown = bWant;
+        for (const TObjectPtr<UStaticMeshComponent>& Each : Canvases) if (Each) Each->SetVisibility(bWant);
+    }
+    // The houses may be painted anew.
+    if ((++Ticked & 255u) == 0u && Dyed.Num()) Dye(FMath::Max(WetShown, 0.f));
     if (const float Wet = FMath::Clamp(PalmCity::Now(World).Wet, 0.f, 1.f); FMath::Abs(Wet - WetShown) > .04f || (Wet <= 0.f && WetShown > 0.f))
     {
         WetShown = Wet;
         UPalmFrontage::Soak(Skin, Wet);
         UPalmFrontage::Soak(Bills, Wet);
+        Dye(Wet);
     }
 }

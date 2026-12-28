@@ -3,6 +3,7 @@
 FPalmTyreWater::FBit* FPalmTyreWater::Free()
 {
     if (Bits.Num() < Most) Bits.SetNum(Most);
+    if (Alive + Fresh >= Limit) return nullptr;
     for (int32 Tries = 0; Tries < 24; ++Tries)
     {
         Next = (Next + 1) % Most;
@@ -11,7 +12,7 @@ FPalmTyreWater::FBit* FPalmTyreWater::Free()
         Bits[Next].Age = 0.f;
         Bits[Next].Seed = Rng.FRand() * .98f;
         Bits[Next].Lamp = Lit * Rng.FRandRange(.5f, 1.f);
-        ++Thrown;
+        ++Thrown; ++Fresh;
         return &Bits[Next];
     }
     return nullptr;
@@ -27,7 +28,7 @@ void FPalmTyreWater::Throw(const FTyre& T, float Dt)
 {
     const FVector Up = FVector::UpVector, Right = FVector::CrossProduct(Up, T.Ahead).GetSafeNormal();
     const float Speed = float(T.Moves.Size2D());
-    Lit = T.Lamp;
+    Lit = T.Lamp; Limit = Most;
     const float Fast = FMath::Clamp((Speed - 220.f) / 1500.f, 0.f, 1.25f), Pool = FMath::SmoothStep(.62f, .92f, T.Pool), Much = T.Much;
     const auto Any = [this](float From, float To) { return Rng.FRandRange(From, To); };
     const FVector Back = T.At - T.Ahead * (FMath::Sign(FVector::DotProduct(T.Moves, T.Ahead)) * 20.);
@@ -110,9 +111,81 @@ void FPalmTyreWater::Throw(const FTyre& T, float Dt)
     }
 }
 
+void FPalmTyreWater::ThrowDeep(const FTyre& T, float Dt)
+{
+    const FPalmTyreDepth::FWater& Is = T.Does;
+    const FVector Up = FVector::UpVector, Right = FVector::CrossProduct(Up, T.Ahead).GetSafeNormal(), Out = Right * T.Side;
+    const float Speed = float(T.Moves.Size2D()), Much = T.Much, Fast = FMath::Clamp((Speed - 220.f) / 1500.f, 0.f, 1.25f);
+    Lit = T.Lamp; Limit = T.bHis ? MostDeep : Theirs;
+    const auto Any = [this](float From, float To) { return Rng.FRandRange(From, To); };
+    const FVector Back = T.At - T.Ahead * 20.;
+
+    // Mist: it leaves the tread low down, keeps to the outside of the wheel and trails along the flank of the tail. The faster, the longer it hangs and the higher it stands. Under the
+    // car it stays low: higher up it would show through the doors.
+    for (int32 I = Count(Is.Mist * (T.bFront ? 12.f : 38.f) * Much, Dt); I > 0; --I)
+        if (FBit* const B = Free())
+        {
+            const float High = T.bFront ? 0.f : Is.High;
+            B->At = Back - T.Ahead * Any(0.f, 26.f) + Out * Any(-.3f, .9f) * T.Wide + Up * Any(5.f, 13.f + 12.f * High);
+            B->V = T.Moves * Any(.2f, .46f) + Up * (Any(8.f, 26.f) + Speed * Any(.01f, .055f) * High) + Out * Speed * Any(-.005f, .05f);
+            B->Size = Any(26.f, 44.f) * (T.bFront ? .7f : 1.f + .35f * Is.Long); B->Grows = T.bFront ? 1.2f : 1.7f + .9f * Is.Long;
+            B->Life = Any(.55f, .85f) * (.75f + .85f * Is.Long); B->Thick = Any(.13f, .24f) * (.42f + .62f * FMath::Min(1.3f, Is.Mist)); B->Look = Haze; B->Floor = float(T.At.Z);
+            B->Way = FVector3f(T.Moves.GetSafeNormal2D()); B->Trail = .55f + .75f * Is.Long; B->Stands = High;
+        }
+    // The coarse drops among it fall back behind the wheel.
+    for (int32 I = Count(Is.Mist * (T.bFront ? 8.f : 18.f) * Much, Dt); I > 0; --I)
+        if (FBit* const B = Free())
+        {
+            B->At = Back + Right * Any(-.5f, .5f) * T.Wide + Up * Any(3.f, 12.f);
+            B->V = T.Moves * Any(.22f, .5f) + Up * Speed * Any(.06f, .2f) + Right * Speed * Any(-.05f, .05f);
+            B->Size = Any(12.f, 21.f); B->Grows = 1.1f; B->Life = Any(.24f, .42f); B->Thick = Any(.28f, .5f); B->Look = Torn; B->Floor = float(T.At.Z);
+        }
+    // Shallow water goes out to the side in a lip that never leaves the road by much.
+    for (int32 I = Count(Is.Lip * (T.bFront ? 46.f : 24.f) * Much, Dt); I > 0; --I)
+        if (FBit* const B = Free())
+        {
+            const float High = Rng.FRand();
+            B->At = T.At + Out * (T.Wide * .5f + Any(2.f, 9.f)) + T.Ahead * Any(-16.f, 8.f) + Up * Any(1.f, 4.f);
+            B->V = T.Moves * Any(.48f, .62f) + Out * Speed * FMath::Lerp(.36f, .24f, High) + Up * (12.f + Speed * FMath::Lerp(.02f, .085f, High));
+            B->Size = Any(17.f, 31.f) * (.75f + .35f * Fast); B->Grows = .8f; B->Life = Any(.16f, .28f); B->Thick = Any(.4f, .66f); B->Look = Rng.FRand() < .15f ? Sheet : Torn; B->Floor = float(T.At.Z);
+        }
+    // Only a pool stands up like a wing: the faster, the higher. The rear wheels run in what the front ones have left.
+    const float Strong = FMath::Clamp(Speed / 1500.f, .2f, 1.25f);
+    for (int32 I = Count(Is.Wing * (T.bFront ? 1.f : .45f) * (46.f + 96.f * Fast) * Much, Dt); I > 0; --I)
+        if (FBit* const B = Free())
+        {
+            const float High = Rng.FRand();         // the lowest go out furthest, the highest stand steep
+            B->At = T.At + Out * (T.Wide * .5f + Any(3.f, 14.f)) + T.Ahead * Any(-18.f, 14.f) + Up * Any(1.f, 8.f);
+            B->V = T.Moves * Any(.32f, .62f) + Out * Speed * FMath::Lerp(.58f, .3f, High) * Any(.8f, 1.15f) + Up * Speed * FMath::Lerp(.08f, .33f, High) * Any(.8f, 1.12f);
+            B->Size = Any(27.f, 50.f) * (.65f + .5f * Strong); B->Grows = 1.25f; B->Life = .15f + FMath::Min(float(B->V.Z), 800.f) * .00042f + Any(0.f, .1f);
+            B->Thick = Any(.48f, .82f); B->Look = Rng.FRand() < .4f ? Sheet : Torn; B->Floor = float(T.At.Z); B->bLands = Rng.FRand() < .07f;
+        }
+    for (int32 I = T.bHit ? int32(FMath::Min(1.f, Is.Wing) * (T.bFront ? 20.f : 9.f) * Strong * FMath::Max(.4f, Much) + .5f) : 0; I > 0; --I)
+        if (FBit* const B = Free())
+        {
+            B->At = T.At + T.Ahead * Any(4.f, 26.f) + Out * Any(-.2f, 1.f) * T.Wide + Up * Any(2.f, 8.f);
+            B->V = T.Moves * Any(.5f, .95f) + Out * Speed * Any(.08f, .46f) + Up * Speed * Any(.12f, .37f);
+            B->Size = Any(30.f, 62.f) * (.6f + .5f * Strong); B->Grows = 1.5f; B->Life = .16f + FMath::Min(float(B->V.Z), 800.f) * .00042f + Any(0.f, .1f);
+            B->Thick = Any(.45f, .8f); B->Look = Rng.FRand() < .55f ? Sheet : Torn; B->Floor = float(T.At.Z); B->bLands = Rng.FRand() < .1f;
+        }
+    // One that is locked pushes a low wave along; one that spins throws it up behind.
+    if (Is.Slush <= 0.f) return;
+    const float Slips = float((T.Moves - T.Ahead * T.Rolls).Size2D());
+    const bool bSpins = FMath::Abs(T.Rolls) > FVector::DotProduct(T.Moves, T.Ahead) * FMath::Sign(T.Rolls) + 60.f && FMath::Abs(T.Rolls) > 120.f;
+    const FVector Way = bSpins ? T.Ahead * -FMath::Sign(T.Rolls) : T.Moves.GetSafeNormal2D(), Across = FVector::CrossProduct(Up, Way);
+    for (int32 I = Count(Is.Slush * 104.f * Much, Dt); I > 0; --I)
+        if (FBit* const B = Free())
+        {
+            const float Left = Any(-1.f, 1.f);
+            B->At = T.At + Way * Any(2.f, 22.f) + Across * Left * T.Wide * .7f + Up * Any(1.f, 6.f);
+            B->V = (bSpins ? T.Moves * .5f + Way * Slips * Any(.12f, .4f) + Up * Slips * Any(.1f, .32f) : T.Moves * Any(.75f, 1.35f) + Up * Slips * Any(.05f, .27f)) + Across * Slips * Left * Any(.18f, .5f);
+            B->Size = Any(22.f, 42.f); B->Grows = 1.1f; B->Life = Any(.24f, .42f); B->Thick = Any(.42f, .72f); B->Look = Rng.FRand() < .16f ? Sheet : Torn; B->Floor = float(T.At.Z);
+        }
+}
+
 void FPalmTyreWater::Fly(float Dt, float Wind)
 {
-    Alive = 0;
+    Alive = Fresh = 0;
     for (FBit& B : Bits)
     {
         if (B.Life <= 0.f) continue;

@@ -12,7 +12,7 @@ run palm.Life.Busker 0
 run palm.Fare 0
 run palm.Cabs 0
 wait 13.4
-view -268 10656 79 -6 -133 56
+view -268 10617 79 -6 -133 56
 wait .84
 shot mist
 film door

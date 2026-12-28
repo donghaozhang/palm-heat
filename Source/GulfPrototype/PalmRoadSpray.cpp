@@ -394,7 +394,7 @@ void UPalmRoadSpray::Step(UWorld& World, const FVector& Camera, float Wet, float
         const float Speed = FMath::Max(Car->GetSpeedKmh() / .036f, FMath::Abs(Car->GetSignedSpeed())), Yaw = float(Car->GetActorRotation().Yaw);
         const bool bBack = Car->GetSignedSpeed() < -100.f;
         const float Rolls = Mist.bWanted && !bBack && At.Z < Ground + PalmSprayShape::Flies ? FMath::GetMappedRangeValueClamped(FVector2f(PalmSprayShape::Slowest, PalmSprayShape::Full), FVector2f(.12f, 1.f), Speed) : 0.f;
-        // Near the camera the mist comes off each tyre by itself (UPalmTyres::Deep). This one is for the cars further off, and by the same rule: none from a slow one, none from one in the air.
+        // Near the camera the mist comes off each tyre by itself (UPalmTyres::Deep) and this one only fills in behind it; further off it is all there is. By the same rule: none from a slow one, none from one in the air.
         const bool bDeep = UPalmTyres::Deep();
         const float Goal = bDeep && Rolls > 0.f ? FPalmTyreDepth::ByPace(Speed * .036f) * PalmSprayShape::OnRoad(*Car) : Rolls;
         Mist.Share = FMath::FInterpConstantTo(Mist.Share, Goal, DeltaTime, Goal > Mist.Share ? 1.6f : 2.5f);
@@ -430,7 +430,8 @@ void UPalmRoadSpray::Step(UWorld& World, const FVector& Camera, float Wet, float
             Mist.Cover = Sum;
         }
         const double Room = FVector::Dist(Camera, FVector(At.X - Way.X * 340., At.Y - Way.Y * 340., Ground + 60.));       // his own car's must not hang before the camera behind it
-        const float Drawn = !UPalmTyres::Throws() ? 1.6f : bDeep ? 1.3f * float(FMath::SmoothStep(UPalmTyres::Thins, UPalmTyres::Gone, FVector::Dist(Camera, At))) : .45f;
+        const float Near = FMath::Min(.83f, .45f / FMath::Max(Mist.Share, .01f));      // as bright as beside the old water from some sixty km/h up, and less below
+        const float Drawn = !UPalmTyres::Throws() ? 1.6f : bDeep ? FMath::Lerp(Near, 1.3f, float(FMath::SmoothStep(UPalmTyres::Thins, UPalmTyres::Gone, FVector::Dist(Camera, At)))) : .45f;
         const float Glow = Light * Power * Drawn * Mist.Share * (.45f + .75f * Mist.Cover) * float(FMath::Clamp((Room - 90.) / 330., .15, 1.));
         Pieces[I]->SetVisibility(Glow > .0008f);
         if (Glow <= .0008f)

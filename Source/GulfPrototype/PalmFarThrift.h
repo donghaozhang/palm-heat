@@ -6,9 +6,9 @@
 
 class UGameViewportClient;
 class ULevel;
-class UStaticMeshComponent;
+class UStaticMesh; class UStaticMeshComponent;
 
-// What stands far away may cost less as long as nobody sees that it does. Each of the four has its own switch, 0 is as before; palm.Far.Thrift 0 puts all back.
+// What stands far away may cost less as long as nobody sees that it does. Each part has its own switch, 0 is as before; palm.Far.Thrift 0 puts all back.
 //
 //   People  Whoever is farther away than so many metres wears the second form at least: a quarter of the 160,000 triangles of the finest. By his size in the
 //           picture he gets it at some 6 m, and from 12 m on PalmPoseRate takes one coarser still, so more than 6 changes nothing. Off until it was looked at.
@@ -50,18 +50,23 @@ private:
     void BeforePicture();
     /** The shadows of what sways: they sway only so near to the camera, or as the engine does it. */
     void Shadows(float Metres);
+    /** The Calima R was made with steps of its own and wears its finest form, 240,000 triangles, up to 26 m away, twice as far as the other cars. Now it takes the second,
+     *  a quarter of them, at 17 m. There 95 of 100 points one can see of it are off by less than .35 points of a picture of 1080 lines, 99 by less than .7; a few of its
+     *  black trim by 3. Sooner: how many times nearer than it was made to; 1: as it was made. A car that has come since is found within a second. */
+    void Calimas(float Sooner);
 
     TArray<FLeaf> Leaves;
+    TMap<TWeakObjectPtr<UStaticMesh>, float> Made;      // pieces of a Calima, and the size in the picture at which each was made to take its second form
     TArray<TWeakObjectPtr<ULevel>> Fresh;
     TWeakObjectPtr<UGameViewportClient> Window;
     FDelegateHandle Added, Drawn;
     FVector3f Asked = FVector3f(-1.f);      // people, shade and wind, as they were a frame ago
-    float AskedSteps = -1.f;
+    float AskedSteps = -1.f, AskedCalima = 1.f;
     static constexpr int32 AsFound = MAX_int32;
     int32 Doubled = AsFound;                // how many doublings of its size the engine lets the pictures of shadows sway in
     float Wider = 0.f;                      // and how many doublings it takes them wider for the lens and the dots of this frame
     float Zoom = 1.f;                       // 1 over the tangent of half the angle of that lens, 1.2 for the usual one
     bool bLong = false;                     // whether it is a long one
     int32 Next = 0, Hurry = 0, Redraw = 0, People = 0, Coarse = 0;
-    float Settle = 1.f, NextDress = 0.f, NextWord = 3.f;
+    float Settle = 1.f, NextDress = 0.f, NextWord = 3.f, NextCar = 0.f;
 };

@@ -1471,12 +1471,17 @@ void FPalmTrafficCar::LooksAhead(FPalmTrafficCar& Me, const APalmVehicle& V, con
             // He is in its way as it is, and only rolling brings a car to the side.
             const bool bGoesIn = GPalmTrafficBerthGoesIn != 0 && !bFits && bCan && FPalmTrackBerth::GoesIn(TracksOff, Beside, Shy, bStays);
             bFills = GPalmTrafficBerthStands != 0 && bKnows && FPalmTrackBerth::Full(TracksEdge, Shy, Own.Y, TracksDrift, FMath::Max(0., TracksAt) / FMath::Max(1., Speed + TracksComes), P.bFull && Now < P.ShyUntil);
+            // Beside the one he passes he goes on, and faster, if that brings him in before it is there.
+            bool bThrough = false;
+            if (bOutYet && !bFills && GPalmTrafficBerthGoesIn != 0)
+                for (const FOther& O : Others)
+                    if (O.Id == Me.Pass.What) bThrough = FPalmTrackBerth::GetsBy(O.Span.To + Own.X + FPalmTrackBerth::Tail(O.Goes), O.Goes, .5 * (Speed + double(Me.Pass.Fast)), TracksAt, TracksComes);
             if (GPalmTrafficBerthLog != 0)
-                UE_LOG(LogTemp, Display, TEXT("PALM_TRAFFIC_BERTH_SEES number=%u beside=%.0f shy=%.0f kerb=%.0f by_kerb=%.0f edge=%.0f off=%.0f drift=%.0f comes=%.0f ahead=%.0f speed=%.0f out=%d stays=%d fits=%d goes_in=%d t=%.2f y=%.0f behind=%.0f beyond=%.0f full=%d"),
-                    Me.Id, Beside, Shy, Kerb, ShyByKerb, TracksEdge, TracksOff, TracksDrift, TracksComes, TracksAt, Speed, int32(bOutYet), int32(bStays), int32(bFits), int32(bGoesIn), Now, At.Y, Behind, Beyond, int32(bFills));
+                UE_LOG(LogTemp, Display, TEXT("PALM_TRAFFIC_BERTH_SEES number=%u beside=%.0f shy=%.0f kerb=%.0f by_kerb=%.0f edge=%.0f off=%.0f drift=%.0f comes=%.0f ahead=%.0f speed=%.0f out=%d stays=%d fits=%d goes_in=%d t=%.2f y=%.0f behind=%.0f beyond=%.0f full=%d through=%d"),
+                    Me.Id, Beside, Shy, Kerb, ShyByKerb, TracksEdge, TracksOff, TracksDrift, TracksComes, TracksAt, Speed, int32(bOutYet), int32(bStays), int32(bFits), int32(bGoesIn), Now, At.Y, Behind, Beyond, int32(bFills), int32(bThrough));
             bFits |= bGoesIn;
             ShyPace = FMath::Min(ShyPace, bFits ? FMath::Min(FPalmTrackBerth::Pace(TracksAt, TracksComes, Beside + Shy, TracksOff), TracksComes < 150. ? 560. : 1000.)
-                : TracksEdge - Beside - Own.Y > 20. ? 560. : TracksAt < FMath::Max(1., Speed + TracksComes) ? 0. : 500.);
+                : bThrough ? double(Me.Pass.Fast) : TracksEdge - Beside - Own.Y > 20. ? 560. : TracksAt < FMath::Max(1., Speed + TracksComes) ? 0. : 500.);
             if (bFills) ShyPace = FMath::Min(ShyPace, FPalmTrackBerth::Stands(TracksAt, TracksComes));
             if (!P.bTracks || Now > P.ShyUntil)
                 UE_LOG(LogTemp, Display, TEXT("PALM_TRAFFIC_BERTH car=%s number=%u beside=%.0f shy=%.0f edge=%.0f gap=%.0f ahead=%.0f kmh=%.1f pace=%.0f fits=%d t=%.2f at=(%.0f,%.0f) full=%d"),
@@ -2036,12 +2041,16 @@ void FPalmTrafficCar::Overtakes(FPalmTrafficCar& Me, const APalmVehicle& V, cons
             *Me.Name, Me.Id, Slow.Id, Its && !Its->bTaken ? 1 : 0, Side, V.Speed * .036f, Slow.Goes * .036, P.Behind, Now, At.X, At.Y);
         break;
     case EPass::Beside:
+    {
         if (Its) Its->LetsBy = Its->Now + .8f;
-        if (Slow.Span.To < -Own.X - 380. || Now > P.Since + 14.f) { P.Step = EPass::Back; P.bOut = true; P.Since = Now; break; }
+        // With a crawler coming at him out here he pulls in as soon as that one is clear of his tail.
+        const bool bSoon = GPalmTrafficBerthGoesIn != 0 && Now < Me.Plan.ShyUntil && Me.Plan.bTracks && Me.Plan.TracksClear < FPalmTrackBerth::Least;
+        if (Slow.Span.To < -Own.X - (bSoon ? FPalmTrackBerth::Tail(Slow.Goes) : 380.) || Now > P.Since + 14.f) { P.Step = EPass::Back; P.bOut = true; P.Since = Now; break; }
         // Not beside it yet, and it will not do after all: he drops back behind it.
         if (Slow.Span.From > Own.X - 120. ? !Clear() : Slow.Span.To > -Own.X * .3 && Takes(Slow.Span, Slow.Goes, Own.X, Fast, Speed).Road > Straight + 500.) { P.Step = EPass::Back; P.bOut = true; P.Since = Now; P.Next = Now + 5.f; break; }
         P.Side = float(FMath::Min(Side, 300.)); P.Fast = float(Fast);
         break;
+    }
     case EPass::Back:
     {
         // Back into the lane. Of him and whoever is beside him there, the one whose middle is ahead goes first, and the other one lets him: they do the same sum.

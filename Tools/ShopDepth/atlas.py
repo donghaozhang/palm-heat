@@ -98,6 +98,14 @@ d = np.minimum(X % 20, 20-X % 20); h = np.clip(d/2, 0, 1); cell(13, hx('8fb9bb')
 u = abs(X/N-.5)*2; ribs = np.sin((Y+u*60)*math.pi/7)*.5+.5; cell(14, (hx('2f5a26')*(1-.35*u[:, :, None])+hx('6f9a3f')*.35*(1-u[:, :, None])**3)*(.86+.14*ribs[:, :, None]), ribs*.5-(u < .06), 1.1, .42)   # leaf
 f = noise(N, 6, 47, 5); cell(15, hx('c65f47')*(.93+.12*f[:, :, None]), f, 3., .72)  # coral wall
 
+# Surfaces of the shops of seven kinds, in cells that nothing else wears.
+q = ((X//60).astype(int)+(Y//60).astype(int)) % 2; d = np.minimum(np.minimum(X % 60, 60-X % 60), np.minimum(Y % 60, 60-Y % 60)); h = np.clip((d-.5)/1.2, 0, 1); v = noise(N, 5, 51, 5)
+cell(2, np.where(q[:, :, None] == 0, hx('efece4'), hx('1c1b1d'))*(.92+.16*v[:, :, None])*(.6+.4*h[:, :, None]), h, .8, .16+.08*v, 0., .85+.15*h)          # chess
+put(6, tiles('b8623f', 60, 60, 'd8c3a6', joint=3.2, shift=False, vary=.2, seed=17, rough=.62))                                                       # clay
+d = np.minimum(X % 40, 40-X % 40); h = np.clip(d/2.4, 0, 1); f = noise(N, 6, 53, 5); cell(8, hx('43264f')*(.9+.2*f[:, :, None])*(.5+.5*h[:, :, None]), h, 1.8, .5, 0., .6+.4*h)      # plum boards
+a, b = (X+Y) % 60, (X-Y) % 60; g = np.clip(3.4-np.minimum(np.minimum(a, 60-a), np.minimum(b, 60-b)), 0, 1); f = noise(N, 6, 57, 5)
+cell(12, (hx('a9c49a')*(.92+.16*f[:, :, None]))*(1-g[:, :, None])+hx('f7f6ee')*g[:, :, None], g, 2., .7, 0., .8+.2*g)                                  # a white trellis on sage
+
 # Plain colours, eight by eight; the lower they lie, the duller: glazed, satin, matt, metal.
 INKS = '''f4f1e8 e9dcc0 d8b98a b98a52 7a4b2b 3a2417 1d1a19 0c0d0f
 e8553d c93a34 8f2330 f08a4b f2b33d f6d86b 7fb069 3f7d4e
@@ -204,9 +212,31 @@ x, y = 768, 1792; [box(x+k*32, y, 32, 256, ('e8553d', 'f4f1e8', 'f2b33d', 'f4f1e
 x, y = 1024, 1792; box(x, y, 256, 256, 'f4f1e8'); [disc(x+16+(k % 8)*32+(16 if (k//8) % 2 else 0), y+16+(k//8)*32, 8, '3d7fb5') for k in range(64)]
 x, y = 1280, 1792; box(x, y, 256, 256, 'f7e3c2'); [(disc(x+128, y+128, 116-k*8, q)) for k, q in enumerate(('d8a05a', 'e9b978', 'f3cf95'))]; [disc(x+128+math.cos(k*2.4)*k*4.1, y+128+math.sin(k*2.4)*k*4.1, 6, ('c93a34', '7a2a45')[k % 2]) for k in range(22)]        # a cake from above
 x, y = 1536, 1792; sky(x, y, 512, 'f4f1e8', 'e9dcc0', 256); [line([(x+t*8, y+30+k*36+9*math.sin(t*.35+k)) for t in range(65)], '9fd8cf', 6) for k in range(7)]
+# The shops of seven kinds: four names, eight sleeves of records, stripes, a cloth, prices. They lie where nothing was in use.
+def name(x, y, back): box(x, y, 512, 256, back); return x, y
+x, y = name(768, 1152, '2a1733'); [disc(x+92, y+128, 84-k*9, ('0c0d0f', '1d1a19')[k % 2]) for k in range(6)]; disc(x+92, y+128, 30, 'e58fa8'); disc(x+92, y+128, 5, '0c0d0f'); text(x+340, y+100, 'FLIPSIDE', 92, 'f6d86b', 'futb', wide=306); text(x+340, y+186, 'CAY RECORDS', 40, 'e58fa8', 'futb', wide=290)
+x, y = name(1280, 1152, 'f3f1e4'); [(disc(x+cx+math.cos(a)*r*.62, y+cy+math.sin(a)*r*.62, r*.46, q)) for cx, cy, r, q in ((58, 60, 40, 'e58fa8'), (456, 196, 44, 'f08a4b'), (452, 56, 30, 'f2b33d'), (62, 202, 32, 'd9546f')) for a in np.arange(0, 6.2, 1.05)]; [disc(x+cx, y+cy, 11, 'f6d86b') for cx, cy in ((58, 60), (456, 196), (452, 56), (62, 202))]
+text(x+256, y+108, 'Fern & Tide', 100, '2f5a34', 'scr', wide=330); text(x+256, y+198, 'FLOWERS', 46, '3f7d4e', 'futb')
+x, y = name(1536, 1536, 'e9b44c'); text(x+256, y+106, 'Crumb Harbor', 104, '5a2a14', 'bru', wide=450); box(x+66, y+166, 380, 5, 'fff1d6'); text(x+256, y+208, 'BREAD  &  CAKES', 40, '5a2a14', 'futb')
+x, y = name(1536, 1792, '16233f'); [poly([(x+k*34-40, y+256), (x+k*34-23, y+256), (x+k*34+17, y+226), (x+k*34, y+226)], ('c93a34', 'f4f1e8')[k % 2]) for k in range(18)]; [poly([(x+k*34-40, y+30), (x+k*34-23, y+30), (x+k*34+17, y), (x+k*34, y)], ('c93a34', 'f4f1e8')[k % 2]) for k in range(18)]
+text(x+256, y+104, "CAPTAIN'S CUT", 84, 'f4f1e8', 'futb', wide=450); text(x+256, y+182, 'BARBER', 54, 'e9b44c', 'cop')
+for i, (a, b, c_, t) in enumerate((('f2b33d', 'c93a34', '3a2417', 'SUN COMBO'), ('1f6f78', 'f6d86b', 'f4f1e8', 'NIGHT TIDE'), ('e58fa8', '5b4a8a', 'fff1d6', 'PINK MOTEL'), ('f4f1e8', '1d1a19', 'c93a34', 'TWO TONE'), ('22456f', '9fd8cf', 'f08a4b', 'LOW WATER'), ('c93a34', 'f4f1e8', 'f2b33d', 'RED CAR'), ('3f7d4e', 'f0c9b4', '1d1a19', 'PALMISTRY'), ('5b4a8a', 'f08a4b', 'f6d86b', 'LATE SHOW'))):
+    x, y = 768+i*128, 1408; box(x, y, 128, 128, a); m = i % 4
+    if m == 0: disc(x+64, y+62, 34, b); [box(x+16, y+66+k*9, 96, 3+k, a) for k in range(4)]
+    if m == 1: [disc(x+64, y+60, 42-k*10, (b, a)[k % 2]) for k in range(4)]
+    if m == 2: poly([(x, y+92), (x, y+58), (x+52, y+26), (x+84, y+58), (x+128, y+34), (x+128, y+92)], b); disc(x+94, y+26, 12, c_)
+    if m == 3: [box(x+12+k*22, y+18+(k*37) % 34, 14, 72-(k*37) % 34, (b, c_)[k % 2]) for k in range(5)]
+    text(x+64, y+111, t, 19, c_, 'futb', wide=112)
+x, y = 1792, 960; box(x, y, 256, 192, 'a9a6a0')                     # stripes for a pole with a light in it, so they are painted darker than they look
+for k in range(-2, 9): poly([(x, y+k*64-0), (x+64, y+k*64-64), (x+64, y+k*64-42), (x, y+k*64+22)], 'a82c28') if k < 4 else None; poly([(x, y+k*64+32), (x+64, y+k*64-32), (x+64, y+k*64-12), (x, y+k*64+52)], '22456f') if k < 4 else None
+box(x+64, y-0, 64, 192, 'f4f1e8'); [box(x+64+k*16, y, 8, 192, 'e79a8f') for k in range(4)]; [box(x+64, y+k*16, 64, 8, 'e79a8f') for k in range(12)]; [box(x+64+k*16, y+j*16, 8, 8, 'c93a34') for k in range(4) for j in range(12)]
+box(x+128, y, 128, 192, '16233f'); [text(x+142, y+44+k*42, a, 21, 'f4f1e8', 'fut', 'lm') or text(x+242, y+44+k*42, b, 24, 'e9b44c', 'futb', 'rm') for k, (a, b) in enumerate((('CUT', '8'), ('SHAVE', '5'), ('BEARD', '4'), ('BOYS', '6')))]
 done = np.asarray(img.resize((S, S), Image.LANCZOS), np.float32)/255; col[512:] = done[512:]
 # Paper is dull, a lacquered board less so.
 arm[512:768, 256:2048] = (1, .62, 0); arm[768:1152] = (1, .72, 0); arm[1152:1792] = (1, .5, 0); arm[1792:2048, :512] = (1, .16, 0); arm[1792:2048, 512:] = (1, .8, 0); arm[896:960, 1792:2048] = (1, .3, 1); arm[768:896, 1792:2048] = (1, .35, 0)
+arm[960:1152, 1792:1856] = (1, .2, 0)
+q = ((X+Y)//60+((X-Y)//60)).astype(int) % 2; a, b = (X+Y) % 60, (X-Y) % 60; h = np.clip(np.minimum(np.minimum(a, 60-a), np.minimum(b, 60-b))/1.6, 0, 1); v = noise(N, 5, 61, 5)
+cell(58, np.where(q[:, :, None] == 0, hx('f1e4c6'), hx('d08a4e'))*(.92+.14*v[:, :, None])*(.7+.3*h[:, :, None]), h, .8, .3+.1*v, 0., .85+.15*h)            # biscuit: cream and honey, laid cornerwise
 OUT.mkdir(parents=True, exist_ok=True)
 im = lambda a: Image.fromarray((np.clip(a, 0, 1)*255+.5).astype(np.uint8))
 im(col).save(OUT/'Shop_col.jpg', quality=91, subsampling=0)

@@ -1,12 +1,14 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "PalmTyreDepth.h"
 
 /**
  * The water that tyres throw. Every bit of it is a small picture that flies on its own arc and falls back on the road: what a front wheel presses out to both sides, what the
  * tread lifts behind the car, the wave a locked wheel pushes along, the wings of water where one runs through a pool, and the haze that hangs behind it all. On the road itself
  * lies the foam of the tracks, until the water has closed over them.
  * Here is only how it flies and what it looks like; who throws it, and where it is hung up, is in PalmTyre.cpp.
+ * With palm.TyreWater.Depth how much of each a tyre throws follows from what it stands in (FPalmTyreDepth, ThrowDeep), and its track is no foam any more (FPalmTyreWake).
  */
 struct FPalmTyreWater
 {
@@ -21,6 +23,8 @@ struct FPalmTyreWater
         float Lamp = 0.f;                       // what falls on it from the lamps of the car, when it leaves the tyre: below 0 it is the red of the tail
         ELook Look = Torn;
         bool bLands = false;                    // leaves a ring where it falls
+        FVector3f Way = FVector3f::ZeroVector;  // of a haze that trails along the road: which way, and drawn out how far; 0: one of the old, as wide from every side
+        float Trail = 0.f, Stands = 0.f;        // Stands: 0 low, 1 as high as it is wide
     };
 
     /** One tyre as it meets the water, for one frame. */
@@ -38,14 +42,19 @@ struct FPalmTyreWater
         float Wide = 22.f;                      // of the tyre, cm
         bool bHit = false;                      // it has just run into that pool
         float Lamp = 0.f;                       // see FBit
+        FPalmTyreDepth::FWater Does;            // for ThrowDeep
+        bool bHis = true;                       // the others leave room for his
     };
 
     static constexpr int32 Most = 640;
+    static constexpr int32 MostDeep = 420, Theirs = 200;        // so many fly at once with ThrowDeep; so many of them, before the cars of the others throw no more
     TArray<FBit> Bits;
     FRandomStream Rng{ 505 };
     int32 Next = 0, Alive = 0, Thrown = 0;
 
     void Throw(const FTyre& Tyre, float Dt);
+    /** The same by how deep the water is: mist from a film, a lip in shallow water, wings only in a pool. */
+    void ThrowDeep(const FTyre& Tyre, float Dt);
     void Fly(float Dt, float Wind);
 
     /** The picture: eight across, and four rows of them; more rows are left empty. Colour in rgb, how thick it is in a. */
@@ -53,6 +62,7 @@ struct FPalmTyreWater
 
 private:
     float Lit = 0.f;                            // the lamps by the tyre that throws just now
+    int32 Limit = Most, Fresh = 0;              // how many may fly while it throws; how many have come since the last Fly
     FBit* Free();
     /** How many of something that comes Rate times a second come in this frame. */
     int32 Count(float Rate, float Dt);

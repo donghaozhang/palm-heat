@@ -1,11 +1,13 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "PalmTyreWake.h"
 #include "PalmTyreWater.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "PalmTyre.generated.h"
 
 class APalmVehicle;
+class APawn;
 class UInstancedStaticMeshComponent;
 class UMaterialInstanceDynamic;
 class UTexture2D;
@@ -17,6 +19,7 @@ class UTexture2D;
 //   palm.Tyre 0              every road holds like a dry one, as before
 //   palm.Tyre.Others         how much of the rain the cars feel that somebody else drives
 //   palm.Tyre.Water 0        the old mist and sheets behind the wheels
+//   palm.TyreWater.Depth 0   all tyres throw the same on every wet road, as before (PalmTyreDepth.h)
 UCLASS()
 class GULFPROTOTYPE_API UPalmTyres : public UTickableWorldSubsystem
 {
@@ -33,6 +36,12 @@ public:
     static float Wet(const UWorld* World);
     /** The new water flies: whoever drew it before leaves most of it out. */
     static bool Throws();
+    /** And what each tyre throws follows from how deep it stands: near the camera nobody else is to draw a mist. */
+    static bool Deep();
+    /** For the roads of FPalmSkid: the track of a wheel that rolls through the wet is laid here. False: it is not, and the old lane may lie there. */
+    static bool Track(const APawn& Car, int32 Corner, const FVector& Ground, const FVector& Normal, const FVector& Speed, float Dt);
+    /** cm from the camera: from the first on the mist of a car thins out, at the second there is none left, and UPalmRoadSpray draws one plain piece for it. */
+    static constexpr double Thins = 2200., Gone = 3600.;
 
 private:
     struct FCar
@@ -41,9 +50,15 @@ private:
         float Pool[4] = {};                 // under each wheel
         bool bIn[4] = {};
         float Look = 0.f;                   // seconds to the next look at the water
+        float Cover[4] = {}, Load[4] = {};  // the water under each wheel as UPalmStreetWater says it, and what the wheel carries
+        FPalmTyreDepth::FWater Does[4];     // and what comes of it
     };
     TArray<FCar> Known;
     FPalmTyreWater Water;
+    FPalmTyreWake Wake;
+    FVector ToSun = FVector::ZeroVector;    // level; zero: there is none
+    float NextSun = 0.f;
+    struct FTold { float Since = 0.f; uint32 State = 0; FPalmTyreDepth::EDeep Deep[4] = {}; } Told;       // his wheels, as the log has them
 
     // One stop and one slide of the player's car, for the log.
     struct FTrial
@@ -66,6 +81,9 @@ private:
 
     void Measure(const APalmVehicle& Car, float Dt);
     void Throw(FCar& Entry, const APalmVehicle& Car, float Wet, float Much, float Dt);
+    /** 0 to 1: by night the lamps of whoever drives behind shine into what hangs behind this one. */
+    float Shone(const APalmVehicle& Car) const;
+    void Tell(const APalmVehicle& Car, const FCar* Entry, float Wet, float Dt);
     bool Ready();
     void Draw(float Dark);
 };

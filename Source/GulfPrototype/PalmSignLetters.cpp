@@ -33,10 +33,10 @@ TAutoConsoleVariable<int32> CVarLettersHold(TEXT("palm.SignLetters.Hold"), 1, TE
 
 // The paints a sign is made of: sheet metal; the floor of an open letter or the face of a solid one; glass; the board; bare steel.
 enum EPart : int32 { Skin, Face, Glass, Board, Steel, Parts };
-constexpr int32 Across = 6, Down = 5;           // of the picture of how the floors shine, see Tools/Signs/letters.py
+constexpr int32 Across = 8, Down = 4;           // of the picture of how the floors shine, see Tools/Signs/letters.py
 constexpr double Pad = .06, Span = 1. + 2. * Pad;
 constexpr double Farthest = 75.;                // the longest arm or foot
-constexpr double Before = 45.;                  // so much has to be free in front of them
+constexpr double Before = 45., Beside = 8.;     // so much has to be free in front of open letters, and of the raised ones of a board, over which lamps may bend
 const TCHAR* const HoldNames[] = {TEXT("wall"), TEXT("ledge"), TEXT("side"), TEXT("small"), TEXT("no_letter"), TEXT("no_hold"), TEXT("blocked")};
 
 float Dice(uint32 Seed, uint32 Salt) { return ((HashCombine(Seed, Salt * 7919u + 13u) * 2654435761u) >> 8) / float(1 << 24); }
@@ -215,6 +215,7 @@ struct UPalmSignLetters::FStock
     TArray<FLetter> Open, Solid;                                // A to Z
     PalmPicture::FSizes Coat, Falloff;
     bool bLetters = false, bPicture = false;
+    uint32 Square = 0;                                          // one letter in the picture that was drawn with these outlines
 
     const FLetter* Of(TCHAR Ch, bool bSolid) const
     {
@@ -231,6 +232,7 @@ struct UPalmSignLetters::FStock
         float Half = 0.f, Lip = 0.f;
         In << Magic << Sum << Many << Half << Lip << Cell;
         if (Magic != 0x314C4850u || Sum != FCrc::MemCrc32(Bytes.GetData() + 8, Bytes.Num() - 8) || Many != 52) return false;
+        Square = Cell;
         for (uint32 K = 0; K < Many; ++K)
         {
             uint32 Ch = 0, Weight = 0, Loops[3] = {}, Corners[3] = {};
@@ -291,7 +293,7 @@ struct UPalmSignLetters::FStock
         PalmPicture::Shrink(MoveTemp(Dots), Side, Side, PalmPicture::EUse::Colour, Coat);
 
         FImage Image;
-        if (!FImageUtils::LoadImage(*(FPaths::ProjectDir() / TEXT("Resources/PalmDetail/Signs/Letters_glow.png")), Image) || Image.SizeX % Across || Image.SizeY % Down || Image.SizeX > 2048 || Image.SizeY > 2048 || Image.NumSlices != 1) return;
+        if (!FImageUtils::LoadImage(*(FPaths::ProjectDir() / TEXT("Resources/PalmDetail/Signs/Letters_glow.png")), Image) || Square < 16 || Square > 256 || Image.SizeX != int32(Square) * Across || Image.SizeY != int32(Square) * Down || Image.NumSlices != 1) return;
         if (Image.Format != ERawImageFormat::BGRA8) Image.ChangeFormat(ERawImageFormat::BGRA8, Image.GammaSpace);
         TArray<FColor> Lit;
         Lit.Append(Image.AsBGRA8().GetData(), int64(Image.SizeX) * Image.SizeY);
@@ -577,10 +579,10 @@ UPalmSignLetters::EHold UPalmSignLetters::Hold(const FFace& F, FPlan& Plan) cons
 
     // Nothing may stand before them: a canopy, a string of lamps, a box that cools a room, a post.
     FBox Room(ForceInit);
-    for (int32 C = 0; C < 8; ++C) Room += At(C & 1 ? Right : Left, C & 2 ? Top - 2. : Low + 2., C & 4 ? Front + 25. : Rear + 1.);
+    for (int32 C = 0; C < 8; ++C) Room += At(C & 1 ? Right : Left, C & 2 ? Top - 2. : Low + 2., C & 4 ? Front + (F.bBoard ? 3. : 25.) : F.bBoard ? .5 : Rear + 1.);
     if (Things.ContainsByPredicate([&](const FBox& Box) { return Box.Intersect(Room); })) return Blocked;
     for (const FSpot& Each : Plan.Spots) for (const double Y : {.12, .5, .88})
-        if (Ray(Is, At(Each.X + Each.Wide * .5, Each.Y + Plan.Cap * Y, Front + Before), At(Each.X + Each.Wide * .5, Each.Y + Plan.Cap * Y, Front + .5), false)) return Blocked;
+        if (Ray(Is, At(Each.X + Each.Wide * .5, Each.Y + Plan.Cap * Y, Front + (F.bBoard ? Beside : Before)), At(Each.X + Each.Wide * .5, Each.Y + Plan.Cap * Y, Front + .5), false)) return Blocked;
 
     // What is behind each letter, and behind the four corners.
     double Nearest = -1.e9;
@@ -645,7 +647,10 @@ UPalmSignLetters::EHold UPalmSignLetters::Hold(const FFace& F, FPlan& Plan) cons
             Plan.Arms = MoveTemp(Feet);
             for (const FArm& Each : Plan.Arms)
             {
-                const double Back = Rear - FMath::Clamp(.55 * (Top - Low), 18., 90.), Y = Low + (Top - Low) * .62;
+                // Tied to the wall where that is near, else a brace that goes down behind.
+                const double Back = Rear - FMath::Clamp(.55 * (Top - Low), 18., 90.), Y = Low + (Top - Low) * .76, X = Each.At.X;
+                if (Ray(Is, At(X, Y, Rear - Rail), At(X, Y, Rear - Farthest), true)) { Plan.Braces.Add({FVector(X, Y, Rear - Rail), FVector(X, Y, Rear - Rail - Is.Away)}); continue; }
+                if (Ray(Is, At(X, Low + 12., Rear), At(X, Low + 12., Back - 8.), false)) continue;
                 if (Ray(Is, At(Each.At.X, Low + 12., Back), At(Each.At.X, Each.To.Y - 25., Back), true) && (Is.Out | F.Up) > .7)
                     Plan.Braces.Add({FVector(Each.At.X, Y, Rear - Rail), FVector(Each.At.X, Low + 12. - Is.Away, Back)});
             }
@@ -733,7 +738,13 @@ void UPalmSignLetters::Put(const FFace& F)
                 // From the foot rail up to the others, behind the letters.
                 if (!F.bBoard) { Shape.Bar(::Steel, FVector(Each.At.X, Low - 2., RailAt), FVector(Each.At.X, FMath::Lerp(Low, Top, .78), RailAt), 1.5, 1.5); if (FMath::Abs(O - RailAt) > 4.) Shape.Bar(::Steel, FVector(Each.At.X, Low - 2., RailAt), FVector(Each.At.X, Low - 2., O), 1.5, 1.5); }
             }
-            for (const FArm& Each : Plan.Braces) { Shape.Bar(::Steel, Each.At, Each.To, 1.2, 1.2); Plate(Each.To + FVector(0., 1.2, 0.), FVector(0., 1., 0.), 5.); }
+            for (const FArm& Each : Plan.Braces)
+            {
+                const bool bTie = FMath::Abs(Each.At.Y - Each.To.Y) < .1;
+                const FVector Way = bTie ? FVector(0., 0., 1.) : FVector(0., 1., 0.);
+                Shape.Bar(::Steel, Each.At, Each.To, 1.2, 1.2);
+                Plate(Each.To + Way * 1.2, Way, 5.);
+            }
         }
         else for (const FArm& Each : Plan.Arms)
         {
@@ -782,7 +793,7 @@ void UPalmSignLetters::Put(const FFace& F)
         Sign.Plane = F.Plane; Sign.Body = Body;
         Sign.Tube = By[Glass]; Sign.Floor = By[::Face]; Sign.Ground = By[::Board];
         if (F.bBoard) { Sign.FloorGlow = Times(F.Paint, F.PaintGlow); Sign.GroundGlow = Times(F.Ground, .45f * F.Glow); }
-        else { Sign.TubeGlow = Times(Mix(F.Colour, FLinearColor(1.f, 1.f, 1.f), .12f), F.Glow); Sign.FloorGlow = Times(F.Colour, .30f * F.Glow); }
+        else { Sign.TubeGlow = Times(Mix(F.Colour, FLinearColor(1.f, 1.f, 1.f), .06f), F.Glow); Sign.FloorGlow = Times(F.Colour, .17f * F.Glow); }
 
         // What they throw on the wall: cards that shine, as behind the other tubes of the street.
         UMaterialInterface* const Wash = F.bBoard ? nullptr : LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/PalmHeat/BlastFx/Materials/M_PalmGlow.M_PalmGlow"), nullptr, LOAD_NoWarn | LOAD_Quiet);

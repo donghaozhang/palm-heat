@@ -526,7 +526,8 @@ void APalmVehicle::UpdateDamageMaterials()
                     if (bStar && Webs > 0.f) Offset = Stars[I].Push;            // no push: the plane that the web lies in
                 }
                 else if (bShaped) Offset = FVector::ZeroVector;          // the metal is bent already
-                if (!bGlass && !PackRow && ModelId == TEXT("Calima")) Offset = Offset.GetClampedToMaxSize(5.);      // the liner under its skin does not bend
+                // The frame under the skin of the Calima, its cabin and the pieces on its tail do not bend: a skin that is pushed in lets them out. It is scratched and chipped, and keeps its shape.
+                if (!bGlass && !PackRow && ModelId == TEXT("Calima")) Offset = FVector::ZeroVector;
                 const FVector LocalCentre = Bind.InverseTransformPosition(Centre);
                 const FVector LocalOffset = Bind.InverseTransformVectorNoScale(Offset);
                 MID->SetVectorParameterValue(Centres[I],FLinearColor(LocalCentre.X,LocalCentre.Y,LocalCentre.Z,Radius));

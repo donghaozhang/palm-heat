@@ -323,6 +323,29 @@ void Underfoot(const FTransform& Model, double Side, double Middle, const FLook&
     UE_LOG(LogTemp,Display,TEXT("PALM_CALIMA_STEP close=%d out=%d side=%.0f ground=%.1f"),GPalmCalimaClose,int32(Leaving),Side,Beside);
 }
 
+// The door sweeps up in front of him, out to 133 cm from the middle of the
+// car. An arm still swung forward from his run would be in its way: hold the
+// wrist the length of a hand outside of that until the door has gone by.
+void DrawBack(UPoseableMeshComponent* Rider, const FTransform& Root, float Side, double Ready)
+{
+    constexpr double Lane=153., Soft=8.;
+    if (Ready<=0.) return;
+    const double Line=Lane-60.*(1.-Ready);
+    const auto Point=[&](FName Name) { return Root.TransformPosition(Rider->GetBoneTransformByName(Name,EBoneSpaces::ComponentSpace).GetLocation()); };
+    for (int Arm=0; Arm<2; ++Arm)
+    {
+        const FName Upper=Arm ? TEXT("upperarm_r") : TEXT("upperarm_l"), Fore=Arm ? TEXT("lowerarm_r") : TEXT("lowerarm_l"),
+            Hand=Arm ? TEXT("hand_r") : TEXT("hand_l");
+        if (Rider->GetBoneIndex(Upper)==INDEX_NONE || Rider->GetBoneIndex(Fore)==INDEX_NONE || Rider->GetBoneIndex(Hand)==INDEX_NONE) continue;
+        FVector Wrist=Point(Hand);
+        const double Past=Side*Wrist.Y-Line;
+        if (Past>=Soft) continue;
+        const FVector Elbow=Bent(Point(Upper),Point(Fore),Wrist);
+        Wrist.Y=Side*(Line+FMath::Square(FMath::Max(0.,Past+Soft))/(4.*Soft));
+        PlaceLimb(Rider,Upper,Fore,Hand,Wrist,Elbow);
+    }
+}
+
 // The walk ends a short way from the mark. Cover that in two steps, the
 // outside shoe first. The other keeps its print and lifts only its heel
 // before it leaves, so neither of them glides.
@@ -368,6 +391,7 @@ void Shuffle(UPoseableMeshComponent* Rider, FTransform& Root, const FTransform& 
         Tip.SetRotation((Into*FQuat::Slerp(BallA.GetRotation(),BallB.GetRotation(),Step)).GetNormalized());
         Rider->SetBoneTransformByName(Toe,Tip,Space);
     }
+    if (!Leaving) DrawBack(Rider,Root,Side,Ramp(Time,0.f,.8f));
 }
 
 // Curb is the height of the pavement at the door over the road under the
@@ -378,7 +402,12 @@ void Pose(UPoseableMeshComponent* Rider, FTransform& Root, float Side, float Pha
     const FTransform& Door, const TArray<FTransform>& Standing)
 {
     const float Hold=1.f-Ramp(Phase,.82f,.94f), Join=Ramp(Phase,0.f,.16f), Weight=Join*Hold;
-    if (Weight<=.0001f) return;
+    const double Wary=Out ? 0. : (Stepped ? 1. : Ramp(Phase,0.f,.04f))*(1.-Ramp(Phase,.09f,.16f));
+    if (Weight<=.0001f)
+    {
+        DrawBack(Rider,Root,Side,Wary);
+        return;
+    }
     constexpr auto Space=EBoneSpaces::ComponentSpace;
     auto Bone=[&](FName Name) { return Rider->GetBoneTransformByName(Name,EBoneSpaces::ComponentSpace); };
     auto Point=[&](FName Name) { return Root.TransformPosition(Bone(Name).GetLocation()); };
@@ -510,5 +539,6 @@ void Pose(UPoseableMeshComponent* Rider, FTransform& Root, float Side, float Pha
         PlaceLimb(Rider,Upper,Fore,Hand,Shoulder+Ask.GetClampedToMaxSize(Reach),
             FVector(-1.,Side*(Outside ? .46 : -.45),-.65),Weight);
     }
+    DrawBack(Rider,Root,Side,Wary);
 }
 }

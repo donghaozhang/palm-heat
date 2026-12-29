@@ -63,7 +63,7 @@ struct FPalmPilot
         Destination=FVector::ZeroVector;
         if (!Mode) { Path.Anywhere(); return true; }
         double Best=UE_BIG_NUMBER;
-        const FVector2D From(V.GetActorLocation()),Look(V.GetActorForwardVector());
+        const FVector2D From(V.GetActorLocation());
         for (const auto& L : PalmMapBeach::Lanes)
         {
             if (L.exit || L.entry || FCString::Stricmp(ANSI_TO_TCHAR(L.street),RouteName())!=0) continue;
@@ -75,13 +75,18 @@ struct FPalmPilot
             const FVector2D Where=A+On*(Len*.62)+Right*155.;
             const double Range=FVector2D::Distance(From,Where);
             if (Range<4500.) continue;
-            const double Back=FVector2D::DotProduct(Where-From,Look)<0. ? 32000. : 0.;
-            const double Cost=Range+Back+8000.*(1.-FVector2D::DotProduct(On,Look));
+            // The closest pin can be on the opposite carriageway, a
+            // whole block beyond the first reachable kerb on this street.
+            // Compare legal itineraries, including the approach to the stop.
+            const double Cost=Path.KerbRouteCost(Where);
+            if (Cost<0. || !FMath::IsFinite(Cost)) continue;
             if (Cost>=Best) continue;
             Destination=FVector(Where.X,Where.Y,0.);
             Best=Cost;
         }
         if (Best==UE_BIG_NUMBER) return false;
+        UE_LOG(LogTemp,Display,TEXT("PALM_KERB id=%s street=%s cost_m=%.2f"),
+               *V.ModelId,RouteName(),Best*.01);
         Path.To(Destination);
         return true;
     }

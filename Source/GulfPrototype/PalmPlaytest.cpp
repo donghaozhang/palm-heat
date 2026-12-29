@@ -80,6 +80,7 @@
 #include "PalmRoster.h"
 #include "PalmStagger.h"
 #include "PalmVehicle.h"
+#include "PalmMantisPawn.h"
 #include "Misc/App.h"
 #include "Misc/CommandLine.h"
 #include "Misc/DelayedAutoRegister.h"
@@ -276,6 +277,9 @@ private:
     bool bAsked = false;        // F was pressed at that wheel: only then is it he who gets out, and not somebody who takes him out
     bool bStuck = false;        // an "until out" has ended with him still in the car, and he has not been on foot since
     TWeakObjectPtr<APalmVehicle> SatIn;
+    TSharedPtr<const FPalmMantisPark> Parking;
+    TWeakObjectPtr<AGulfCharacter> TankDriver;
+    uint32 TankRestarts = 0;
     struct FStick { FKey Key; float Far; double Until; };
     TArray<FStick> Sticks;
     FString Recording, Filming;
@@ -495,8 +499,19 @@ private:
             {
                 const auto* const Car = Cast<APalmVehicle>(PC.GetPawn());
                 const bool bIn = Car != nullptr;
+                Parking.Reset();
+                TankDriver.Reset();
                 if (!bIn) bAsked = false;
-                else if (!Car->IsBoarding()) bAsked = true;
+                else if (!Car->IsBoarding())
+                {
+                    bAsked = true;
+                    if (const auto* Tank = Cast<APalmMantisPawn>(Car); Tank && bSat && SatIn.Get() == Tank)
+                    {
+                        Parking = Tank->ObserveParking();
+                        TankDriver = Cast<AGulfCharacter>(Tank->GetDriverCharacter());
+                        if (TankDriver.IsValid()) TankRestarts = TankDriver->GetRestarts();
+                    }
+                }
                 if (!bIn) TellFirstCar(Step.Line, TEXT("key"));
                 bSat &= bIn;
                 bWheel = !bIn && (bWheel || APalmVehicle::FindNearest(Cast<ACharacter>(PC.GetPawn())));       // in the car it lets him out; beside one it is to put him in
@@ -636,6 +651,8 @@ private:
         else if (Step.What == TEXT("fresh car"))
         {
             bSat = bWheel = bAsked = bStuck = false;
+            Parking.Reset();
+            TankDriver.Reset();
             TellFirstCar(Step.Line, TEXT("before"));       // asleep and tilted, it shows here: from the next line on it is awake again
             const bool bBack = FirstCar.IsValid() && !FirstCar->GetDriverCharacter() && !FirstCar->IsBoarding();
             if (bBack)
@@ -846,7 +863,22 @@ private:
         else bCome = Car ? Car->GetSpeedKmh() < 2.f : Pawn && Pawn->GetVelocity().Size() < 50.;
         if (!bCome && Now < AwaitUntil) return;
         const bool bOut = Awaited == TEXT("out");
-        const bool bHisOwn = bSat && bAsked && Pawn && SatIn.IsValid() && FVector::Dist2D(Pawn->GetActorLocation(), SatIn->GetActorLocation()) < 1000.;       // beside it, not in the clinic
+        // A normal car persists. The driving pawn of the Mantis instead
+        // returns the parked tank and is destroyed inside the F handler.
+        // Only accept a handover witnessed on that exact drive, with the
+        // same living driver beside it and no intervening clinic restart.
+        bool bHisOwn = bSat && bAsked && Pawn && SatIn.IsValid() && FVector::Dist2D(Pawn->GetActorLocation(), SatIn->GetActorLocation()) < 1000.;
+        if (bOut && Parking)
+        {
+            bHisOwn = bSat && bAsked && !Car && Pawn && TankDriver.Get() == Pawn && Parking->OnFoot.Get() == Pawn
+                && !TankDriver->IsDead() && TankDriver->GetRestarts() == TankRestarts
+                && Pawn->GetActorEnableCollision() && !Pawn->IsHidden() && !Pawn->GetAttachParentActor()
+                && FVector::Dist2D(Pawn->GetActorLocation(), Parking->ParkedAt) < 1000.
+                && FVector::Dist(Pawn->GetActorLocation(), Parking->LandedAt) < 100.;
+            UE_LOG(LogPalmPlaytest, Display, TEXT("PALM_PLAYTEST parked line=%d handover=%d"), AwaitLine, int32(bHisOwn));
+            Parking.Reset();
+            TankDriver.Reset();
+        }
         if (bCome && (Car ? bStuck && Awaited == TEXT("seated") : bOut ? !bHisOwn : bWheel && Awaited == TEXT("still")))           // it ends as soon as ever, but it is no pass
         {
             bCome = false;

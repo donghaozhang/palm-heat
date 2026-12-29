@@ -1,8 +1,10 @@
 #include "PalmVehicle.h"
 #include "PalmCarGrenade.h"
+#include "PalmCarPart.h"
 #include "PalmCoachLine.h"
 #include "PalmCarSound.h"
 #include "PalmCarWreck.h"
+#include "PalmCrashFx.h"
 #include "PalmWantedNow.h"
 #include "PalmImpactFeedback.h"
 #include "PalmPed.h"
@@ -211,7 +213,7 @@ APalmVehicle::APalmVehicle()
     Hull->SetGenerateOverlapEvents(false);
     ModelRoot = CreateDefaultSubobject<USceneComponent>(TEXT("VehicleModel"));
     ModelRoot->SetupAttachment(Hull);
-    Body = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Body"));
+    Body = CreateDefaultSubobject<UPalmCarPart>(TEXT("Body"));
     Body->SetupAttachment(ModelRoot);
     Body->SetCollisionEnabled(ECollisionEnabled::NoCollision);
     Boom = CreateDefaultSubobject<USpringArmComponent>(TEXT("ChaseArm"));
@@ -265,7 +267,7 @@ bool APalmVehicle::Configure(const FString& Requested)
         if (!PalmCalima::Assemble(this,Kit) || Model->Parts.Num()!=4) return false;
         const auto Attach=[this,&Kit](FName Name,int32 K)
         {
-            auto* Piece=NewObject<UStaticMeshComponent>(this,Name);
+            auto* Piece=NewObject<UPalmCarPart>(this,Name);
             AddInstanceComponent(Piece);
             Piece->SetupAttachment(ModelRoot);
             Piece->SetMobility(EComponentMobility::Movable);
@@ -334,7 +336,7 @@ bool APalmVehicle::Configure(const FString& Requested)
             UE_LOG(LogTemp,Error,TEXT("PALM_FLEET_ERROR id=%s what=part-mesh-missing asset=%s_%s"),*Id,*Prefix,*Part.Name.ToString());
             continue;
         }
-        auto* Component=NewObject<UStaticMeshComponent>(this,Part.Name);
+        auto* Component=NewObject<UPalmCarPart>(this,Part.Name);
         AddInstanceComponent(Component);
         Component->SetupAttachment(ModelRoot);
         Component->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -414,7 +416,7 @@ bool APalmVehicle::ConfigurePackBody()
     WheelRadius=FMath::Max(PackRow->TyreRadius,24.f);
     const auto AddPiece=[this](FName Name,UStaticMesh* Mesh,const FVector& Offset)
     {
-        auto* Piece=NewObject<UStaticMeshComponent>(this,Name);
+        auto* Piece=NewObject<UPalmCarPart>(this,Name);
         AddInstanceComponent(Piece);
         Piece->SetupAttachment(ModelRoot);
         Piece->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -511,7 +513,7 @@ bool APalmVehicle::ConfigureDoors(const FString& MeshPrefix)
         Body->SetStaticMesh(Cabin);
         auto AddDoor = [this](FName Name, UStaticMesh* Mesh, const FVector& Pivot)
         {
-            auto* Door = NewObject<UStaticMeshComponent>(this, Name);
+            auto* Door = NewObject<UPalmCarPart>(this, Name);
             AddInstanceComponent(Door);
             Door->SetupAttachment(ModelRoot);
             Door->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -654,7 +656,9 @@ APalmVehicle* APalmVehicle::FindNearest(const ACharacter* C,float MaxDistance)
     for(TActorIterator<APalmVehicle> It(C->GetWorld());It;++It)
     {
         auto* V=*It;
-        if(!IsValid(V)||V->Driver||V->ModelId.IsEmpty()||FMath::Abs(V->Speed)>1250.f) continue;
+        if(!IsValid(V)||V->IsHidden()||V->Driver||V->ModelId.IsEmpty()||FMath::Abs(V->Speed)>1250.f) continue;
+        // (Hidden: a truck blown up by a grenade stays there unseen and is held to its wreck, picture by picture. Nobody gets into that.)
+        if(V->Kind == EPalmVehicleKind::Helicopter && FPalmHeliPort::IsDead(*V)) continue;      // it will not fly again: no "Get in", and it must not hide a good car
         if(V->Kind == EPalmVehicleKind::Car && V->GetSpeedKmh() > BoardingMaxSpeedKmh) continue;
         const FVector Position=C->GetActorLocation();
         const FVector Local=V->GetActorTransform().InverseTransformPositionNoScale(Position);
@@ -678,7 +682,7 @@ bool APalmVehicle::TryEnter(ACharacter* C)
     if(!IsValid(C)||Driver||!C->IsPlayerControlled()||FindNearest(C)!=this) return false;
     auto* PC=Cast<APlayerController>(C->GetController());
     if(!PC) return false;
-    if(Kind==EPalmVehicleKind::Car) return BeginCarEntry(C,PC);
+    if(Kind==EPalmVehicleKind::Car) return !UPalmCrashFx::InAir(*this) && BeginCarEntry(C,PC);
     if(bPatrolUnit) if(auto* Hero=Cast<AGulfCharacter>(C)) Hero->ReportCrime(25.f);
     bPatrolUnit=false; bResponding=false;
     SetActorTickInterval(0);
@@ -705,7 +709,7 @@ bool APalmVehicle::TryEnter(ACharacter* C)
 // While it still rolls it brakes to a stop first. A new touch on the throttle calls that off, and so do 5 s.
 void APalmVehicle::ExitPressed()
 {
-    const bool bRolls = IsRoadVehicle() && (GetSpeedKmh() > BoardingMaxSpeedKmh || !FPalmRide::Hushed(*this));
+    const bool bRolls = IsRoadVehicle() && (GetSpeedKmh() > BoardingMaxSpeedKmh || !FPalmRide::Hushed(*this) || UPalmCrashFx::InAir(*this));
     WantsOutUntil = bRolls ? GetWorld()->GetTimeSeconds() + 5. : -1.;
     if (!bRolls) TryExit();
 }
@@ -1086,6 +1090,9 @@ void APalmVehicle::DriveRoad(float Dt)
         AddActorWorldOffset(Step, true, &Hit);
     }
 
+    // Before the pockets' rule: it can move the car clear of a standing tank, and nothing after it would know.
+    if (Hit.bBlockingHit) FPalmBeachCar::Tank(*this, Hit);
+
     FVector PkOut = FVector::ZeroVector;
     const bool bPkOn = FPalmBeachPockets::On(GetWorld());
     const bool bPkInside = bPkOn && Hit.bBlockingHit && Hit.bStartPenetrating && !Road.Crash.bActive
@@ -1154,7 +1161,9 @@ void APalmVehicle::DriveRoad(float Dt)
             VerticalSpeed = FMath::Max(GroundVz, VerticalSpeed);
 
             const FVector AlongGround = FVector::VectorPlaneProject(Step * ((Unused / Dt) * (1.f - Hit.Time)), Hit.ImpactNormal);
-            AddActorWorldOffset(AlongGround, true);
+            FHitResult OnTheWay;
+            AddActorWorldOffset(AlongGround, true, &OnTheWay);
+            if (OnTheWay.bBlockingHit) FPalmBeachCar::Tank(*this, OnTheWay);
         }
         else
 
@@ -1433,6 +1442,7 @@ void APalmVehicle::Tick(float Dt)
         UPalmCarWreck::After(*this, Dt);
         FPalmRide::Wheels(*this);
     }
+    if (IsBoarding()) UPalmCrashFx::LayNow(*this);          // he goes by the car as one sees it, and a crash has moved that on into its dent
     if (AdvanceBoarding(Dt)) return;
     Clock+=Dt;
 
@@ -1444,7 +1454,7 @@ void APalmVehicle::Tick(float Dt)
     if (FPalmPoliceNear::On()) FPalmPoliceNear::Lights(*this);
     if (WantsOutUntil >= 0.)
     {
-        const bool bStands = GetSpeedKmh() <= BoardingMaxSpeedKmh && FPalmRide::Hushed(*this);
+        const bool bStands = GetSpeedKmh() <= BoardingMaxSpeedKmh && FPalmRide::Hushed(*this) && !UPalmCrashFx::InAir(*this);
         if (bStands || !Driver || (Throttle > .1f && ThrottleWas <= .1f) || GetWorld()->GetTimeSeconds() > WantsOutUntil) WantsOutUntil = -1.;
         if (bStands) TryExit();
     }

@@ -10,6 +10,7 @@ FPalmTyreWater::FBit* FPalmTyreWater::Free()
         if (Bits[Next].Life > 0.f) continue;
         Bits[Next] = FBit();
         Bits[Next].Age = 0.f;
+        Bits[Next].bNew = true;
         Bits[Next].Seed = Rng.FRand() * .98f;
         Bits[Next].Lamp = Lit * Rng.FRandRange(.5f, 1.f);
         ++Thrown; ++Fresh;
@@ -198,7 +199,9 @@ void FPalmTyreWater::Fly(float Dt, float Wind)
         B.V -= B.V * FMath::Min(1.f, (bHaze ? 3.f : B.Look == Torn ? 2.6f : 1.6f) * Dt);         // water this fine is stopped by the air at once
         B.V.Z -= (bHaze ? 40. : 1500.) * Dt;           // heavier than it is: seen at this size it would seem to hang
         B.V.X += Wind * (bHaze ? 90. : 12.) * Dt;
-        B.At += B.V * Dt;
+        // What has only just left the tyre is seen first where it left it: a step along the road before that would bring it out in front of a fast wheel.
+        B.At += B.bNew ? FVector(0., 0., B.V.Z * Dt) : B.V * Dt;
+        B.bNew = false;
         if (bHaze) { B.At.Z = FMath::Max(B.At.Z, double(B.Floor) + 14.); continue; }
         if (B.At.Z > B.Floor + 2.f || B.V.Z > 0.) continue;
         if (!B.bLands) { B = FBit(); --Alive; continue; }

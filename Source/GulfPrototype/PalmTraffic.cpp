@@ -3111,7 +3111,10 @@ bool FPalmTrafficPort::Drive(APalmVehicle& V, float Dt)
                 const FVector To = W->GetActorLocation() - At;
                 const double On = FVector::DotProduct(To, Dir), Same = FVector::DotProduct(W->GetActorForwardVector(), Dir);
                 const double Coming = FVector::DotProduct(W->Road.Velocity, Dir), Over = FVector::DotProduct(To, Left);
-                const bool bBehind = Same > .7 && On < -350. && On > -4500. && Coming > 150.;
+                // A fast convoy catches stopped traffic before it can pull
+                // over. Allow time for a steering input and a lane change.
+                const double Notice = FMath::Clamp((Coming - Going)*2.6 + 620., 4500., 7450.);
+                const bool bBehind = Same > .7 && On < -350. && On > -Notice && Coming > 150.;
                 const bool bComes = Same < -.7 && On > 0. && On < 5500. && Coming < -150.;
                 if ((!bBehind && !bComes) || FMath::Abs(To.Z) > 300. || FMath::Abs(Over) > 750.) continue;
                 const double Closing = bBehind ? Coming - Going : Going - Coming;
@@ -3145,7 +3148,13 @@ bool FPalmTrafficPort::Drive(APalmVehicle& V, float Dt)
                     const bool bWas = Me.bPullsOver;
                     // No room to pull over, or no more time for it before the line: then on with it, until there is some. In the crossing nobody pulls over.
                     const double ToLine = Me.Crossing.J == INDEX_NONE ? 1.e6 : double(Me.Crossing.Room);
-                    Me.bPullsOver = (bBehind || bMyHalf) && Me.RightRoom >= 70.f && (bWas || ToLine > FMath::Square(double(V.Speed)) / (3. * double(Mood.Brake)) + 40.);
+                    // A narrow shoulder permits a sidestep, not a stop in
+                    // front of the convoy. Leave space for both hulls. A
+                    // stopped car already on the edge waits for a safe merge.
+                    const double Clear = bBehind ? .5 * (V.Dimensions.Y + Urgent->Dimensions.Y) + 18. : 70.;
+                    const bool bWaiting = bWas && Beside < -.7f && V.Speed < 85.f;
+                    Me.bPullsOver = (bBehind || bMyHalf) && (bWaiting || Me.RightRoom >= Clear) &&
+                        (bWas || ToLine > FMath::Square(double(V.Speed)) / (3. * double(Mood.Brake)) + 40.);
                     if (!Me.bPullsOver && ToLine < 1500.) Me.SirenAside = FMath::Min(Me.SirenAside, 90.f);        // the street beyond may be narrower
                     if (bBehind && !Me.bPullsOver) Me.bSirenBehind = false;
                     Me.bWasOver |= Me.bPullsOver;
@@ -3287,6 +3296,22 @@ bool FPalmTrafficPort::Drive(APalmVehicle& V, float Dt)
             if (Now < Me.LetsBy && Now >= Me.SirenUntil && Now >= Me.NextRight) { Me.NextRight = Now + .25f; Me.RightRoom = float(FPalmTrafficCar::RoomRight(Me, V, T, At, Dir, double(Beside) * 100., 140., 1500.)); }
             const bool bBeside = Me.Pass.Step == PalmManners::EPass::Beside || (Me.Pass.Step == PalmManners::EPass::Back && Me.Pass.bOut);
             Me.AsideTarget = Me.Phase == 2 ? 310.f : bCurb && ToCurb < 2300. ? -V.CurbAside : bLooksFirst ? Me.Aside : bPasses ? Me.Plan.Side : bYieldsIn ? Me.Out : bCreep ? CreepAside : bBeside ? Me.Pass.Side : bShy ? -Me.Plan.Shy : Now < Me.SirenUntil ? -Me.SirenAside : Now < Me.LetsBy ? -Me.RightRoom : 0.f;
+            // A rear impact can carry a car onto the shoulder. The
+            // short recovery controller has no overtaking plan. Use the
+            // measured space still free along that edge until the car at
+            // its rear quarter has passed, then rejoin on the usual arc.
+            if (bStruckBook && Me.Phase == 0 && T.WorldTime - Me.StruckFreeAt < 5. &&
+                Beside < -.78f && !bCurb && !bPasses && !bShy && Me.WayJunction == INDEX_NONE &&
+                Along > 600. && Length - Along > 1800. && FVector::DotProduct(Dir, Nose) > .86 &&
+                FPalmTrafficCar::Besides(V,T,At,Dir,100.*Beside,false,nullptr))
+            {
+                const double Room = FPalmTrafficCar::RoomRight(Me,V,T,At,Dir,100.*Beside,250.,1550.);
+                if (Room > 70.)
+                {
+                    Me.AsideTarget = -float(FMath::Min(Room,-100.*Beside));
+                    Me.bSirenBehind = false;
+                }
+            }
             // Out round something: as briskly as the room before it asks for.
             const float Brisk = !bPasses ? (bAhead && (Me.Plan.Step == PalmAhead::EStep::Returns || Me.Gawk >= EGawk::Stops) ? FMath::Clamp(V.Speed * .32f, 160.f, 300.f) : bBerths ? float(GPalmTrafficBerthGoesIn != 0 ? FPalmTrackBerth::Rate(double(V.Speed), double(Me.AsideTarget - Me.Aside), double(Me.HeldRoom)) : FPalmTrackBerth::Rate(double(V.Speed))) : bDodges ? FMath::Clamp(Me.Plan.Shy * 2.f, 160.f, 420.f) : 160.f) : float(FMath::Clamp(FMath::Abs(double(Me.AsideTarget - Me.Aside)) / FMath::Max(.35, (RoomToIt - 350.) / FMath::Max(200., double(V.Speed))), V.Speed < 350.f ? 330. : 160., 420.));
             const bool bCalmly = bAhead && !bPasses && !bShy && Me.Phase == 0 && (Me.Pass.Step != PalmManners::EPass::None || Now < Me.LetsBy);

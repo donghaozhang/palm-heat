@@ -5,6 +5,7 @@
 #include "PalmController.h"
 #include "PalmFaceLight.h"
 #include "PalmLampContact.h"
+#include "PalmMapBeachCarLamps.h"
 #include "PalmMapBeachLook.h"
 #include "PalmMapBeachWk.h"
 #include "PalmRoster.h"
@@ -27,6 +28,8 @@ TAutoConsoleVariable<float> CVarRimShade(TEXT("palm.Rim.Shade"), 1.f, TEXT("How 
 TAutoConsoleVariable<float> CVarRimFill(TEXT("palm.Rim.Fill"), 1.f, TEXT("How much of the weak light at the camera (palm.FaceLight) he gets when nobody else is near, 0 to 1. 0 = none, as before."));
 TAutoConsoleVariable<int32> CVarRimTwin(TEXT("palm.Rim.Twin"), 1, TEXT("1 = with two pictures in the window (palm.Twin) each half has one of the two lights behind him. 0 = both are the player's, as before. Followed while playing."));
 TAutoConsoleVariable<int32> CVarRimBlock(TEXT("palm.Rim.Block"), 1, TEXT("1 = a man's own head and arms stop the lights behind him, as far off as a hand is wide. 0 = they shine through him. Followed while playing."));
+
+TAutoConsoleVariable<int32> CVarRimCalm(TEXT("palm.Rim.Calm"), 1, TEXT("1 = by day the light at the camera, which is there for the faces of the others, does not lie on his car, and it is out while he and his car are told of it or forget it. 0 = as before. Followed while playing."));
 
 constexpr int32 RimEach = 64, RimParts = 8;     // lamps looked at, and parts told, in one frame
 // For a man, a car and a bike. From four metres away and from the side a man's light lay over half of him and was no edge, and more of it would have burnt the roof of the car he stands before. So they are a metre behind
@@ -310,6 +313,7 @@ const AActor* UPalmRim::InPicture(const UWorld& World, const AActor& Him, const 
 void UPalmRim::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
+    bWaits = false;
     const float Strength = FMath::Clamp(CVarRim.GetValueOnGameThread(), 0.f, 3.f);
     if (Strength <= 0.f)
     {
@@ -384,6 +388,12 @@ void UPalmRim::Tick(float DeltaSeconds)
         Shades = Ride && Ride->GetVehicleKind() == EPalmVehicleKind::Car ? Want * Clear * (1.f - Night) * InShade(*World, *Ride, Eye, Sky.SunYaw, SunUp) : 0.f;
     }
     const bool bHour = FMath::Max3(Night, Low, Shades) > .02f;
+    const bool bCalm = CVarRimCalm.GetValueOnGameThread() != 0;
+    const float LowSeen = bCalm ? Low * (1.f - FMath::SmoothStep(.4f, .9f, City.Cloud)) : Low;              // a low sun behind a closed cloud puts no side of his car in the shade
+    Crowds = bCalm ? FMath::Clamp(5.8f * FMath::Max3(Night, .6f * LowSeen, .4f * Shades), 0.f, 1.f) : 1.f;  // as CarFill, but however small he is in the picture
+    // Nobody is told and nobody forgets while the light at the camera shines, but at a cut. A film camera's light stays on, for it is on a face: there it is left for the next cut.
+    const UPalmFaceLight* const Glow = World->GetSubsystem<UPalmFaceLight>();
+    const bool bGlows = bCalm && !bCut && Glow && Glow->Glows(), bFilmed = PC->GetViewTarget() && PC->GetViewTarget()->IsA<ACameraActor>();
 
     // Who is told. It stays so for a while after the hour, for the sky goes to and fro when the clock is set by hand, and a street has sun and shade by turns.
     Idle = bHour ? 0.f : Idle + DeltaSeconds;
@@ -391,14 +401,27 @@ void UPalmRim::Tick(float DeltaSeconds)
     {
         if (Holder || His.Parts.Num() || Cars.Parts.Num())
         {
+            // The beams of the car behind, too: they cannot go out for this, so it waits until they are off his car, or for a cut.
+            const auto Under = [World](const FMarks& Its) { return Its.Whose.IsValid() && UPalmCarLamps::OnFolk(*World, *Its.Whose.Get()); };
+            if (bCalm && !bCut && (Under(Cars) || Under(His))) return;
+            bWaits = bCalm && !bFilmed;
+            if (bGlows) return;
             bHolds = false;
-            if (Mark(His, nullptr, RimParts) + Mark(Cars, nullptr, RimParts) > 0) return;
+            const int32 Most = bCalm && bCut ? MAX_int32 : RimParts;
+            if (Mark(His, nullptr, Most) + Mark(Cars, nullptr, Most) > 0) return;
             Off();
-            UE_LOG(LogTemp, Display, TEXT("PALM_RIM rests: day"));
+            bWaits = false;
+            UE_LOG(LogTemp, Display, TEXT("PALM_RIM rests: day calm=%d glows=%d cut=%d"), bCalm ? 1 : 0, Glow && Glow->Glows() ? 1 : 0, bCut ? 1 : 0);
         }
         return;
     }
-    if (!Holder && (!bHour || !Make(*World))) return;
+    if (!Holder && !bHour) return;
+    if (!bHolds && bGlows && !bFilmed)
+    {
+        bWaits = true;
+        return;
+    }
+    if (!Holder && !Make(*World)) return;
     // From one to another without a cut the lights go out here and come on there.
     const bool bLeaves = Stands.IsValid() && Stands.Get() != Whom && !bCut && Haste <= 0.f && Sides[0].Shines + Sides[1].Shines > .04f;
     if (bLeaves) Whom = Stands.Get();
@@ -629,7 +652,7 @@ void UPalmRim::Tick(float DeltaSeconds)
     }
     // At night a face was as black as the trousers, also in front of a film camera: the light there gives more while this is at work.
     Lifts = FMath::Lerp(1.f, 1.55f, Night);
-    Fills = FMath::FInterpTo(Fills, FMath::Clamp(CVarRimFill.GetValueOnGameThread(), 0.f, 1.f) * FMath::Max3(Night, .6f * Low, .4f * Shades) * Seen[0].Seen * Room, DeltaSeconds, bCut ? 0.f : Haste > 0.f ? 9.f : 3.f);
+    Fills = FMath::FInterpTo(Fills, FMath::Clamp(CVarRimFill.GetValueOnGameThread(), 0.f, 1.f) * FMath::Max3(Night, .6f * (bWheels ? LowSeen : Low), .4f * Shades) * Seen[0].Seen * Room, DeltaSeconds, bCut ? 0.f : Haste > 0.f ? 9.f : 3.f);
 
     if (Now >= NextLine)
     {

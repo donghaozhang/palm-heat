@@ -1,0 +1,87 @@
+{
+  "bundles": {
+    "YardDeck.phm": {
+      "artist": "Jenelle van Heerden",
+      "asset": "garage_floor",
+      "inputs": {
+        "garage_floor_arm_1k.jpg": "a64c292737435930128a0ac1512472b269da781f1d0ce8454ea23df5d847a7ec",
+        "garage_floor_diff_1k.jpg": "607215a049fc9d71db123008532de8fa4307fe8c3b4aa50a5151b66f4fcd1a9c",
+        "garage_floor_nor_dx_1k.jpg": "2587b047ddab853691e4c43a6d658f0b5c23d388a415ade99a129d990a9ef86e"
+      },
+      "output": "ad0e011cb2c36a2f6baea741fff0d77b0f2995a4a0b69a6e428b1bf726edbe03",
+      "url": "https://polyhaven.com/a/garage_floor"
+    },
+    "YardFence.phm": {
+      "artist": "Poly Haven",
+      "asset": "factory_wall",
+      "inputs": {
+        "T_factory_wall_BaseColor.jpg": "243178a7f3fecb28de5d491716bbea0b8caa6ec032c46e99abf3d3043792f0ee",
+        "T_factory_wall_NormalDX.jpg": "e0c01dbdd5bd3550ab3c5f8bcaaf3d87e716dd0cce62798c9633e5dd9695c56c",
+        "T_factory_wall_Roughness.jpg": "266e5124d36da00b028874a00a97b8ab3ebe4437e706df260792834fe1ef98c9"
+      },
+      "output": "30874f320abd0f68d4c2b8859746105ece77a13c279d7747d2a8239c8521de78",
+      "url": "https://polyhaven.com/a/factory_wall"
+    },
+    "YardRocker.phm": {
+      "artist": "Jorge Camacho",
+      "asset": "Rockingchair_01",
+      "inputs": {
+        "Rockingchair_01/Rockingchair_01.bin": "6c7c3c32a033a3697d9adf3e8c9d966265cf11b519717d92c1eb5a9cffe736e2",
+        "Rockingchair_01/Rockingchair_01.gltf": "eb8c3a8f9c2c1bd6ca6d76804b8361dd0fd779498249d554536e5683e08f565b",
+        "Rockingchair_01/textures/Rockingchair_01_arm_1k.jpg": "21c6a462d6865a6e839b7dfe966f845df885a6dfe3ad64b3a87438db1598cf5d",
+        "Rockingchair_01/textures/Rockingchair_01_diff_1k.jpg": "d42426fe153296909d45abcbc4e91a3410b90d5a9cd58f01b1fa9af93a712ef0",
+        "Rockingchair_01/textures/Rockingchair_01_nor_gl_1k.jpg": "225008fcb16b3ee3b16372b4085d60e20dd660ab30b6a489b77b7e25a874b391"
+      },
+      "output": "4e1065b154e0e8df59bb76bd25e2bbd3934c6ea05ac37d297197575b196fbd98",
+      "url": "https://polyhaven.com/a/Rockingchair_01"
+    },
+    "YardShade.phm": {
+      "artist": "Charlotte Baglioni",
+      "asset": "corrugated_iron_03",
+      "inputs": {
+        "T_CorrugatedSteel_BaseColor.png": "a2b1abef891e63a939bafe20fbd7779eeb16681f0932f29d657509884a0180d3",
+        "T_CorrugatedSteel_NormalDX.png": "e8c22f632935d5605fb4055fff492e8f98387f3731137251e372a1307d7e0a90",
+        "T_CorrugatedSteel_Roughness.png": "c6bcb0661d4cec07cd5afccd8f0999d094a22c45e213f58e90a5a5532db479d3"
+      },
+      "output": "9349a34880a886b3b6a5404597226f2e250bc01c695fffc058209627368fb063",
+      "url": "https://polyhaven.com/a/corrugated_iron_03"
+    },
+    "YardStep.phm": {
+      "artist": "Charlotte Baglioni",
+      "asset": "concrete_block_wall_03",
+      "inputs": {
+        "T_ConcreteBlock_BaseColor.png": "9206348463e792de514906ff82856548023795cfb5debb9b827a0aa360a44fdd",
+        "T_ConcreteBlock_NormalDX.png": "b7214a3375db38c4b47e8707920202e244b8aa2428941e66e83adb3307425104",
+        "T_ConcreteBlock_Roughness.png": "f9491b086be8e22fb33772555057c8b361fd29d81e6d9cd10014a0ba0d1ba74e"
+      },
+      "output": "029859385bbe57c611a06212d84a3e34622c23b51b2a2b4f63dbe66c3f79307a",
+      "url": "https://polyhaven.com/a/concrete_block_wall_03"
+    },
+    "YardTyre.phm": {
+      "artist": "MP",
+      "asset": "old_tyre",
+      "inputs": {
+        "old_tyre/old_tyre.bin": "659e7982c2de92ca1d13194c97bf112b6dec22d91daecc88e3912d37ce1b7252",
+        "old_tyre/old_tyre.gltf": "ba7b417eb3dc747c356ac3cd1f125754755684eb664737a9f1fc9e490c0b766e",
+        "old_tyre/textures/old_tyre_arm_1k.jpg": "3bcf192f5b99a7a574f9e21e75927043e6726c601a5da15e3210a31db05e12d4",
+        "old_tyre/textures/old_tyre_diff_1k.jpg": "0e34ce658c0844c0c94022233226d495930d514c917a5fa15ffee4760567439e",
+        "old_tyre/textures/old_tyre_nor_gl_1k.jpg": "34b716e140408985ddbab7d4bf1d8d430edf834cd2fd4639d82b14cb393fa73e"
+      },
+      "output": "f3bd4d601bbfed5b384354c6ace356e3ed4ca63f7d7ee0e81ff92b9ceb037c25",
+      "url": "https://polyhaven.com/a/old_tyre"
+    },
+    "YardWall.phm": {
+      "artist": "Poly Haven",
+      "asset": "concrete_slab_wall_02",
+      "inputs": {
+        "T_concrete_slab_wall_02_BaseColor.jpg": "2ee81d2e6e08888a7790ee7dc32460e26b68542c95b762aaf4a7f16030178268",
+        "T_concrete_slab_wall_02_NormalDX.jpg": "e0971aec0672d3410b9974c628a6d2fa648eb9c24cb96c1df37f414ac6c5c31b",
+        "T_concrete_slab_wall_02_Roughness.jpg": "ace09d4455719adb03b9d6dbcc5b18cee4a9da2540673d6d34d742c3aee3795d"
+      },
+      "output": "8e5be9a223cb7d8c5c3d64501f3e9ba4176b8c1318ce2cd63e9e5a28f72d052c",
+      "url": "https://polyhaven.com/a/concrete_slab_wall_02"
+    }
+  },
+  "license": "CC0-1.0",
+  "units": "cm"
+}

@@ -1,5 +1,6 @@
 #include "PalmShopArt.h"
 #include "PalmShopPrints.inl"
+#include "PalmShopFinish.inl"
 
 namespace PalmShopArt
 {
@@ -752,6 +753,9 @@ void Paint(FPalmPicture& Into, const FPalmLetters& Letters)
     Inks(Into);
     PalmShopPrints::FSheet Sheet;
     const bool bReady = Sheet.Open();
+    PalmShopFinish::FFacing Finish;
+    const bool bFinish = Finish.Read();
+    int32 Coated=0;
     int32 Copies = 0;
     const auto Printed = [&](EPalmPic Kind, int32 I, const FIntRect& To)
     {
@@ -810,7 +814,9 @@ void Paint(FPalmPicture& Into, const FPalmLetters& Letters)
             case EPalmPic::Worn: Worn(B, I); break;
             default: break;
             }
+            if (bFinish && Finish.Finish(Into,Slot,EPalmPic(K),I)) ++Coated;
         }
+    UE_LOG(LogTemp, Display, TEXT("PALM_SHOP_FINISH coated=%d expected=%d"),Coated,Walls+1);
     UE_LOG(LogTemp, Display, TEXT("PALM_SHOP_PRINT street=%d height=%d/%d"), Copies, Plan().High, Side);
 }
 

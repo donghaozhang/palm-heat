@@ -12,8 +12,11 @@ namespace PalmLaw { FVector Way(const APalmPed& Man, const FVector& Goal); }
 #include "PalmPoliceFire.h"
 #include "PalmPopulation.h"
 #include "PalmPoseRate.h"
+#include "PalmRide.h"
+#include "PalmRoster.h"
 #include "PalmSquad.h"
 #include "PalmStagger.h"
+#include "PalmVehicle.h"
 
 #include "PalmMapBeachWk.h"
 
@@ -302,6 +305,10 @@ void APalmPed::CheckHold()
         const FVector From=GetActorLocation(), To=Hero->GetActorLocation();
         Gap=FVector::Dist(From,To);
         Reach=Gap<=145. && FMath::Abs(From.Z-To.Z)<=70.;
+        // Until he drives, his capsule waits where he stood when he began to get in. He himself may sit behind a shut door by then.
+        if (Reach)
+            for (const TWeakObjectPtr<APalmVehicle>& Each : UPalmRoster::Cars(GetWorld()))
+                if (const APalmVehicle* const Car=Each.Get(); Car && Car->IsBoarding() && Car->GetDriverCharacter()==Hero) { Reach=!FPalmRide::ShutIn(*Car); break; }
         if (Reach)
         {
             FCollisionQueryParams Q(SCENE_QUERY_STAT(PalmCuffReach),false,this);

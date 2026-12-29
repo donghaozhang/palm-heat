@@ -1140,8 +1140,8 @@ FPalmChase::FAsk FPalmChase::Asks(FUnit& U, double Now)
         if (HisPace > 400. && !Him.bLost)
         {
             const double Closing = FMath::Max(0., HisPace - Fast);
-            const double Buffer = 145. + .13 * HisPace;
-            const double Free = Room - Closing * .36;
+            const double Buffer = 145. + .25 * HisPace;
+            const double Free = Room - Closing * 1.48;
             if (Free < Buffer)
                 A.Pace = FMath::Max(A.Pace, HisPace + FMath::Min(540., 1.45 * (Buffer - Free)));
         }

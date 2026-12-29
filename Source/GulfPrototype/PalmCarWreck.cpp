@@ -1,4 +1,5 @@
 #include "PalmCarWreck.h"
+#include "PalmCarPart.h"
 #include "PalmCrashFx.h"
 #include "PalmDent.h"
 #include "PalmVehicle.h"
@@ -260,7 +261,7 @@ bool UPalmCarWreck::Take(APalmVehicle& Car)
         Part = MoveTemp(Cut->Parts[W]);
         if (Part.T.Num() == 0) { Part.bGone = true; continue; }
         if (W == Main || W == DoorL || W == DoorR) { Part.Comp = Part.From; continue; }
-        UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(&Car, NAME_None, RF_Transient);
+        UStaticMeshComponent* C = NewObject<UPalmCarPart>(&Car, NAME_None, RF_Transient);
         C->SetMobility(EComponentMobility::Movable);
         C->SetupAttachment(Car.ModelRoot);
         C->SetRelativeLocationAndRotation(Part.Offset, FRotator(0., 180., 0.));
@@ -278,7 +279,7 @@ bool UPalmCarWreck::Take(APalmVehicle& Car)
     UMaterialInterface* Dark = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/PalmHeat/HotelNew/MI_LB_Frame.MI_LB_Frame"));
     auto Put = [&](const FVector& Mn, const FVector& Mx, UMaterialInterface* M, const FRotator& R)
     {
-        UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(&Car, NAME_None, RF_Transient);
+        UStaticMeshComponent* C = NewObject<UPalmCarPart>(&Car, NAME_None, RF_Transient);
         C->SetMobility(EComponentMobility::Movable);
         C->SetupAttachment(Car.ModelRoot);
         C->SetRelativeTransform(FTransform(R, .5 * (Mn + Mx), (Mx - Mn) / 100.));

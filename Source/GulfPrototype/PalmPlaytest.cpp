@@ -15,6 +15,7 @@
 //   shot street                  a picture: <folder>/street.png; "shotui street" also has what lies over the game's own drawing, as the opening picture does
 //   measure driving 5            frame times over so many seconds, for the log and <folder>/results.json
 //   run stat unit                a console command
+//   rigcar X Y Z pitch yaw fov  a lens in the driven car frame (cm, forward / right / up from its ground plane). End with view.
 //   rail X Y Z pitch yaw fov sec move the fixed camera during play, shortest turn, stop before a camera blocker
 //   view X Y Z pitch yaw [fov]   look from a fixed place, to compare pictures; "view" alone gives the camera back
 //   go X Y Z yaw                 put the player there
@@ -319,7 +320,7 @@ private:
     bool Parse(const TArray<FString>& Lines, int32& At, int32 Depth)
     {
         static const TSet<FString> Known = { TEXT("wait"), TEXT("down"), TEXT("up"), TEXT("mouse"), TEXT("shot"), TEXT("shotui"), TEXT("measure"),
-            TEXT("run"), TEXT("view"), TEXT("go"), TEXT("say"), TEXT("settle"), TEXT("ped"), TEXT("axis"), TEXT("drive"), TEXT("ram"), TEXT("until"), TEXT("record"), TEXT("film"), TEXT("early"), TEXT("ramp"), TEXT("frontage"), TEXT("rail") };
+            TEXT("run"), TEXT("view"), TEXT("go"), TEXT("say"), TEXT("settle"), TEXT("ped"), TEXT("axis"), TEXT("drive"), TEXT("ram"), TEXT("until"), TEXT("record"), TEXT("film"), TEXT("early"), TEXT("ramp"), TEXT("frontage"), TEXT("rail"), TEXT("rigcar") };
         while (At < Lines.Num())
         {
             FPlayStep Step;
@@ -369,6 +370,15 @@ private:
                 for (const FString& Key : Step.Args)
                     if (!FKey(*Key).IsValid()) return Wrong(Step, *(TEXT("no key ") + Key));
             if (Step.What == TEXT("axis") && (Step.Args.Num() < 3 || !FKey(*Step.Args[0]).IsAxis1D())) return Wrong(Step, TEXT("want an axis, how far and how long"));
+            if (Step.What == TEXT("rigcar"))
+            {
+                if (Step.Args.Num()!=6) return Wrong(Step,TEXT("want local X Y Z pitch yaw FOV"));
+                for (int32 I=0; I<6; ++I)
+                    if (!Step.Args[I].IsNumeric() || !FMath::IsFinite(Step.Number(I)))
+                        return Wrong(Step,TEXT("use numeric camera coordinates"));
+                if (Step.Number(5)<15. || Step.Number(5)>125.)
+                    return Wrong(Step,TEXT("camera FOV out of range"));
+            }
             if (Step.What == TEXT("rail") && (Step.Args.Num()!=7 || Step.Number(6) <= 0. ||
                 Step.Number(5) < 15. || Step.Number(5) > 125.))
                 return Wrong(Step, TEXT("want X Y Z pitch yaw FOV and a positive move duration"));
@@ -550,10 +560,41 @@ private:
                 Wrong(Step, TEXT("the console does not know this command"));
             }
         }
+        else if (Step.What == TEXT("rigcar"))
+        {
+            // The steering, throttle and ride are unchanged. Only the
+            // playtest view rides on the suspension with the car body.
+            auto* Vehicle=Cast<APalmVehicle>(PC.GetPawn());
+            auto* Frame=Vehicle ? Cast<USceneComponent>(Vehicle->GetDefaultSubobjectByName(TEXT("VehicleModel"))) : nullptr;
+            if (!Frame || !Frame->IsRegistered() || Vehicle->IsBoarding())
+            {
+                bGood=Wrong(Step,TEXT("rigcar requires a seated driver"));
+                return;
+            }
+            const FVector Offset(Step.Number(0),Step.Number(1),Step.Number(2));
+            const FRotator Facing(Step.Number(3),Step.Number(4),0.);
+            auto* Lens=World.SpawnActor<ACameraActor>(Frame->GetComponentLocation(),Frame->GetComponentRotation());
+            if (!Lens || !Lens->AttachToComponent(Frame,FAttachmentTransformRules::SnapToTargetNotIncludingScale))
+            {
+                if (Lens) Lens->Destroy();
+                bGood=Wrong(Step,TEXT("cannot attach camera to car"));
+                return;
+            }
+            Lens->GetRootComponent()->SetRelativeLocationAndRotation(Offset,Facing);
+            Lens->GetCameraComponent()->SetFieldOfView(float(Step.Number(5)));
+            Lens->GetCameraComponent()->bConstrainAspectRatio=false;
+            Dolly.Seconds=0.;
+            if (Fixed.IsValid()) Fixed->Destroy();
+            Fixed=Lens;
+            PC.SetViewTarget(Lens);
+            if (PC.PlayerCameraManager) PC.PlayerCameraManager->SetGameCameraCutThisFrame();
+            UE_LOG(LogPalmPlaytest,Display,TEXT("PALM_CAR_RIG line=%d car=%s local=%s degrees=%.1f,%.1f fov=%.1f"),
+                   Step.Line,*Vehicle->GetBodyKey(),*Offset.ToString(),Facing.Pitch,Facing.Yaw,Step.Number(5));
+        }
         else if (Step.What == TEXT("rail"))
         {
             ACameraActor* Lens = Fixed.Get();
-            if (!Lens || PC.GetViewTarget() != Lens || Dolly.Seconds > 0.)
+            if (!Lens || PC.GetViewTarget() != Lens || Lens->GetAttachParentActor() || Dolly.Seconds > 0.)
             {
                 bGood = false;
                 Wrong(Step,TEXT("rail needs an idle fixed view"));

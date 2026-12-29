@@ -41,6 +41,10 @@ public:
     float Lift() const { return Lifts; }
     /** How much the lamps in the street give him from where the camera stands, 0 to 1: a face in the light of a shop window needs no lamp of its own. */
     float Lit() const { return Lits; }
+    /** How much of the light at the camera those around him may have while he and his car are told of it, too: none in broad daylight, for it would lie on his car and turn it yellow. */
+    float Crowd() const { return Crowds; }
+    /** He and his car are to be told of the lights, or to forget them. The light at the camera goes out for that moment, or one would see them change from one frame to the next. */
+    bool Waits() const { return bWaits; }
     /** The camera is in the car or touches it: one sees the driver or the dashboard, and no edge of the car. */
     bool Close() const { return bClose; }
     /** A car has just come into the picture at speed: its light has to be there before it stands. */
@@ -76,9 +80,9 @@ private:
     float Quick[2] = { 0.f, 0.f };              // for so long yet it is quicker, for it has just come to another place
     bool bWashGoes = false;
     double NextLook = 0., NextLine = 0., NextFace = 0., NextShade = 0.;
-    float Fills = 0.f, Lifts = 1.f, Lits = 0.f, Shades = 0.f, Idle = 0.f, Slow = 0.f, Haste = 0.f, Needs = 1.f;
+    float Fills = 0.f, Lifts = 1.f, Lits = 0.f, Shades = 0.f, Idle = 0.f, Slow = 0.f, Haste = 0.f, Needs = 1.f, Crowds = 1.f;
     int32 NextLamp = 0, Keeps = 0, Shaped = -1;     // Shaped: for a man, a car or a bike
-    bool bHolds = false, bWheels = false, bClose = false;
+    bool bHolds = false, bWheels = false, bClose = false, bWaits = false;
 
     void Off();
     bool Make(UWorld& World);

@@ -214,6 +214,8 @@ struct FPalmMotionDriver
 
     void AllowLeads() { bLeadCapable = true; }
 
+    // What he was in the middle of when a car took him: his own clock stood still in there, and the rest of it is not for the street he steps out into.
+    void LeaveOff() { Action = NAME_None; ActionLeft = 0.f; bSaysNow = false; bWasFalling = false; PeakFallSpeed = 0.f; }
     void Displaced() { bFeetMoved = true; if (StrikeClip) EndStrike(); if (!Leads.IsEmpty()) { ResetTravel(); bMirror = false; } }
     const FPalmCapsuleCommand& GetCommand() const { return Command; }
 

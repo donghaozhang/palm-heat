@@ -1134,6 +1134,17 @@ FPalmChase::FAsk FPalmChase::Asks(FUnit& U, double Now)
         else if (Room > 240.) A.Pace = HisPace - Slower + FMath::Clamp((Wants - Room) * .25, -120., 60.);
         else A.Pace = HisPace + 90. - (Room < 110. && Him.Level < 5 ? 0. : .7 * Slower);      // it holds him up and does not hang on his bumper
         A.Pace = HisPace < 200. ? (Room > 420. ? 0. : 350.) : FMath::Max(A.Pace, 420.);
+        // While boxing him in, preserve a short headway. An escort that
+        // brakes in front of a faster car can otherwise sit on its nose
+        // indefinitely. Anticipate the closing distance during turn-in.
+        if (HisPace > 400. && !Him.bLost)
+        {
+            const double Closing = FMath::Max(0., HisPace - Fast);
+            const double Buffer = 145. + .13 * HisPace;
+            const double Free = Room - Closing * .36;
+            if (Free < Buffer)
+                A.Pace = FMath::Max(A.Pace, HisPace + FMath::Min(540., 1.45 * (Buffer - Free)));
+        }
         // It has to stop for a queue: beside his way then, and not in it. To the other side if this one is too narrow and there is still time.
         if (HisPace > 900. && U.Most < HisPace - 450. && Room < 5000.)
         {

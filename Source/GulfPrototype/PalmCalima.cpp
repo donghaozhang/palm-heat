@@ -32,7 +32,20 @@ namespace
 {
 constexpr int32 Pictures = 10, Finishes = 23, MaxSlots = 29, Depths = 3;
 constexpr int64 PackedLimit = 12 * 1024 * 1024, RawLimit = 20 * 1024 * 1024;
-FString Path() { return FPaths::ProjectDir()/TEXT("Resources/PalmDetail/Arcade/Calima.phv"); }
+// Never derive a path from a user-supplied vehicle name.
+constexpr int32 ElectricCount=UE_ARRAY_COUNT(ElectricModels);
+int32 KitIndex(const FString& Id)
+{
+    if (Id.IsEmpty() || Id==TEXT("Calima")) return 0;
+    for (int32 I=0; I<ElectricCount; ++I)
+        if (Id==ElectricModels[I]) return I+1;
+    return INDEX_NONE;
+}
+FString KitPath(int32 Index)
+{
+    const TCHAR* Name=Index==0 ? TEXT("Calima") : ElectricModels[Index-1];
+    return FPaths::ProjectDir()/TEXT("Resources/PalmDetail/Arcade")/(FString(Name)+TEXT(".phv"));
+}
 FString TailPath() { return FPaths::ProjectDir()/TEXT("Resources/PalmDetail/Arcade/CalimaTail.pht"); }
 FName Label(int32 Index) { return FName(*FString::Printf(TEXT("Calima_%02d"),Index)); }
 
@@ -157,7 +170,7 @@ struct FPart
         }
     }
 
-    bool Read(FMemoryReader& In, int32& Points, int32* Faces, TArrayView<FSection> More)
+    bool Read(FMemoryReader& In, int32& Points, int32* Faces, TArrayView<FSection> More, bool bCalima)
     {
         float X=0, Y=0, Z=0;
         uint32 Count=0;
@@ -211,7 +224,7 @@ struct FPart
             for (int32 L=0; L<Depths; ++L)
                 for (uint16 I : S.Indices[L]) Same->Indices[L].Add(uint16(First+I));
         }
-        PalmCabin::Regroup(Groups,Slots,Pivot);
+        if (bCalima) PalmCabin::Regroup(Groups,Slots,Pivot);
         for (int32 L=0; L<Depths; ++L) Describe(Groups,L);
         return true;
     }
@@ -260,11 +273,11 @@ struct FKit
     int32 Points=0, Faces[Depths]{};
     bool bWantsTail=false, bTail=false;
 
-    bool Read()
+    bool Read(const FString& File, bool bCalima)
     {
-        const int64 Bytes=IFileManager::Get().FileSize(*Path());
+        const int64 Bytes=IFileManager::Get().FileSize(*File);
         TArray<uint8> Zip, Raw;
-        if (Bytes<12 || Bytes>PackedLimit || !FFileHelper::LoadFileToArray(Zip,*Path()) || Zip.Num()!=Bytes) return false;
+        if (Bytes<12 || Bytes>PackedLimit || !FFileHelper::LoadFileToArray(Zip,*File) || Zip.Num()!=Bytes) return false;
         FMemoryReader Header(Zip);
         uint32 Magic=0, Length=0, CRC=0;
         Header << Magic << Length << CRC;
@@ -319,39 +332,50 @@ struct FKit
         TArray<FSection> Tail;
         bTail=bWantsTail && ReadTail(Tail);
         for (int32 K=0; K<Parts; ++K)
-            if (!Pieces[K].Read(In,Points,Faces,K==0 ? MakeArrayView(Tail) : TArrayView<FSection>())) return false;
+            if (!Pieces[K].Read(In,Points,Faces,K==0 ? MakeArrayView(Tail) : TArrayView<FSection>(),bCalima)) return false;
         DrawDust(Dust);
-        DrawGaps(Gaps);
+        if (bCalima) DrawGaps(Gaps);
         return !In.IsError() && In.Tell()==Length && Faces[0]>Faces[1] && Faces[1]>Faces[2];
     }
 };
 
 using FWork = TFuture<TSharedPtr<FKit>>;
-FWork Pending;
+// Independent futures. A missing or malformed car leaves just that bay empty.
+FWork Loads[1+ElectricCount];
 }
 
-bool Available()
+bool Electric(const FString& Id) { return KitIndex(Id)>0; }
+
+bool Available(const FString& Id)
 {
-    return !FParse::Param(FCommandLine::Get(),TEXT("NoCalima")) && FPaths::FileExists(Path());
+    const int32 Index=KitIndex(Id);
+    return Index!=INDEX_NONE && !FParse::Param(FCommandLine::Get(),Index ? TEXT("PalmNoEV") : TEXT("NoCalima")) &&
+           FPaths::FileExists(KitPath(Index));
 }
 
-void Prepare()
+void Prepare(const FString& Id)
 {
     check(IsInGameThread());
-    if (Pending.IsValid() || !Available()) return;
-    Pending=Async(EAsyncExecution::ThreadPool,[bTail=CVarTail.GetValueOnGameThread()!=0]() -> TSharedPtr<FKit>
+    const int32 Index=KitIndex(Id);
+    if (Index==INDEX_NONE || Loads[Index].IsValid() || !Available(Id)) return;
+    const bool bTail=!Index && CVarTail.GetValueOnGameThread()!=0;
+    Loads[Index]=Async(EAsyncExecution::ThreadPool,[File=KitPath(Index),bCalima=Index==0,bTail]() -> TSharedPtr<FKit>
     {
         TSharedPtr<FKit> Data=MakeShared<FKit>();
         Data->bWantsTail=bTail;
-        return Data->Read() ? Data : nullptr;
+        return Data->Read(File,bCalima) ? Data : nullptr;
     });
 }
 
-bool Assemble(UObject* Owner, FPackage& Out)
+bool Assemble(UObject* Owner, FPackage& Out,const FString& Id)
 {
     check(IsInGameThread());
     const double Begin=FPlatformTime::Seconds();
-    Prepare();
+    const int32 Index=KitIndex(Id);
+    if (Index==INDEX_NONE) return false;
+    const bool bEV=Index!=0;
+    Prepare(Id);
+    FWork& Pending=Loads[Index];
     if (!Pending.IsValid()) return false;
     auto Data=Pending.Get();
     Pending=FWork{};
@@ -368,9 +392,9 @@ bool Assemble(UObject* Owner, FPackage& Out)
     UMaterialInterface* const Paint=Cooked(TEXT("M_PalmCarPaint"));
     UMaterialInterface* const Coat=CVarCoat.GetValueOnGameThread()!=0 ? Paint : nullptr;
     UMaterialInterface* const Clear=CVarGlass.GetValueOnGameThread()!=0 ? Cooked(TEXT("M_PalmGlazing")) : nullptr;
-    const bool bWheels=CVarWheels.GetValueOnGameThread()!=0;
+    const bool bWheels=!bEV && CVarWheels.GetValueOnGameThread()!=0;
     UTexture2D* const Dust=Paint ? PalmPicture::Make(Data->Dust) : nullptr;
-    UTexture2D* const Gaps=Coat ? PalmPicture::Make(Data->Gaps,false) : nullptr;
+    UTexture2D* const Gaps=Coat && !bEV ? PalmPicture::Make(Data->Gaps,false) : nullptr;
     if (Data->bTail)
     {
         const auto Metal=[&](int32 I, const FLinearColor& Colour, float Rough)
@@ -417,7 +441,21 @@ bool Assemble(UObject* Owner, FPackage& Out)
         Materials[I]=Material;
     }
     int32 Fresh=0;
-    PalmCabin::Dress(Owner,Materials);
+    FLacquer Finish=Copper;
+    if (bEV)
+    {
+        // EV meshes have actual shut lines. Do not impose the Calima's panel drawing,
+        // red leather upholstery, tyre profile, caliper coating or sill transfers.
+        Finish.Colour=Finish.Finer.Colour=Data->Finish[Shell].Colour;
+        Finish.Colour.A=Finish.Finer.Colour.A=0.f;
+        Finish.Metal=Finish.Finer.Metal=Data->Finish[Shell].Metal;
+        Finish.Finer.Flake=.92f;
+        Finish.Finer.Peel=.39f;
+        Finish.Finer.Sun=.064f;
+        Finish.Dust=.038f;
+        Finish.bGaps=false;
+    }
+    else PalmCabin::Dress(Owner,Materials);
     for (int32 K=0; K<Parts; ++K)
     {
         const FPart& Piece=Data->Pieces[K];
@@ -428,15 +466,22 @@ bool Assemble(UObject* Owner, FPackage& Out)
         const auto Lay=[&](int32 I, UMaterialInterface* New) { if (New && Piece.Slots.Contains(I)) { Worn[I]=New; ++Fresh; } };
         if (K<3 && Coat)
         {
-            Lay(Shell,Spray(Coat,Owner,Copper,Piece.Pivot,Dust,Gaps));
+            // The pickup has rolled stainless with a directional normal in the kit.
+            if (Id!=TEXT("Cybertruck")) Lay(Shell,Spray(Coat,Owner,Finish,Piece.Pivot,Dust,Gaps));
             Lay(Gloss,Spray(Coat,Owner,Black,Piece.Pivot,Dust,nullptr));
         }
         if (K<3 && Clear) Lay(Pane,Glaze(Clear,Owner,K==0 ? 0.f : K==1 ? -1.f : 1.f));
-        if (K==1 || K==2) Lay(PalmCabin::DoorFinish,PalmCabin::DoorCard());
-        if (K==5 || K==6) for (const uint32 Each : {PalmCabin::TyreWall,PalmCabin::TyreTread}) Lay(int32(Each),PalmCabin::RearRubber(Each));
+        if (!bEV && (K==1 || K==2)) Lay(PalmCabin::DoorFinish,PalmCabin::DoorCard());
+        if (!bEV && (K==5 || K==6)) for (const uint32 Each : {PalmCabin::TyreWall,PalmCabin::TyreTread}) Lay(int32(Each),PalmCabin::RearRubber(Each));
         if (K>=3 && K<7 && bWheels && Paint) Lay(21,Spray(Paint,Owner,Spoke,FVector::ZeroVector,Dust,nullptr));
         if (K>=8 && bWheels && Paint) Lay(16,Spray(Paint,Owner,Caliper,FVector::ZeroVector,Dust,nullptr));
         if (!(Out.Mesh[K]=Piece.Make(Owner,Worn))) return false;
+    }
+    if (bEV)
+    {
+        UE_LOG(LogTemp,Display,TEXT("PALM_EV ready id=%s parts=%d vertices=%d faces=%d,%d,%d slots=%d glass=%d ms=%.1f"),
+               *Id,Parts,Data->Points,Data->Faces[0],Data->Faces[1],Data->Faces[2],Fresh,Clear ? 1 : 0,(FPlatformTime::Seconds()-Begin)*1000.);
+        return true;
     }
     UE_LOG(LogTemp,Display,TEXT("PALM_CALIMA ready parts=%d vertices=%d faces=%d,%d,%d wait_ms=%.1f"),
            Parts,Data->Points,Data->Faces[0],Data->Faces[1],Data->Faces[2],(FPlatformTime::Seconds()-Begin)*1000.);
@@ -446,7 +491,7 @@ bool Assemble(UObject* Owner, FPackage& Out)
 }
 
 void Drive(UStaticMeshComponent* Body,TConstArrayView<TObjectPtr<UStaticMeshComponent>> Wheel,
-           TConstArrayView<TObjectPtr<UStaticMeshComponent>> Detail,float Steer,bool bStop,bool bRunning)
+           TConstArrayView<TObjectPtr<UStaticMeshComponent>> Detail,float Steer,bool bStop,bool bRunning,bool bElectric)
 {
     if (Detail.Num()!=5 || Wheel.Num()!=4) return;
     const FQuat Rest=FRotator(0,180,0).Quaternion();
@@ -463,7 +508,7 @@ void Drive(UStaticMeshComponent* Body,TConstArrayView<TObjectPtr<UStaticMeshComp
         const FQuat Carrier=FQuat::FindBetweenNormals(FVector::RightVector,Axle);
         Detail[K+1]->SetRelativeLocationAndRotation(Wheel[K]->GetRelativeLocation(),Carrier*Rest);
     }
-    PalmCabin::Roll(Wheel);
+    if (!bElectric) PalmCabin::Roll(Wheel);
     const auto Light=[Body](int32 Index,const FLinearColor& Signal)
     {
         const int32 Slot=Body->GetMaterialIndex(Label(Index));
@@ -475,6 +520,15 @@ void Drive(UStaticMeshComponent* Body,TConstArrayView<TObjectPtr<UStaticMeshComp
         (bRunning ? FLinearColor(.53f,.006f,.003f) : FLinearColor(.08f,.001f,.001f)));
     Light(14,bRunning ? FLinearColor(1.8f,2.25f,2.74f) : FLinearColor(.16f,.2f,.23f));
     Weather(Body);
+}
+
+void Indicator(UStaticMeshComponent* Body,const FLinearColor& Signal)
+{
+    if (!Body) return;
+    const int32 Slot=Body->GetMaterialIndex(Label(28));
+    if (Slot!=INDEX_NONE)
+        if (auto* Strip=Cast<UMaterialInstanceDynamic>(Body->GetMaterial(Slot)))
+            Strip->SetVectorParameterValue(TEXT("Glow"),Signal);
 }
 
 void Refresh(UStaticMeshComponent* Body) { if (Body) Weather(Body); }

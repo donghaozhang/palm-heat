@@ -158,6 +158,8 @@ def engine_bay(car):
     behind the seat backs. Keep the edge of the tray inside the wheel tubs.
     """
     b = car.body
+    slack = getattr(b.far, "slack", 0.0)
+    b.far.slack = getattr(b.far, "bay", slack)
     start = len(b.vertices)
     plenum = (0.54, 0.019, 0.009, 0.27, 0.38)
     mill = (0.55, 0.55, 0.49, 0.29, 0.68)
@@ -291,6 +293,7 @@ def engine_bay(car):
         rail = edge[5:-5, i] + [0.0, 0.0, 0.38]
         b.tube(rail, 0.88, SATIN, 7)
         b.tube(rail + [0.47, 0.0, 0.67], 0.18, EDGE, 5)
+    b.far.slack = slack
 
 
 def coach_trim(car):

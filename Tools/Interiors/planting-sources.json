@@ -1,0 +1,313 @@
+{
+  "bundles": {
+    "VergeDry.phm": {
+      "inputs": {
+        "aerial_grass_rock_diff_1k.jpg": "57b8041bfe0d0f01430e4dbaad45e7ddddf0a9fc97317f90dbc51f7b0d9e1b5d",
+        "dandelion_01_2k/dandelion_01.bin": "ccff5a564f56a69374c09c25ae86c3684c46329309b4eef4569255b1ad54bdd0",
+        "dandelion_01_2k/dandelion_01_2k.gltf": "06f560226c9a54fa29c60cb7cb3f6b508c07f5787ceaf0ab9146da291d00ed57",
+        "dandelion_01_2k/textures/dandelion_01_alpha_2k.png": "e38b2012cf9ab473ccbafb23fbc7a2667ecb0aa1cbc7b5de4b85f721a3ec0c2e",
+        "dandelion_01_2k/textures/dandelion_01_arm_2k.jpg": "3bee6803f9b0775901524da1a7feb711c0857c0305eef4cd2d721ae3d3e50a60",
+        "dandelion_01_2k/textures/dandelion_01_diff_2k.jpg": "565a926562a7a2e7b4af99b85da2a7aabff70d7e2238511245a601901fab182f",
+        "dandelion_01_2k/textures/dandelion_01_nor_gl_2k.jpg": "d709fa1f58abc1d3e6c3b5b023122a06bf10f7b3e32f6ea547dd7e2e1c155f96",
+        "dry_branches_medium_01_2k/dry_branches_medium_01.bin": "969da1e8cbb2d8201e7fa0fc0dac5b19ef354b32c3d8c62dd9faa7cb3833d8ca",
+        "dry_branches_medium_01_2k/dry_branches_medium_01_2k.gltf": "95d29c7dc5cf55b6b06ac0999ffc6773d4929ac3a77d0e9c8e2e2dcfa68894df",
+        "dry_branches_medium_01_2k/textures/dry_branches_medium_01_arm_2k.jpg": "53cf4afec248f49ccea0a49975ec9ba0a91bae2124adc802fd80568e17019751",
+        "dry_branches_medium_01_2k/textures/dry_branches_medium_01_diff_2k.jpg": "dcabdd1c0c4d801f5c0ce6376f42daba2a632a5433ea679d38bf4e44e5b4ead2",
+        "dry_branches_medium_01_2k/textures/dry_branches_medium_01_nor_gl_2k.jpg": "62c2352a8b194889cb6a9430e74fff044a6fa0b34c579d8d5be1b3fd539b7f14",
+        "flower_heliophila_2k/flower_heliophila.bin": "dd5cba0ea1890ed9dc2e13e109551cefd069fe47bb34f8deb2b302af76b2bab1",
+        "flower_heliophila_2k/flower_heliophila_2k.gltf": "56273c2d26e71bd065bebe9940b038af23221e9ab533454707233e83cd6fc59e",
+        "flower_heliophila_2k/textures/flower_heliophila_alpha_2k.png": "b22c3576573fc0aeb46593fcfa4c47727e9ecf00d49b8d0a361e9e65d6dfca43",
+        "flower_heliophila_2k/textures/flower_heliophila_arm_2k.jpg": "80af69d85d79635b360ed00e080ca2ad7cd9f7d2921bf7f156eaf4d3ce2807f4",
+        "flower_heliophila_2k/textures/flower_heliophila_diff_2k.jpg": "f05085bc8559fd44624b36d111c5a6961229a179614c8753ceedada258dae120",
+        "flower_heliophila_2k/textures/flower_heliophila_nor_gl_2k.jpg": "c81eb7f890c12cdccdfcfff39da4dbba4fa1681779ad1aebdc859e13202d6b57",
+        "grass_medium_02_2k/grass_medium_02.bin": "aa8493bc1544a89e08bf440c7ba361042bfe6ea48b1fefc7e4af2dfff42fdf4a",
+        "grass_medium_02_2k/grass_medium_02_2k.gltf": "6966503de862fd46d5525ac56e0e3f7ca6a45cc8989c80af97d39f1b37ef480f",
+        "grass_medium_02_2k/textures/grass_medium_02_alpha_2k.png": "c96abf8da86aa750ff6425b8ded78aa98cf61858834e3557ad2dcc5348359337",
+        "grass_medium_02_2k/textures/grass_medium_02_arm_2k.jpg": "8878f8c5a6287c265231f0818c437a6f9dcf1d9fc01d085decf07324ecba1fd9",
+        "grass_medium_02_2k/textures/grass_medium_02_diff_2k.jpg": "70c0e294fd94b980d01ed91bde30ab19fe7eeed1f2717088cc88ab20bb115c87",
+        "grass_medium_02_2k/textures/grass_medium_02_nor_gl_2k.jpg": "98ab154f35798b1e28660c28016e9a9f768859efbe86dbcb2c5bff1aebcd6318",
+        "namaqualand_stones_01_2k/namaqualand_stones_01.bin": "435e06e2dbe6f9d1a7eceffb2f95abd24f330714bcc9cc7502519ac592881e77",
+        "namaqualand_stones_01_2k/namaqualand_stones_01_2k.gltf": "74bd016ee7d3ba395ba620be16fe460e655e66d2c9bc5972d87bc99ccc6f4e47",
+        "namaqualand_stones_01_2k/textures/namaqualand_stones_01_arm_2k.jpg": "26f1fe7d179d52e1f0f35dbf0a2bf9aad6ae6b2f9fbdb08403912cfac7e9f1d0",
+        "namaqualand_stones_01_2k/textures/namaqualand_stones_01_diff_2k.jpg": "4eda0d22b0e6595e13697a03ae19c75ec965028c16e1468e36ac4994ec9a4471",
+        "namaqualand_stones_01_2k/textures/namaqualand_stones_01_nor_gl_2k.jpg": "6fcc17f19174bee3ab01ce80b7dea9d978ec7f8f655ee45410a94ec412420827",
+        "ph_dry_river_pebbles/dry_river_pebbles_diff_2k.jpg": "f3d3b581bffc78be28b1eb4b73101bff574841944fb6867be901b3bc03d1bda7",
+        "preconcrete_wall_001_arm_1k.jpg": "bc10d8fd93327ff9a1e3b4821bbfc3fbca1425fa54f18f9091443d11bc44460f",
+        "preconcrete_wall_001_diff_1k.jpg": "7c97b7bf04629ad4b7604c3f9a44b5558ba447e93f1a5cf83d794feba411f97c",
+        "preconcrete_wall_001_nor_dx_1k.jpg": "6ccc31117976d9f8c437b5e1f2ba7bc47533970c2cff7fa57a61bc1ccf9bc618",
+        "rock_moss_set_02_2k/rock_moss_set_02.bin": "2df9d8eaaca4207529b0f613d4886d3962d0b9ffc0cdfd2bc4bf35dbcd391cb5",
+        "rock_moss_set_02_2k/rock_moss_set_02_2k.gltf": "d17cf3d4ea94bdc5007b249cdc2f42c8525cf312043a90c6762361ef5c03fd4a",
+        "rock_moss_set_02_2k/textures/rock_moss_set_02_diff_2k.jpg": "796cbab6ee2708f443f5a57e9081ac8747c703ab035e9cf3a438147bcde187f0",
+        "rock_moss_set_02_2k/textures/rock_moss_set_02_nor_gl_2k.jpg": "5d2d7095a4ad459b40d3da2c5d9083e0735484a7df6033ac696e4379fb2e86f3",
+        "rock_moss_set_02_2k/textures/rock_moss_set_02_rough_2k.jpg": "89a178fc23de0c3df2f316a869bcd74a3c17bc646405a3ba66e4c6c51230a9e6",
+        "rocky_terrain_02_diff_1k.jpg": "d570c10b1d5302f4fde9e0e94f4cbab0d5e112fc3fe2b3b91c38a98bd3ddaf4b"
+      },
+      "output": "e38e78cfe93d95ee1688d6b3d5e7fb7c54b07eb01acc473f98f6d0d91d5aaa85",
+      "sources": [
+        "namaqualand_stones_01",
+        "rock_moss_set_02",
+        "dry_branches_medium_01",
+        "dandelion_01",
+        "grass_medium_02",
+        "flower_heliophila",
+        "dry_river_pebbles",
+        "rocky_terrain_02",
+        "aerial_grass_rock",
+        "preconcrete_wall_001"
+      ]
+    },
+    "VergeShade.phm": {
+      "inputs": {
+        "bark_debris_01_2k/bark_debris_01.bin": "c22b98d6c42741cf9002b237c386d62e10fb90ce11210d974ae179bba9490a17",
+        "bark_debris_01_2k/bark_debris_01_2k.gltf": "c2c414e9e7753f27cefae9b7c4836ff5ffd1d878cd0230fc6555175d11945ac5",
+        "bark_debris_01_2k/textures/bark_debris_01_arm_2k.jpg": "8e95b2e46ddd4cb86db2a780fe52d469f257d1300e65a9679feb3513c8fe29c8",
+        "bark_debris_01_2k/textures/bark_debris_01_diff_2k.jpg": "3b76826f9e544bdbeab91512d8342973e344e42e15cc5a8d4e33accaf02ef3f6",
+        "bark_debris_01_2k/textures/bark_debris_01_nor_gl_2k.jpg": "548cdd16ab944d31c35e3c1e83c4a5f4ae5acf44cb3a4064267dee0766e5f53f",
+        "celandine_01_2k/celandine_01.bin": "7d2c6d2cc44da3a0c08e0fea725af42becdcbb06635d968f42892a1a3dfae7d6",
+        "celandine_01_2k/celandine_01_2k.gltf": "c4506e16ee6cb87556f5834cb222e0e4f495b582b6010710e1083e6e6dd58101",
+        "celandine_01_2k/textures/celandine_01_alpha_2k.png": "432b365cb400044ccfd51965084f68b67b05e64f5a4ee3722d16111c946865b5",
+        "celandine_01_2k/textures/celandine_01_arm_2k.jpg": "7c3b0d3ef3a1352a95453c900903f31a0d7649cbad126438d46841f8ca1fca9b",
+        "celandine_01_2k/textures/celandine_01_diff_2k.jpg": "2f602608fcc2d00da1ba65043c6c125f93db226b952db22add1e9396fde3c60e",
+        "celandine_01_2k/textures/celandine_01_nor_gl_2k.jpg": "4d28da6f9939d55ddc1ed03bf8e3188014ff09a2f6feda9c1452e1cf370afe24",
+        "forest_floor_diff_1k.jpg": "f12e5adea1741f9eb7a528bfc621f8267885b9530b74c3a8afdb823899bdbf0b",
+        "grass_medium_01_2k/grass_medium_01.bin": "f4587cabdb96a2e96d8be644923dc954a248edfaaa717a0ff224cacb898bee1f",
+        "grass_medium_01_2k/grass_medium_01_2k.gltf": "aed63929a83fb694e6884e3a5c0fdb962ab8cf9153830247c8201a482ff02664",
+        "grass_medium_01_2k/textures/grass_medium_01_alpha_2k.png": "4af2c3d5ebf167764ad3746f8c925dc4fbe28f0df023656599123cb593b793dd",
+        "grass_medium_01_2k/textures/grass_medium_01_arm_2k.jpg": "7b593b1c470c1817b937bb3ca00da7e4b27ca00120e98b06b43bb3a7d5810aa1",
+        "grass_medium_01_2k/textures/grass_medium_01_diff_2k.jpg": "f768aa68daf14f37a92dd96621628a5252b169f4d94b4d1cc830d62cd3ac9e68",
+        "grass_medium_01_2k/textures/grass_medium_01_nor_gl_2k.jpg": "245349ce6d1910b3b7474da6013452a5be993f9058be78e17171a0866a6889e9",
+        "moss_01_2k/moss_01.bin": "440e3cadbd93ad383cdbb9b4c17c3236774924c33ff62ac409ab00b8ed622861",
+        "moss_01_2k/moss_01_2k.gltf": "16c490f2d8c932d85455a6943b0a45283fb867669d6139054b2b7951d66fe13a",
+        "moss_01_2k/textures/moss_01_alpha_2k.png": "43b8d86ec306f39bc9c896906d16aadfb20d00c1c773c9bcdc3122b6eff8a6d0",
+        "moss_01_2k/textures/moss_01_arm_2k.jpg": "91d01f1f37d3bc1ce9b699878dc42bd5ca7cf5508b8513607f900e643237b561",
+        "moss_01_2k/textures/moss_01_diff_2k.jpg": "75acf965b37418e1f35401a307d759bb2f7171f231e88e0c327f94d142d2499a",
+        "moss_01_2k/textures/moss_01_nor_gl_2k.jpg": "1d8489019937af3dd4c72b6a187c84baa166d18b6712fcbb037034e04c6182e7",
+        "mossy_rock_diff_1k.jpg": "4dbf37f1b0465c9c8914213163923be159716f5b97fb6946437b6c5e143ef540",
+        "nettle_plant_2k/nettle_plant.bin": "24810f9d80b5fafdd71e1599b0cc81afa3eb9b744cfa8bf388c5e9f30271ba46",
+        "nettle_plant_2k/nettle_plant_2k.gltf": "75e1debf2fce510fb119847ec4a427d6dea4de33a1aac3e6484d880845e4047b",
+        "nettle_plant_2k/textures/nettle_plant_alpha_2k.png": "0efece04fcc2780e7a13cd92ad3acd8eb7ad5f84fc4b66beb4402af06b229434",
+        "nettle_plant_2k/textures/nettle_plant_arm_2k.jpg": "94a5bcfdb6c00f3f44105e06eef9cc759e6826bf30bd3ef56c4991b18691d230",
+        "nettle_plant_2k/textures/nettle_plant_diff_2k.jpg": "7baf0c5bf0695ddbba590baba686e284803244703959092526eb2bc226724351",
+        "nettle_plant_2k/textures/nettle_plant_nor_gl_2k.jpg": "90d75c7ac70df26d6abb938e14676b0ecc08e35a596034a47f54865a5ab283a2",
+        "ph_river_small_rocks/river_small_rocks_ao_2k.jpg": "38e555e168e15eae5416ff279e00f6ab43658bf1d7504b1b9e446bc33edbae36",
+        "ph_river_small_rocks/river_small_rocks_diff_2k.jpg": "656a20860f5960cc0f442dd425bfe4607052ab1749efdde35d60c5df9639beac",
+        "ph_river_small_rocks/river_small_rocks_nor_gl_2k.jpg": "4468fc6354767fd959b74e4cb7095d061e533268189c2336e03cb0be1bddc250",
+        "ph_river_small_rocks/river_small_rocks_rough_2k.jpg": "8f9f6104716d3a3af9330dc32905e7f1d5ee3183a7204e2cedecb0b8e3902b42",
+        "preconcrete_wall_001_arm_1k.jpg": "bc10d8fd93327ff9a1e3b4821bbfc3fbca1425fa54f18f9091443d11bc44460f",
+        "preconcrete_wall_001_diff_1k.jpg": "7c97b7bf04629ad4b7604c3f9a44b5558ba447e93f1a5cf83d794feba411f97c",
+        "preconcrete_wall_001_nor_dx_1k.jpg": "6ccc31117976d9f8c437b5e1f2ba7bc47533970c2cff7fa57a61bc1ccf9bc618",
+        "rock_moss_set_01_2k/rock_moss_set_01.bin": "de8360e6175879aaf02c171911069cf5f1852547f9ca7f10e440085dbcc3315e",
+        "rock_moss_set_01_2k/rock_moss_set_01_2k.gltf": "794beaf2f4dc0ab155114f286049dc912a8f3287520965ca8bf6bb0d821ae3e2",
+        "rock_moss_set_01_2k/textures/rock_moss_set_01_diff_2k.jpg": "bdee6da8baba67bd7e85e414e669cd46aab9afaf755114fb5163f0e68775c3d6",
+        "rock_moss_set_01_2k/textures/rock_moss_set_01_nor_gl_2k.jpg": "f11c238a203eebd5e82da3a50468040a78d25fd2e46783c4ad79b1022b144c0d",
+        "rock_moss_set_01_2k/textures/rock_moss_set_01_rough_2k.jpg": "a05a8bd9f2563cf55b738484b894671df7b2391aa02d66451366c5ad38077cd2",
+        "shrub_sorrel_01_2k/shrub_sorrel_01.bin": "725f46bf6d330486bf22d4b897fa1d8ef01cdc77a72f1400a3939f86740b4e5d",
+        "shrub_sorrel_01_2k/shrub_sorrel_01_2k.gltf": "803e54269cd9cd787eef44a797b399e6d7c433e897013602dd3569bf45ceb164",
+        "shrub_sorrel_01_2k/textures/shrub_sorrel_01_alpha_2k.png": "41780f20a9721ad58ed30381a80845408c331c31c293d5987c7c782de618ac0f",
+        "shrub_sorrel_01_2k/textures/shrub_sorrel_01_arm_2k.jpg": "376e8d768a156b6f498df7d639df83056607b5c4c0334b2079a6a8838d52dd2f",
+        "shrub_sorrel_01_2k/textures/shrub_sorrel_01_diff_2k.jpg": "956ea2f96f3d8a1156233b773293fdef8d255ff0e076e69ddb05ff66695e7d4c",
+        "shrub_sorrel_01_2k/textures/shrub_sorrel_01_nor_gl_2k.jpg": "de0374dcb0c346d1fc9ac4a9babb60b9aa70fc8f55db991f89683dbc949e98a1"
+      },
+      "output": "ba40811afb103122686fb34ace0544ffc14b4844d871fdfbd1403f5aaf50a6fe",
+      "sources": [
+        "rock_moss_set_01",
+        "moss_01",
+        "nettle_plant",
+        "grass_medium_01",
+        "shrub_sorrel_01",
+        "bark_debris_01",
+        "celandine_01",
+        "river_small_rocks",
+        "forest_floor",
+        "mossy_rock",
+        "preconcrete_wall_001"
+      ]
+    },
+    "VergeSun.phm": {
+      "inputs": {
+        "flower_empodium_2k/flower_empodium.bin": "32256fa72adcf06602f5d80d1b98d2042c546bb3c65aa81a871ffbe22c834a5c",
+        "flower_empodium_2k/flower_empodium_2k.gltf": "4f72c7f8f97cc002a8f30b6249de218d24ca5c45db5059bd6c871798023cd1ac",
+        "flower_empodium_2k/textures/flower_empodium_alpha_2k.png": "c91f596b1953b27bf95a7cfdc77acfede050e9fc0dba1dc186029cfb7d4f1f18",
+        "flower_empodium_2k/textures/flower_empodium_arm_2k.jpg": "75a2786c985f27f39905a1d01bb9c0d7cad5edbb9808f057232f0ea0d44a68d9",
+        "flower_empodium_2k/textures/flower_empodium_diff_2k.jpg": "0467caf5e4e5bffc04e439fed2c1426aa2aaab62c6c47bedb4266a8bebde8ca7",
+        "flower_empodium_2k/textures/flower_empodium_nor_gl_2k.jpg": "d7dad1dc475ee3b36e11d418e9a6e672c5efb2b6f62d44de0f538db25afc56a9",
+        "forrest_ground_01_diff_1k.jpg": "3dd6875cb3908e022a3c45ebbffa5e84c670ff2691fbbb6dc9ea4bff88523800",
+        "grass_bermuda_01_2k/grass_bermuda_01.bin": "b98be48b43afb9d57f6c722d918a49996635064b829b16dc14ef4a48c0f04dae",
+        "grass_bermuda_01_2k/grass_bermuda_01_2k.gltf": "52e20d25fc126ebb59e724b49baff7a38737d33ce2a245a39796647e8d0b9f34",
+        "grass_bermuda_01_2k/textures/grass_bermuda_01_alpha_2k.png": "2750b808598d2c4116e494c20065a2dbf7fba5a098c3ed445772ff6d02ec3d3c",
+        "grass_bermuda_01_2k/textures/grass_bermuda_01_arm_2k.jpg": "ab8f1a577b768906222f52c7e51855408c795e497344b15e337bf87ec0aabd1f",
+        "grass_bermuda_01_2k/textures/grass_bermuda_01_diff_2k.jpg": "30183c203739dee9812b70f21916fcdcd88719dcfe4fa3270d8ce208369ec933",
+        "grass_bermuda_01_2k/textures/grass_bermuda_01_nor_gl_2k.jpg": "d8a16471065a1206e455d0c4128694b56d265d7cb9908718fc83c581fddb1dc8",
+        "namaqualand_rocks_01_2k/namaqualand_rocks_01.bin": "3369a32902e3c59ac92475f5ed08a64b3a993322e0f8649ddda462bdbe4a0cab",
+        "namaqualand_rocks_01_2k/namaqualand_rocks_01_2k.gltf": "cdf07b35d823f9cf2f2e46e9289b08544c5a412b9acfcc188eb0b69c9c4bdf7b",
+        "namaqualand_rocks_01_2k/textures/namaqualand_rocks_01_arm_2k.jpg": "7ebc77e723e942e78b26b8074fd5de0a4c23906ed81069153691bb6fc92aadf7",
+        "namaqualand_rocks_01_2k/textures/namaqualand_rocks_01_diff_2k.jpg": "50114fb148b0b739820f2edcba327845b64c3141402da7dff62e79495bf72c13",
+        "namaqualand_rocks_01_2k/textures/namaqualand_rocks_01_nor_gl_2k.jpg": "1db000c7121b50d3d9faf152e01908e5a3b3b45570214e754320c5076a716fd4",
+        "periwinkle_plant_2k/periwinkle_plant.bin": "f039855d84d59f764838285c2b041a5cf255d103afc856e219a62482826d9655",
+        "periwinkle_plant_2k/periwinkle_plant_2k.gltf": "cda329e19910e9db4ba9917fbd011747932e56c200caa6a857ceccceeaa0ffc2",
+        "periwinkle_plant_2k/textures/periwinkle_plant_arm_2k.jpg": "af1d10211821e872a98f4496c40311bdd84793b96ca7b5b09ec782d0bf057f22",
+        "periwinkle_plant_2k/textures/periwinkle_plant_diff_2k.jpg": "015ae7b001fa72a2be9a4297590e30d9e29ec4d686ca1f19d8a313671ac3d137",
+        "periwinkle_plant_2k/textures/periwinkle_plant_nor_gl_2k.jpg": "79de7d76a4c25fc2676fb831abe850420c10834539557da895fa9299a237df05",
+        "periwinkle_plant_2k/textures/periwinkle_plant_opacity_2k.png": "969a29f3c44bd9be704e7acc22746785ac7ca26746eec7c157c9c7d1bee2e841",
+        "ph_ganges_river_pebbles/ganges_river_pebbles_ao_2k.jpg": "83d3385fb4aa00d85c9b3a91e45d9ce52cce659b2c2d3036c78e17b232a6913a",
+        "ph_ganges_river_pebbles/ganges_river_pebbles_diff_2k.jpg": "4284c19b6a546c8536a2d5383e5dcdbbae83ab6c2c337c7a0fb25284b0bea419",
+        "ph_ganges_river_pebbles/ganges_river_pebbles_nor_gl_2k.jpg": "c73e2ea059f50f25d7f8dd719048d26bc0ca355d3009b0ef806898531231d03b",
+        "ph_ganges_river_pebbles/ganges_river_pebbles_rough_2k.jpg": "b8ba7e5c7ed6f9c52d537a945d044b0d9e547459087c62829cef56d7fac11fce",
+        "ph_gravelly_sand/gravelly_sand_diff_2k.jpg": "cdab7130a67bc70f8c241b9ab2cd41b731d2baf1ec533939a333573b80070dd6",
+        "preconcrete_wall_001_arm_1k.jpg": "bc10d8fd93327ff9a1e3b4821bbfc3fbca1425fa54f18f9091443d11bc44460f",
+        "preconcrete_wall_001_diff_1k.jpg": "7c97b7bf04629ad4b7604c3f9a44b5558ba447e93f1a5cf83d794feba411f97c",
+        "preconcrete_wall_001_nor_dx_1k.jpg": "6ccc31117976d9f8c437b5e1f2ba7bc47533970c2cff7fa57a61bc1ccf9bc618",
+        "rock_face_04_diff_1k.jpg": "c6be671d52946f04a270ba721b0dc5b00a3cd0ad88bd812c205fadcf642b1a75",
+        "stone_01_2k/stone_01.bin": "ad037d15be3619be6aa3ddb144d450aea43b5efb66b670ba756272bf839418e3",
+        "stone_01_2k/stone_01_2k.gltf": "64cb8690fc70e9eff7bc8bc432ec9f9b82890de4e8e36f92f1f3fd7571d29b9e",
+        "stone_01_2k/textures/stone_01_arm_2k.jpg": "32b37ed7dc4b16f0847c8fe631d031a427cc61c69c5167b10a071af4b433e8ba",
+        "stone_01_2k/textures/stone_01_diff_2k.jpg": "304c8bdeccb1f0d112984cc14642c981526a3bc913d7a2116b857be82d71e3c9",
+        "stone_01_2k/textures/stone_01_nor_gl_2k.jpg": "67f5efbac31e18687634bc024c1d72e9a63089dd72adb93ac732ad42d7e9fcbe",
+        "weed_plant_02_2k/textures/weed_plant_02_alpha_2k.png": "8349b29915497305b2e69b45a5f663e37f6c398379514dfb7ffd3003b07827a9",
+        "weed_plant_02_2k/textures/weed_plant_02_arm_2k.jpg": "ad6ce396e06b38c646e7da988767786d73e0228ddf0e6292fcb7544b0e6e3947",
+        "weed_plant_02_2k/textures/weed_plant_02_diff_2k.jpg": "25e4190cddce367d0e161b24de44873425c2179862faf7878aea49cbdc72c0e7",
+        "weed_plant_02_2k/textures/weed_plant_02_nor_gl_2k.jpg": "ff3d8b27e6c5a342c7f6d78175f8a6b664493229ba3f92cdbcec8a6a51c176f9",
+        "weed_plant_02_2k/weed_plant_02.bin": "2b77b91a881055365a56156e8a131277187f72b82c1d55806bb5b0a5053e5e9d",
+        "weed_plant_02_2k/weed_plant_02_2k.gltf": "9e36ab0b1c3b9e5f80a59d86010e7e17452b2d62952f196860e5631745700bdb"
+      },
+      "output": "f4a7465a870f974cad575547c990743d4a0de35293e490b5bba0618e5a30ad96",
+      "sources": [
+        "namaqualand_rocks_01",
+        "stone_01",
+        "flower_empodium",
+        "grass_bermuda_01",
+        "weed_plant_02",
+        "periwinkle_plant",
+        "ganges_river_pebbles",
+        "gravelly_sand",
+        "rock_face_04",
+        "forrest_ground_01",
+        "preconcrete_wall_001"
+      ]
+    }
+  },
+  "license": "CC0-1.0",
+  "scans": {
+    "aerial_grass_rock": {
+      "credit": "Poly Haven",
+      "url": "https://polyhaven.com/a/aerial_grass_rock"
+    },
+    "bark_debris_01": {
+      "credit": "Poly Haven",
+      "url": "https://polyhaven.com/a/bark_debris_01"
+    },
+    "celandine_01": {
+      "credit": "Poly Haven",
+      "url": "https://polyhaven.com/a/celandine_01"
+    },
+    "dandelion_01": {
+      "credit": "Poly Haven",
+      "url": "https://polyhaven.com/a/dandelion_01"
+    },
+    "dry_branches_medium_01": {
+      "credit": "Poly Haven",
+      "url": "https://polyhaven.com/a/dry_branches_medium_01"
+    },
+    "dry_river_pebbles": {
+      "credit": "Poly Haven",
+      "url": "https://polyhaven.com/a/dry_river_pebbles"
+    },
+    "flower_empodium": {
+      "credit": "Poly Haven",
+      "url": "https://polyhaven.com/a/flower_empodium"
+    },
+    "flower_heliophila": {
+      "credit": "Poly Haven",
+      "url": "https://polyhaven.com/a/flower_heliophila"
+    },
+    "forest_floor": {
+      "credit": "Poly Haven",
+      "url": "https://polyhaven.com/a/forest_floor"
+    },
+    "forrest_ground_01": {
+      "credit": "Poly Haven",
+      "url": "https://polyhaven.com/a/forrest_ground_01"
+    },
+    "ganges_river_pebbles": {
+      "credit": "Poly Haven",
+      "url": "https://polyhaven.com/a/ganges_river_pebbles"
+    },
+    "grass_bermuda_01": {
+      "credit": "Poly Haven",
+      "url": "https://polyhaven.com/a/grass_bermuda_01"
+    },
+    "grass_medium_01": {
+      "credit": "Poly Haven",
+      "url": "https://polyhaven.com/a/grass_medium_01"
+    },
+    "grass_medium_02": {
+      "credit": "Poly Haven",
+      "url": "https://polyhaven.com/a/grass_medium_02"
+    },
+    "gravelly_sand": {
+      "credit": "Poly Haven",
+      "url": "https://polyhaven.com/a/gravelly_sand"
+    },
+    "moss_01": {
+      "credit": "Poly Haven",
+      "url": "https://polyhaven.com/a/moss_01"
+    },
+    "mossy_rock": {
+      "credit": "Poly Haven",
+      "url": "https://polyhaven.com/a/mossy_rock"
+    },
+    "namaqualand_rocks_01": {
+      "credit": "Poly Haven",
+      "url": "https://polyhaven.com/a/namaqualand_rocks_01"
+    },
+    "namaqualand_stones_01": {
+      "credit": "Poly Haven",
+      "url": "https://polyhaven.com/a/namaqualand_stones_01"
+    },
+    "nettle_plant": {
+      "credit": "Poly Haven",
+      "url": "https://polyhaven.com/a/nettle_plant"
+    },
+    "periwinkle_plant": {
+      "credit": "Poly Haven",
+      "url": "https://polyhaven.com/a/periwinkle_plant"
+    },
+    "preconcrete_wall_001": {
+      "credit": "Dimitrios Savva\u3001Rico Cilliers",
+      "url": "https://polyhaven.com/a/preconcrete_wall_001"
+    },
+    "river_small_rocks": {
+      "credit": "Poly Haven",
+      "url": "https://polyhaven.com/a/river_small_rocks"
+    },
+    "rock_face_04": {
+      "credit": "Poly Haven",
+      "url": "https://polyhaven.com/a/rock_face_04"
+    },
+    "rock_moss_set_01": {
+      "credit": "Poly Haven",
+      "url": "https://polyhaven.com/a/rock_moss_set_01"
+    },
+    "rock_moss_set_02": {
+      "credit": "Poly Haven",
+      "url": "https://polyhaven.com/a/rock_moss_set_02"
+    },
+    "rocky_terrain_02": {
+      "credit": "Poly Haven",
+      "url": "https://polyhaven.com/a/rocky_terrain_02"
+    },
+    "shrub_sorrel_01": {
+      "credit": "Poly Haven",
+      "url": "https://polyhaven.com/a/shrub_sorrel_01"
+    },
+    "stone_01": {
+      "credit": "Poly Haven",
+      "url": "https://polyhaven.com/a/stone_01"
+    },
+    "weed_plant_02": {
+      "credit": "Poly Haven",
+      "url": "https://polyhaven.com/a/weed_plant_02"
+    }
+  },
+  "units": "cm"
+}

@@ -67,15 +67,18 @@ bool FPalmBeachFleet::Spawn(UWorld* World, TFunctionRef<APalmVehicle*(const TCHA
 {
     if (!World || PalmMap::Of(World).FleetTable != 1) return false;
 
-    const bool bCalima = !FParse::Param(FCommandLine::Get(), TEXT("NoGrid86"))
+    const bool bMeet = !FParse::Param(FCommandLine::Get(), TEXT("NoGrid86"))
         && !FParse::Param(FCommandLine::Get(), TEXT("NoTideCars"))
         && !FParse::Param(FCommandLine::Get(), TEXT("PalmFactorySupers"))
         && !FParse::Param(FCommandLine::Get(), TEXT("PalmStockSupers"))
-        && PalmCalima::Available();
+        && !FParse::Param(FCommandLine::Get(), TEXT("NoApex"));
+    const bool bCalima = bMeet && PalmCalima::Available();
     int32 ParkedLimit = MAX_int32;
     const bool bLimited = FParse::Value(FCommandLine::Get(), TEXT("-PalmBeachParked="), ParkedLimit);
     ParkedLimit = FMath::Max(ParkedLimit, 0);
     if (bCalima && ParkedLimit>0) PalmCalima::Prepare();
+    if (bMeet && ParkedLimit>0)
+        for (const TCHAR* Id : PalmCalima::ElectricModels) PalmCalima::Prepare(Id);
     int32 Rows = 0, Made = 0, Failed = 0, His = 0, ByStart = 0, Parked = 0, Skipped = 0, Traced = 0, Kept = 0, Blocked = 0;
     double WorstBase = 0.;
     const FCollisionObjectQueryParams Static(ECC_WorldStatic);
@@ -145,11 +148,13 @@ bool FPalmBeachFleet::Spawn(UWorld* World, TFunctionRef<APalmVehicle*(const TCHA
             };
             if (!AtRoad(Spot, Origin.Z)) return false;
             const FVector Base = Road.ImpactPoint;
+            const bool bLong = FCString::Strcmp(Id,TEXT("Cybertruck"))==0;
+            const double TestX=bLong ? 200. : 165., TestY=bLong ? 86. : 78.;
             bool Clear = true;
             for (const int32 End : {-1, 1}) for (const int32 Side : {-1, 1})
-                Clear &= AtRoad(Base + BayRotation.RotateVector(FVector(End * 165., Side * 78., 0)), Base.Z);
+                Clear &= AtRoad(Base + BayRotation.RotateVector(FVector(End * TestX, Side * TestY, 0)), Base.Z);
             if (!Clear || World->OverlapBlockingTestByChannel(Base + FVector(0,0,95), BayRotation.Quaternion(), ECC_Pawn,
-                FCollisionShape::MakeBox(FVector(260., 105., 80.)), Query)) return false;
+                FCollisionShape::MakeBox(bLong ? FVector(299., 116., 94.) : FVector(260., 105., 80.)), Query)) return false;
             APalmVehicle* const V = Make(Id, float(Base.X), float(Base.Y), float(Base.Z), float(BayRotation.Yaw));
             if (!V) return false;
             V->Tags.AddUnique(TEXT("Grid86"));
@@ -220,6 +225,21 @@ bool FPalmBeachFleet::Spawn(UWorld* World, TFunctionRef<APalmVehicle*(const TCHA
                     FVector(GCars[0].X,GCars[0].Y,GCars[0].Base)-Origin,Along);
                 for (int32 Bay=3; Bay<=7 && Extra+Parked<ParkedLimit; ++Bay)
                     if (PlaceCar(TEXT("Calima"),Side-Along*(1100.*Bay),0.f,true,true)) break;
+            }
+            if (bMeet)
+            {
+                // Continue the starter row behind the last car. Keep the
+                // turnout beyond the club and the first crossing clear.
+                const FVector Verge(GCars[0].X,GCars[0].Y,GCars[0].Base);
+                int32 Bay = 5;
+                for (const TCHAR* Id : PalmCalima::ElectricModels)
+                {
+                    if (!PalmCalima::Available(Id)) continue;
+                    bool bPlaced=false;
+                    while (Bay<=8 && Extra+Parked<ParkedLimit && !bPlaced)
+                        bPlaced=PlaceCar(Id,Verge+Along*(1100.*Bay++),0.f,false,true);
+                    UE_LOG(LogTemp,Display,TEXT("PALM_EV bay id=%s parked=%d"),Id,bPlaced ? 1 : 0);
+                }
             }
             // In Breakaway the original parked row ends well before the
             // first 260 m. Leave options on both verges, including a car

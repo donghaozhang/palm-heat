@@ -11,6 +11,7 @@ public class GulfPrototype : ModuleRules
         RuntimeDependencies.Add("$(ProjectDir)/Resources/PalmDetail/Arcade/*.phm", StagedFileType.NonUFS);
         RuntimeDependencies.Add("$(ProjectDir)/Resources/PalmDetail/Arcade/*.phv", StagedFileType.NonUFS);
         RuntimeDependencies.Add("$(ProjectDir)/Resources/PalmDetail/Arcade/Calima.txt", StagedFileType.NonUFS);
+        RuntimeDependencies.Add("$(ProjectDir)/Resources/PalmDetail/Arcade/TreeGen-LICENSE.txt", StagedFileType.NonUFS);
         RuntimeDependencies.Add("$(ProjectDir)/Resources/PalmDetail/Arcade/*.pht", StagedFileType.NonUFS);
         RuntimeDependencies.Add("$(ProjectDir)/Resources/PalmDetail/Street/*", StagedFileType.NonUFS);
         RuntimeDependencies.Add("$(ProjectDir)/Resources/PalmDetail/Signs/*", StagedFileType.NonUFS);

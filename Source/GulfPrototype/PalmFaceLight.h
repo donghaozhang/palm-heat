@@ -27,6 +27,8 @@ public:
 
     /** Somebody else (UPalmRim) minds from now on which of the player's parts are told of the people's lights: he gets the list of those this one has told. */
     void HandOver(TArray<TWeakObjectPtr<UPrimitiveComponent>>& To);
+    /** It shines now: whoever is told of it or forgets it changes his colour at once. */
+    bool Glows() const { return Shines > .01f; }
 
 private:
     UPROPERTY(Transient) TObjectPtr<AActor> Holder;

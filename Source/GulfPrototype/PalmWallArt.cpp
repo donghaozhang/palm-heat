@@ -55,8 +55,8 @@ FIntRect Whole(EPalmWall Kind, int32 I)
     {
     case EPalmWall::Bill: return Grid(0, 0, 512, 704, 8, I);
     case EPalmWall::Flyer: return Grid(0, 2112, 256, 352, 8, I);
-    case EPalmWall::Piece: return I < 2 ? Grid(2048, 2112, 1024, 352, 2, I) : Grid(0, 2464, 1024, 352, 2, I - 2);
-    case EPalmWall::Figure: return Grid(2048, 2464, 512, 704, 4, I);
+    case EPalmWall::Piece: return I >= Pieces ? Grid(3072, 1408, 1024, 352, 1, I - Pieces) : I < 2 ? Grid(2048, 2112, 1024, 352, 2, I) : Grid(0, 2464, 1024, 352, 2, I - 2);
+    case EPalmWall::Figure: return I >= Figures ? Grid(1024, 1408, 512, 704, 4, I - Figures) : Grid(2048, 2464, 512, 704, 4, I);
     case EPalmWall::Tag: return Grid(0, 3168, 512, 192, 8, I);
     case EPalmWall::Drip: return Grid(0, 3360, 256, 736, 6, I);
     case EPalmWall::Patch: return Grid(1536, 3360, 512, 368, 2, I);
@@ -227,6 +227,17 @@ EPalmWall PartOf(int32 Part, int32& I, int32& Slice)
     I = 0;
     return EPalmWall::Rag;
 }
+constexpr int32 MoreFigures = 4, MorePieces = 2, Given = MoreFigures + MorePieces;
+
+/** What is painted there instead of one of the last bills. */
+EPalmWall Instead(EPalmWall Kind, int32& I)
+{
+    if (Kind != EPalmWall::Bill || I < Bills - Given) return Kind;
+    I -= Bills - Given;
+    if (I < MoreFigures) { I += Figures; return EPalmWall::Figure; }
+    I += Pieces - MoreFigures;
+    return EPalmWall::Piece;
+}
 }
 
 int32 Num(EPalmWall Kind)
@@ -252,6 +263,13 @@ int32 Num(EPalmWall Kind)
     }
 }
 
+int32 Num(EPalmWall Kind, bool bMurals)
+{
+    return Num(Kind) + (!bMurals ? 0 : Kind == EPalmWall::Bill ? -Given : Kind == EPalmWall::Figure ? MoreFigures : Kind == EPalmWall::Piece ? MorePieces : 0);
+}
+
+bool CanTurn(EPalmWall Kind, int32 Index) { return Kind == EPalmWall::Figure || (Kind == EPalmWall::Piece && (Index == 1 || Index == 2 || Index == 4 || Index == 7)); }
+
 FIntRect At(EPalmWall Kind, int32 Index)
 {
     const FIntRect Is = Whole(Kind, Index);
@@ -267,7 +285,7 @@ FVector2f Size(EPalmWall Kind, int32 Index)
     case EPalmWall::Bill: return FVector2f(100.f, 138.f);
     case EPalmWall::Flyer: return FVector2f(38.f, 53.f);
     case EPalmWall::Piece: return FVector2f(330.f, 113.f);
-    case EPalmWall::Figure: return FVector2f(Index == 0 || Index == 2 ? 150.f : 112.f, 154.f);
+    case EPalmWall::Figure: return FVector2f(Index == 0 || Index == 2 || Index == 6 ? 150.f : 112.f, 154.f);
     case EPalmWall::Tag: return FVector2f(120.f, 45.f);
     case EPalmWall::Drip: return FVector2f(70.f, 200.f);
     case EPalmWall::Patch: return FVector2f(150.f, 108.f);
@@ -327,12 +345,61 @@ static bool Spray86(FPalmPicture& On, const FIntRect& Cell, int32 Motif, bool Wi
     return true;
 }
 
-void Paint(FPalmPicture& On, const FPalmLetters& Letters, int32 Part)
+/** How high the plaster stands there, at half the size of the picture: what Relief bends is what the paint has missed. */
+static float Pores(float X, float Y, uint32 Seed) { return FPalmBrush::Noise(.61f * X, .61f * Y, Seed + 9u); }
+static float Trowel(float X, float Y, uint32 Seed) { return FPalmBrush::Noise(.18f * X, .23f * Y, Seed); }
+
+/** The sixteen large paintings on their sheet: the long ones two and two, below them the tall ones four and four. */
+static bool Mural17(FPalmPicture& On, const FIntRect& Cell, EPalmWall Kind, int32 I)
+{
+    struct FSheet
+    {
+        TArray<FColor> Px;
+        int32 W = 0, H = 0;
+        FSheet() { PalmPicture::Read(TEXT("Mural17"), Px, W, H); }
+    };
+    static const FSheet Art;
+    const FIntRect First = Whole(Kind, I);
+    const int32 X0 = Kind == EPalmWall::Piece ? I % 2 * 1024 : I % 4 * 512, Y0 = Kind == EPalmWall::Piece ? I / 2 * 352 : 4 * 352 + I / 4 * 704;
+    if (Art.W != 2048 || Art.H != 4 * 352 + 2 * 704 || Art.Px.Num() != Art.W * Art.H) return false;
+    for (int32 Y = Cell.Min.Y; Y < Cell.Max.Y; ++Y)
+        FMemory::Memcpy(&On.Px[Y * On.Wide + Cell.Min.X], &Art.Px[(Y - First.Min.Y + Y0) * Art.W + Cell.Min.X - First.Min.X + X0], Cell.Width() * sizeof(FColor));
+    return true;
+}
+
+/** Paint on rough plaster in the sun: a can does not reach the bottom of the pores, hands and shoulders rub the high places bare, damp comes up from below and leaves salt. */
+static void Weather(FPalmPicture& On, const FIntRect& Cell, float Much, uint32 Seed, uint32 Plaster)
+{
+    const auto Ramp = [](float A, float B, float Is) { const float T = FMath::Clamp((Is - A) / (B - A), 0.f, 1.f); return T * T * (3.f - 2.f * T); };
+    for (int32 Y = Cell.Min.Y; Y < Cell.Max.Y; ++Y) for (int32 X = Cell.Min.X; X < Cell.Max.X; ++X)
+    {
+        FColor& C = On.Px[Y * On.Wide + X];
+        if (!C.A) continue;
+        const float N = FPalmBrush::Clouds(X * .013f, Y * .017f, Seed), Fine = FPalmBrush::Noise(X * .55f, Y * .55f, Seed + 3u);
+        // A little to the side here and there, or the paint would come off in small squares.
+        const float U = X * .5f + 2.6f * (FPalmBrush::Noise(X * .21f, Y * .21f, Seed + 7u) - .5f), W = Y * .5f + 2.6f * (FPalmBrush::Noise(X * .21f, Y * .21f, Seed + 8u) - .5f);
+        const float Pore = Pores(U, W, Plaster), High = Trowel(U, W, Plaster);
+        const float Low = float(Y - Cell.Min.Y) / Cell.Height(), Damp = Ramp(.62f, 1.05f, Low + .32f * (N - .5f));
+        const float Bare = FMath::Clamp(.6f * Ramp(.74f, .95f, Pore) + Ramp(.62f, .86f, High * .62f + N * .38f) * (.35f + .5f * Fine) + .34f * Damp * Ramp(.35f, .8f, Fine), 0.f, .92f);
+        const float Grey = .3f * C.R + .59f * C.G + .11f * C.B, K = Much * (.08f + .34f * N + .26f * Damp), Salt = .3f * Much * Damp * Ramp(.5f, .85f, FPalmBrush::Noise(X * .09f, Y * .05f, Seed + 5u));
+        const auto Mix = [&](uint8 Is, float White) { return uint8(FMath::Clamp(FMath::Lerp(FMath::Lerp(float(Is), Grey * .62f + 80.f, K), White, Salt), 0.f, 255.f)); };
+        C = FColor(Mix(C.R, 226.f), Mix(C.G, 220.f), Mix(C.B, 206.f), uint8(C.A * (1.f - Bare * FMath::Min(1.f, Much * 2.f)) + .5f));
+    }
+}
+
+void Paint(FPalmPicture& On, const FPalmLetters& Letters, int32 Part) { Paint(On, Letters, Part, false); }
+void Paint(FPalmPicture& On, const FPalmLetters& Letters, int32 Part, bool bMurals)
 {
     if (On.Wide != Side || On.High != Tall || On.Px.Num() != Side * Tall) return;
     int32 I = 0, Slice = 0;
-    const EPalmWall Kind = PartOf(Part, I, Slice);
+    const EPalmWall Was = PartOf(Part, I, Slice), Kind = bMurals ? Instead(Was, I) : Was;
     const FIntRect Cell = At(Kind, I);
+    if (bMurals && (Kind == EPalmWall::Piece || Kind == EPalmWall::Figure) && Mural17(On, Cell, Kind, I))
+    {
+        Weather(On, Cell, .5f, (Kind == EPalmWall::Piece ? 240u : 260u) + I, FlyerSeed + I);
+        return;
+    }
+    if (Kind != Was) return;        // without the sheet there is nothing to be seen there
     switch (Kind)
     {
     case EPalmWall::Bill: { FBill P(On, Cell, Letters); PaintBill(P, I); Age(On, Cell, BillSeed + I, .55f + .5f * FPalmBrush::Noise(I * 3.3f, .5f, 2u), .55f + .5f * FPalmBrush::Noise(I * 5.7f, .5f, 3u)); break; }
@@ -341,10 +408,10 @@ void Paint(FPalmPicture& On, const FPalmLetters& Letters, int32 Part)
         Worn(On, Cell, .42f, 240u + I); break; }
     case EPalmWall::Figure: { FBill P(On, Cell, Letters); if ((I != 0 && I != 2) || !Spray86(On, Cell, I, false)) PaintFigure(P, I);
         Worn(On, Cell, .38f, 260u + I); break; }
-    case EPalmWall::Tag: { FBill P(On, Cell, Letters); PaintTag(P, I); Worn(On, Cell, .3f, 280u + I); break; }
+    case EPalmWall::Tag: { FBill P(On, Cell, Letters); PaintTag(P, I); if (bMurals) Weather(On, Cell, .36f, 280u + I, FlyerSeed + I); else Worn(On, Cell, .3f, 280u + I); break; }
     case EPalmWall::Drip: PaintDrip(On, Cell, I); break;
     case EPalmWall::Patch: PaintPatch(On, Cell, I); break;
-    case EPalmWall::Ghost: PaintGhost(On, Cell, Letters, I); break;
+    case EPalmWall::Ghost: PaintGhost(On, Cell, Letters, I, bMurals); break;
     case EPalmWall::Foot: PaintFoot(On, Beyond(Cell), I); break;
     case EPalmWall::Coat: PaintCoat(On, Cell, I, Slice, Slices); break;
     case EPalmWall::Crack: PaintCrack(On, Cell, I); break;
@@ -358,11 +425,12 @@ void Paint(FPalmPicture& On, const FPalmLetters& Letters, int32 Part)
     }
 }
 
-void Relief(const FPalmPicture& From, FPalmPicture& To, int32 Part)
+void Relief(const FPalmPicture& From, FPalmPicture& To, int32 Part) { Relief(From, To, Part, false); }
+void Relief(const FPalmPicture& From, FPalmPicture& To, int32 Part, bool bMurals)
 {
     if (To.Wide != Side / 2 || To.High != Tall / 2 || To.Px.Num() != To.Wide * To.High || From.Px.Num() != Side * Tall) return;
     int32 I = 0, Slice = 0;
-    const EPalmWall Kind = PartOf(Part, I, Slice);
+    const EPalmWall Was = PartOf(Part, I, Slice), Kind = bMurals ? Instead(Was, I) : Was;
     if (Kind == EPalmWall::Rag) { FlatRelief(To, FIntRect(3072, 3768, 4096, 4096), .12f); return; }
     const FIntRect Cell = At(Kind, I);
     const uint32 Seed = Kind == EPalmWall::Bill ? BillSeed + I : FlyerSeed + I;
@@ -382,8 +450,8 @@ void Relief(const FPalmPicture& From, FPalmPicture& To, int32 Part)
         // embossing the outlines of the illustration like raised lettering.
         const auto Plaster = [Seed](int32 X, int32 Y)
         {
-            const float Pore = FPalmBrush::Noise(.61f * X, .61f * Y, Seed + 9u);
-            return .074f * Pore + .085f * FPalmBrush::Noise(.18f * X, .23f * Y, Seed)
+            const float Pore = Pores(X, Y, Seed);
+            return .074f * Pore + .085f * Trowel(X, Y, Seed)
                 - .096f * FMath::SmoothStep(.56f, .88f, Pore);
         };
         for (int32 Y = Cell.Min.Y / 2; Y < (Cell.Max.Y + 1) / 2; ++Y)

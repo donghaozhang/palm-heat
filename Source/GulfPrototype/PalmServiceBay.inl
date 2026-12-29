@@ -31,6 +31,11 @@ struct FServiceBay
         for (int32 I = 0; I < Items; ++I) Jobs[I] = PalmFurniture::Start(Names[I]);
     }
 
+    static int32 Treads(double Height)
+    {
+        return FMath::Clamp(FMath::CeilToInt(Height / 19.) - 1, 0, 4);
+    }
+
     static void Construction(FFitout& Bay, double Height)
     {
         FPalmModel& M = Bay.M;
@@ -47,13 +52,13 @@ struct FServiceBay
         // The thin scanned slab above this concrete has its walking face at 0.
         Beam({0., -51., 212.}, {404., 47., 212.}, Ink::Slate);
         Bay.Blockers.Emplace(FBox::BuildAABB(Local(0., -49., 212.), FVector(212., 404., 49.)));
-        const int32 Steps = FMath::Clamp(FMath::CeilToInt(Height / 19.) - 1, 0, 4);
+        const int32 Steps = Treads(Height);
         for (int32 I = 1; I <= Steps; ++I)
         {
             const double H = Height * I / (Steps + 1.), Run = 31. * I;
-            Beam({139., -H - 37., 408.5 + Run}, {543., 37., 15.5}, Ink::Ash, true, .86f);
+            Beam({216., -H - 37., 408.5 + Run}, {466., 37., 15.5}, Ink::Ash, true, .86f);
             Beam({666.5 + Run, -H - 37., 212.}, {15.5, 37., 212.}, Ink::Ash, true, .86f);
-            Beam({139., .08 - H, 420.5 + Run}, {542., .08, 2.}, Ink::Amber);
+            Beam({216., .08 - H, 420.5 + Run}, {465., .08, 2.}, Ink::Amber);
             Beam({678.5 + Run, .08 - H, 212.}, {2., .08, 211.}, Ink::Amber);
         }
         Beam({0., 277., 328.}, {408., 7., 6.}, Ink::Teal, true);
@@ -202,12 +207,13 @@ struct FServiceBay
         const FPalmCast Steelwork = FPalmCast::Of(Bay.M);
         auto* FloorOwner = Place(Holder, Steelwork.Mesh(&Holder, Skins, Bay.Blockers), Frame, true, 0.f);
         if (!FloorOwner) return;
+        const double Run = 31.*Treads(Pad-Low);
         if (Turf)
         {
             // Hide procedural grass only beneath the foundation and its steps.
             const FWeakObjectPtr Key(FloorOwner);
             Turf->Add(Key);
-            const double Margin = 31.*FMath::Clamp(FMath::CeilToInt((Pad-Low)/19.)-1,0,4)+12.;
+            const double Margin = Run+12.;
             const FBox Paved(FVector(-10.,-682.-Margin,-185.),FVector(424.+Margin,416.,180.));
             ALandscapeProxy::AddExclusionBox(Key, Paved.TransformBy(Frame));
         }
@@ -257,6 +263,7 @@ struct FServiceBay
         Put(Power, Pose(293., 0., 66., -10.));
         Put(Drum, Pose(360., 0., 144., 27.));
         Stock.Put(Holder, Frame);
+        Stock.Plant(Holder, Frame, Run, Turf);
         for (double R : {-243., 68., 252.})
             for (double D : {141.3, 148.7}) Put(Tube, Pose(R, 263.4, D));
         Lamp(Holder, Frame, Local(-210., 259., 147.), Local(-151., 113., 76.),
@@ -274,6 +281,13 @@ struct FServiceBay
                 FHitResult Hit;
                 return int32(World.SweepSingleByChannel(Hit, A, B, FQuat::Identity, Channel, FCollisionShape::MakeSphere(Radius)));
             };
+            UE_LOG(LogTemp, Display, TEXT("PALM_YARD_CHECK rocker=%d tyre=%d lane=%d"),
+                Stops(-336., 39., 543., 480., 8., ECC_Pawn), Stops(317., 26., 276., 219., 4., ECC_Camera),
+                Stops(-140., 52., 712., 159., 35., ECC_Pawn));
+            UE_LOG(LogTemp, Display, TEXT("PALM_VERGE_CHECK approach=%d turn=%d wall=%d sun=%d dry=%d"),
+                Stops(-129., 72., 852., 334., 34., ECC_Pawn), Stops(203., 48., 773., 317., 34., ECC_Pawn),
+                Stops(-349., 12., 918., 638.+Run, 4., ECC_Camera), Stops(397., 12., 790., 524.+Run, 4., ECC_Pawn),
+                Stops(589., 12., 790., 524.+Run, 4., ECC_Pawn));
             UE_LOG(LogTemp, Display, TEXT("PALM_DELIVERY_CHECK ramp=%d seat=%d crate=%d trolley=%d sight=%d"),
                 Stops(203., 46., 406., 113., 33., ECC_Pawn), Stops(466., 41., 133., 44., 8., ECC_Pawn),
                 Stops(599., 29., 406., 322., 6., ECC_Pawn), Stops(448., 88., 390., 265., 7., ECC_Pawn),

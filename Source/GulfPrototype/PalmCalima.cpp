@@ -31,6 +31,9 @@ namespace PalmCalima
 namespace
 {
 constexpr int32 Pictures = 10, Finishes = 23, MaxSlots = 29, Depths = 3;
+// Optional EV-only row between the common finishes and the tablet.
+// Older PHV1 files (including the first EVs) still have 23 rows.
+constexpr uint32 RearPane=22;
 constexpr int64 PackedLimit = 12 * 1024 * 1024, RawLimit = 20 * 1024 * 1024;
 // Never derive a path from a user-supplied vehicle name.
 constexpr int32 ElectricCount=UE_ARRAY_COUNT(ElectricModels);
@@ -170,13 +173,13 @@ struct FPart
         }
     }
 
-    bool Read(FMemoryReader& In, int32& Points, int32* Faces, TArrayView<FSection> More, bool bCalima)
+    bool Read(FMemoryReader& In, int32& Points, int32* Faces, TArrayView<FSection> More, bool bCalima, bool bPrivacy)
     {
         float X=0, Y=0, Z=0;
         uint32 Count=0;
         In << X << Y << Z << Count;
         Pivot=FVector(X,Y,Z);
-        if (In.IsError() || Pivot.ContainsNaN() || Pivot.GetAbsMax()>300. || !Count || Count>Finishes) return false;
+        if (In.IsError() || Pivot.ContainsNaN() || Pivot.GetAbsMax()>300. || !Count || Count>uint32(Finishes+(bPrivacy?1:0))) return false;
         TArray<FSection> Groups;
         Groups.SetNum(Count);
         for (FSection& S : Groups)
@@ -184,7 +187,7 @@ struct FPart
             uint32 Size=0, Use[Depths]{};
             In << S.Finish << Size;
             for (auto& N : Use) In << N;
-            if (In.IsError() || (S.Finish>=22 && S.Finish!=28) || Slots.Contains(S.Finish) ||
+            if (In.IsError() || (S.Finish>=RearPane && S.Finish!=28 && !(bPrivacy && S.Finish==RearPane)) || Slots.Contains(S.Finish) ||
                 Size<3 || Size>65535 || (Points+=int32(Size))>180000) return false;
             Slots.Add(S.Finish);
             S.Corners.SetNumUninitialized(Size);
@@ -266,14 +269,15 @@ struct FPart
 
 struct FKit
 {
-    FPart Pieces[Parts];
+    FPart Pieces[MaxParts];
+    int32 PieceCount=Parts;
     FFinish Finish[MaxSlots];
     int32 ImageCount = 0;
     PalmPicture::FSizes Images[Pictures], Neutral, Dust, Gaps;
     int32 Points=0, Faces[Depths]{};
     bool bWantsTail=false, bTail=false;
 
-    bool Read(const FString& File, bool bCalima)
+    bool Read(const FString& File, bool bCalima, bool bAero)
     {
         const int64 Bytes=IFileManager::Get().FileSize(*File);
         TArray<uint8> Zip, Raw;
@@ -289,7 +293,10 @@ struct FKit
         In.Seek(384); // Embedded attribution travels with the mesh.
         uint32 Pics=0, Mats=0, PiecesInFile=0;
         In << Pics << Mats << PiecesInFile;
-        if ((Pics!=9 && Pics!=Pictures) || Mats!=Finishes || PiecesInFile!=Parts) return false;
+        const bool bPrivacy=!bCalima && Mats==Finishes+1;
+        if ((Pics!=9 && Pics!=Pictures) || (Mats!=Finishes && !bPrivacy)) return false;
+        if (PiecesInFile!=Parts && !(bAero && bPrivacy && PiecesInFile==MaxParts)) return false;
+        PieceCount=int32(PiecesInFile);
         ImageCount=int32(Pics);
         // Explicitly override the world material's default grain on all painted
         // panels and machined edges. Height/AO UVs otherwise stretch it along
@@ -311,11 +318,11 @@ struct FKit
             In.Seek(In.Tell()+W*H*3);
             PalmPicture::Shrink(MoveTemp(Buffer),W,H,I>=6 ? PalmPicture::EUse::Data : PalmPicture::EUse::Colour,Images[I]);
         }
-        for (int32 J=0; J<Finishes; ++J)
+        for (uint32 J=0; J<Mats; ++J)
         {
             uint32 Key=0;
             In << Key;
-            if (In.IsError() || Key!=(J==22?28u:uint32(J))) return false;
+            if (In.IsError() || Key!=(J+1==Mats ? 28u : J)) return false;
             FFinish& F=Finish[Key];
             float V[8]{};
             In << F.Picture << F.Bump;
@@ -331,8 +338,14 @@ struct FKit
         }
         TArray<FSection> Tail;
         bTail=bWantsTail && ReadTail(Tail);
-        for (int32 K=0; K<Parts; ++K)
-            if (!Pieces[K].Read(In,Points,Faces,K==0 ? MakeArrayView(Tail) : TArrayView<FSection>(),bCalima)) return false;
+        for (int32 K=0; K<PieceCount; ++K)
+            if (!Pieces[K].Read(In,Points,Faces,K==0 ? MakeArrayView(Tail) : TArrayView<FSection>(),bCalima,bPrivacy && K==0)) return false;
+        if (PieceCount==MaxParts)
+        {
+            const FVector Lever=Pieces[BladePart].Pivot-Pieces[LinkPart].Pivot;
+            if (!Lever.Equals(FVector(-13.25,0.,0.),.01) || !Pieces[BladePart].Slots.Contains(11) ||
+                !Pieces[LinkPart].Slots.Contains(10)) return false;
+        }
         DrawDust(Dust);
         if (bCalima) DrawGaps(Gaps);
         return !In.IsError() && In.Tell()==Length && Faces[0]>Faces[1] && Faces[1]>Faces[2];
@@ -359,11 +372,11 @@ void Prepare(const FString& Id)
     const int32 Index=KitIndex(Id);
     if (Index==INDEX_NONE || Loads[Index].IsValid() || !Available(Id)) return;
     const bool bTail=!Index && CVarTail.GetValueOnGameThread()!=0;
-    Loads[Index]=Async(EAsyncExecution::ThreadPool,[File=KitPath(Index),bCalima=Index==0,bTail]() -> TSharedPtr<FKit>
+    Loads[Index]=Async(EAsyncExecution::ThreadPool,[File=KitPath(Index),bCalima=Index==0,bTail,bAero=Id==TEXT("SU7")]() -> TSharedPtr<FKit>
     {
         TSharedPtr<FKit> Data=MakeShared<FKit>();
         Data->bWantsTail=bTail;
-        return Data->Read(File,bCalima) ? Data : nullptr;
+        return Data->Read(File,bCalima,bAero) ? Data : nullptr;
     });
 }
 
@@ -423,7 +436,7 @@ bool Assemble(UObject* Owner, FPackage& Out,const FString& Id)
     {
         const FFinish& F=Data->Finish[I];
         if (F.Picture==255) continue;
-        if (I==1) { Materials[I]=Glass; continue; }
+        if (I==1 || I==int32(RearPane)) { Materials[I]=Glass; continue; }
         auto* Material=UMaterialInstanceDynamic::Create(Solid,Owner);
         if (!Material) return false;
         // The 9-map preview packed the rotor's normal in the colour channel.
@@ -462,7 +475,7 @@ bool Assemble(UObject* Owner, FPackage& Out,const FString& Id)
         Finish.bGaps=false;
     }
     else PalmCabin::Dress(Owner,Materials);
-    for (int32 K=0; K<Parts; ++K)
+    for (int32 K=0; K<Data->PieceCount; ++K)
     {
         const FPart& Piece=Data->Pieces[K];
         Out.Hinge[K]=Piece.Pivot;
@@ -470,7 +483,7 @@ bool Assemble(UObject* Owner, FPackage& Out,const FString& Id)
         UMaterialInterface* Worn[MaxSlots];
         FMemory::Memcpy(Worn,Materials,sizeof(Worn));
         const auto Lay=[&](int32 I, UMaterialInterface* New) { if (New && Piece.Slots.Contains(I)) { Worn[I]=New; ++Fresh; } };
-        if (K<3 && Coat)
+        if ((K<3 || K==BladePart) && Coat)
         {
             // The pickup has rolled stainless with a directional normal in the kit.
             if (Id!=TEXT("Cybertruck")) Lay(Shell,Spray(Coat,Owner,Finish,Piece.Pivot,Dust,Gaps));
@@ -485,11 +498,23 @@ bool Assemble(UObject* Owner, FPackage& Out,const FString& Id)
                 // Reduce the base veil on the windscreen only, retaining
                 // the material's wet, cracks, and inner-surface treatment.
                 const bool bPickup=Id==TEXT("Cybertruck");
-                const float Density=K==0 ? (bPickup ? .164f : .123f) : (bPickup ? .378f : .331f);
+                const float Density=K==0 ? (bPickup ? .201f : .149f) : (bPickup ? .443f : .387f);
                 Glazing->SetScalarParameterValue(TEXT("Clear"),Density);
                 Glazing->SetVectorParameterValue(TEXT("Tint"),FLinearColor(.0065f,.011f,.014f,1.f));
             }
             Lay(Pane,Glazing);
+            // Privacy glass is on the fixed rear quarter and backlight
+            // alone. Do not darken the driver view or the lamp covers.
+            if (bEV && K==0 && Piece.Slots.Contains(RearPane))
+            {
+                if (auto* Rear=Glaze(Clear,Owner,0.f))
+                {
+                    const float Veil=Id==TEXT("Cybertruck") ? .69f : .575f;
+                    Rear->SetScalarParameterValue(TEXT("Clear"),Veil);
+                    Rear->SetVectorParameterValue(TEXT("Tint"),FLinearColor(.005f,.012f,.016f,1.f));
+                    Lay(RearPane,Rear);
+                }
+            }
         }
         if (!bEV && (K==1 || K==2)) Lay(PalmCabin::DoorFinish,PalmCabin::DoorCard());
         if (!bEV && (K==5 || K==6)) for (const uint32 Each : {PalmCabin::TyreWall,PalmCabin::TyreTread}) Lay(int32(Each),PalmCabin::RearRubber(Each));
@@ -500,7 +525,7 @@ bool Assemble(UObject* Owner, FPackage& Out,const FString& Id)
     if (bEV)
     {
         UE_LOG(LogTemp,Display,TEXT("PALM_EV ready id=%s parts=%d vertices=%d faces=%d,%d,%d slots=%d glass=%d ms=%.1f"),
-               *Id,Parts,Data->Points,Data->Faces[0],Data->Faces[1],Data->Faces[2],Fresh,Clear ? 1 : 0,(FPlatformTime::Seconds()-Begin)*1000.);
+               *Id,Data->PieceCount,Data->Points,Data->Faces[0],Data->Faces[1],Data->Faces[2],Fresh,Clear ? 1 : 0,(FPlatformTime::Seconds()-Begin)*1000.);
         return true;
     }
     UE_LOG(LogTemp,Display,TEXT("PALM_CALIMA ready parts=%d vertices=%d faces=%d,%d,%d wait_ms=%.1f"),
@@ -513,7 +538,7 @@ bool Assemble(UObject* Owner, FPackage& Out,const FString& Id)
 void Drive(UStaticMeshComponent* Body,TConstArrayView<TObjectPtr<UStaticMeshComponent>> Wheel,
            TConstArrayView<TObjectPtr<UStaticMeshComponent>> Detail,float Steer,bool bStop,bool bRunning,bool bElectric)
 {
-    if (Detail.Num()!=5 || Wheel.Num()!=4) return;
+    if ((Detail.Num()!=5 && !(bElectric && Detail.Num()==7)) || Wheel.Num()!=4) return;
     const FQuat Rest=FRotator(0,180,0).Quaternion();
     // Use the same cockpit angle as the rider hands. Calipers follow jounce and steering, never spin.
     const float Angle=FMath::Clamp(Steer*3.2f,-1.95f,1.95f);

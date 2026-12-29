@@ -85,6 +85,82 @@ struct FPalmPilot
         Path.To(Destination);
         return true;
     }
+    // A normal pursuit look-ahead expects a clear lane ahead. From a
+    // parking space a clear side gap and a tighter first arc are needed.
+    bool bPullOut=false, bWaitingForGap=false;
+    FVector2D LaneAlong=FVector2D::ZeroVector, Line=FVector2D::ZeroVector;
+    void CheckKerb(const APalmVehicle& V)
+    {
+        bPullOut=bWaitingForGap=false;
+        if (V.GetSpeedKmh()>3.f) return;
+        const auto View=Path.Preview();
+        if (View.Num()<3) return;
+        const FVector2D Here(V.GetActorLocation()), Nose=FVector2D(V.GetActorForwardVector()).GetSafeNormal();
+        double Least=UE_BIG_NUMBER;
+        for (const auto& L : PalmMapBeach::Lanes)
+        {
+            if (L.exit || L.entry) continue;
+            const FVector2D A(L.az*100.,L.ax*100.), B(L.bz*100.,L.bx*100.);
+            const FVector2D Along=(B-A).GetSafeNormal();
+            if (FVector2D::DotProduct(Nose,Along)<.966) continue;
+            const double Ahead=FVector2D::DotProduct(Here-A,Along);
+            if (Ahead<0. || Ahead+1900.>FVector2D::Distance(A,B)) continue;
+            const FVector2D Nearest=A+Along*Ahead;
+            const double Off=FVector2D::Distance(Here,Nearest);
+            if (Off>=Least) continue;
+            Least=Off;
+            Line=Nearest;
+            LaneAlong=Along;
+            bPullOut=Off>FMath::Max(260.,double(L.width)*52.) && Off+V.Dimensions.Y*.5<=double(L.kerbRoom)*100.+12.;
+        }
+        if (!bPullOut) return;
+        // Only join this lane if it is on the chosen route. A parallel
+        // service road can be just as close as the one on the navigator.
+        bPullOut=false;
+        for (const FVector2D& P : View)
+        {
+            const double Ahead=FVector2D::DotProduct(P-Line,LaneAlong);
+            if (Ahead>1900.) break;
+            if (Ahead>=680. && FMath::Abs(FVector2D::CrossProduct(LaneAlong,P-Line))<65.)
+            {
+                bPullOut=bWaitingForGap=true;
+                UE_LOG(LogTemp,Display,TEXT("PALM_DEPART id=%s state=prepare offset=%.1f"),*V.ModelId,Least);
+                break;
+            }
+        }
+    }
+    bool RoomToJoin(APalmVehicle& V)
+    {
+        if (!bWaitingForGap) return true;
+        FCollisionQueryParams Ignore(SCENE_QUERY_STAT(PalmPilotShoulder),false,&V);
+        Ignore.AddIgnoredActor(V.Driver.Get());
+        const FVector Along(LaneAlong.X,LaneAlong.Y,0.), At(Line.X,Line.Y,V.GetActorLocation().Z);
+        // Check the lane alongside and the traffic approaching from behind.
+        FHitResult Hit;
+        const auto Side=FCollisionShape::MakeBox(FVector(28.,V.Dimensions.Y*.60,31.));
+        if (V.GetWorld()->SweepSingleByChannel(Hit,At+Along*695.,At-Along*2260.,Along.Rotation().Quaternion(),ECC_Pawn,Side,Ignore))
+            return false;
+        bWaitingForGap=false;
+        UE_LOG(LogTemp,Display,TEXT("PALM_DEPART id=%s state=gap s=%.2f"),*V.ModelId,Time);
+        return true;
+    }
+    void Join(APalmVehicle& V,FVector2D& Command,double Speed)
+    {
+        const FVector2D To=Line-FVector2D(V.GetActorLocation());
+        const FVector2D Nose=FVector2D(V.GetActorForwardVector()).GetSafeNormal();
+        const double Lateral=FVector2D::CrossProduct(LaneAlong,To);
+        const double Turn=FMath::RadiansToDegrees(FMath::Atan2(FVector2D::CrossProduct(LaneAlong,Nose),FVector2D::DotProduct(LaneAlong,Nose)));
+        if ((FMath::Abs(Lateral)<33. && FMath::Abs(Turn)<5.) || Travel>1850.)
+        {
+            bPullOut=false;
+            UE_LOG(LogTemp,Display,TEXT("PALM_DEPART id=%s state=release cm=%.1f yaw=%.2f m=%.2f"),*V.ModelId,Lateral,Turn,Travel*.01);
+            return;
+        }
+        const double Aim=FMath::Clamp(FMath::RadiansToDegrees(FMath::Atan2(Lateral,353.)),-34.,34.);
+        Command.X=FMath::Clamp((Aim-Turn)*.062-.69*double(V.Road.YawRate),-1.,1.);
+        // Both the planner's brake and the normal front sweep remain in force.
+        Command.Y=FMath::Min(Command.Y,(317.-Speed)*.006);
+    }
     void Engage(APalmVehicle& V)
     {
         Travel=Still=Time=NextReport=0.;
@@ -98,6 +174,7 @@ struct FPalmPilot
             return Change(V,EState::TakeOver,TEXT("unavailable"));
         if (!Path.Begin(V) || !Select(V))
             return Change(V,EState::TakeOver,TEXT("no-route"));
+        CheckKerb(V);
         Change(V,EState::Cruise,TEXT("start"));
     }
     // A separate short-range sweep protects the corners when pulling out
@@ -146,7 +223,9 @@ struct FPalmPilot
         const double Speed=FMath::Max(0.,double(V.GetSignedSpeed()));
         Still=Speed<14. ? Still+Dt : 0.;
         bool Horn=false;
-        const FVector2D Command=Path.Step(V,Dt,false,false,Horn);
+        const bool bGap=RoomToJoin(V);
+        FVector2D Command=bGap ? Path.Step(V,Dt,false,false,Horn) : FVector2D(0.,-1.);
+        if (bGap && bPullOut) Join(V,Command,Speed);
         if (Path.GivesUp() || Still>32. || Command.ContainsNaN())
             return Change(V,EState::TakeOver,TEXT("blocked"));
         if (Mode && Path.IsThere(V))
@@ -155,7 +234,7 @@ struct FPalmPilot
         const double Limit=FMath::Min(1490.,FMath::Sqrt(FMath::Max(0.,Gap-86.)*980.));
         const double Ask=FMath::Min(Command.Y,(Limit-Speed)*.006);
         const bool Hold=Speed<24. && Ask<=.025;
-        if (Hold && State==EState::Cruise) Change(V,EState::Hold,TEXT("yield"));
+        if (Hold && State==EState::Cruise) Change(V,EState::Hold,bGap ? TEXT("yield") : TEXT("traffic"));
         if (!Hold && State==EState::Hold) Change(V,EState::Cruise,TEXT("continue"));
         V.Steering=float(FMath::Clamp(Command.X,-1.,1.));
         // No automatic reverse, handbrake turns or scripted nudges.

@@ -49,19 +49,44 @@ struct FPalmWallStretch
                                     // end to end with the long painting that Big says, or, where that is past the last of them, with the creature that comes so much later and, if there
                                     // is room, the one that Bigs says. Of anything else: none
     FPalmWallField Field;           // of a piece of pavement with no wall at all. Then nothing else is looked at
+    bool bMurals = false;           // the large paintings are the new ones: no two of them have come off in the same way, and the joints, cracks and rain of the wall go through them
+    static constexpr float Share = 1800.f;      // of a street's length for one large painting of either sort
+    int32 Place = 0;                // with bMurals: whose turn it is on the first such share of this wall, counted the same way on both sides of the street,
+    bool bOther = false;            // and whether this is the side that runs against the count. What hangs here hangs over there half a round farther on
+    TArray<FIntPoint> Turns;        // with bMurals: which long one and which tall one each such share gets, -1 for none, as FPalmWallTurns has dealt them. Empty: by Place
     int32 Seed = 1;
+};
+
+// Which large painting hangs where in the whole town. By counting alone a corner, a house behind a garden wall or a narrow alley would show the same one twice, so whoever
+// hangs keeps away from its like, and where every one of them has its like too near by there is none. It goes by where the walls are, not by the way he drives.
+struct FPalmWallTurns
+{
+    static constexpr float Apart = 4650.f;      // 44 m, and what a large one may reach beyond its share
+    struct FWall
+    {
+        FVector2f At, Out;          // its left end and the way it looks
+        float Long = 0.f, Along = 0.f;
+        int32 Many = 0, Place = 0, Rank = 0;        // for how many it is good; those of a lower rank choose first
+        bool bOther = false;
+        TArray<FIntPoint> Turns;    // what it has already stays as it is
+    };
+    /** How many were wanted, and how many places have none. */
+    static FIntPoint Deal(TArray<FWall>& Walls);
 };
 
 struct FPalmWallFace { FVector3f P[3]; FVector2f Uv[3]; };
 
 struct FPalmWallPlan
 {
+    /** Which of so many it is whose turn it is on the share K of a wall. */
+    static int32 Deal(int32 Place, int32 K, int32 Many, bool bOther) { return bOther ? Place - K + Many / 2 : Place + K; }
+
     TArray<FPalmWallFace> Flat;     // on the wall itself: what comes later lies on top
     TArray<FPalmWallFace> Loose;    // corners that have come off, printed in front
     TArray<FPalmWallFace> Backs;    // and blank behind
     TArray<FPalmWallBox> Sheets, Paints;
     TArray<FPalmWallBox> Large;     // of the latter: the words and creatures one drives by for
-    int32 Bills = 0, Flyers = 0, Pieces = 0, Tags = 0, Patches = 0, Drips = 0, Ghosts = 0, Feet = 0, Corners = 0, Rips = 0, Coats = 0, Cracks = 0, Crowns = 0, Dust = 0, Litter = 0;
+    int32 Bills = 0, Flyers = 0, Pieces = 0, Tags = 0, Patches = 0, Drips = 0, Ghosts = 0, Feet = 0, Corners = 0, Rips = 0, Coats = 0, Cracks = 0, Crowns = 0, Dust = 0, Litter = 0, Flakes = 0;
     int32 Left = 0;                 // places where something would have hung if there had been room
 
     static FPalmWallPlan Of(const FPalmWallStretch& On);

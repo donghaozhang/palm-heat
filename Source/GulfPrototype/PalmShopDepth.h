@@ -16,6 +16,7 @@ class UStaticMeshComponent;
 // Where the glass is and how far the hall goes is measured when the map has come. The walls, floors and lamps of the map stay, nothing here stops a body, and the way in stays
 // free. There are seven kinds of shops, each with a floor, walls, a light and a window of its own, and never two of a kind side by side; those that look into one hall have a wall
 // between them. All of it is two bundles of shapes on one picture (Resources/PalmDetail/ShopDepth), each shape one instanced part.
+// palm.ShopDepth.Stock: Restock.phs has walls and racks in two arrangements that take turns, Shop_zh.jpg the cards and names in two languages; 0 is as it was.
 // palm.ShopDepth 0 takes it all away; palm.ShopDepth.Kinds 0 is as it was with three kinds.
 UCLASS()
 class GULFPROTOTYPE_API UPalmShopDepth : public UTickableWorldSubsystem
@@ -52,14 +53,15 @@ private:
     UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> Tube;         // of the signs in the windows
     UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> DaySkin;      // of the shops that are lit as white as the day
     UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> DayLamp;
+    UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> Shade;        // of the floor where things stand
     UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> RoseSkin;     // of the shop with the records
     TSharedPtr<FStock, ESPMode::ThreadSafe> Stock;
     TFuture<void> Reading;
     TArray<TArray<FTransform>> Places;          // by shape
     FPalmBlack Black;
     EStage Stage = EStage::Waits;
-    int32 LevelNow = 0, Next = 0, Waited = 0, Skipped = 0, Shops = 0, Fronts = 0, Bare = 0, Doors = 0, ByKind[PalmShopPlan::Kinds] = {};
-    bool bSeven = true;
+    int32 LevelNow = 0, Next = 0, Waited = 0, Skipped = 0, Shops = 0, Fronts = 0, Bare = 0, Doors = 0, Shades = 0, ByKind[PalmShopPlan::Kinds] = {};
+    bool bSeven = true, bStocked = true;
     float NightShown = -1.f, MuchShown = -1.f;
     double Seconds = 0.;
 };

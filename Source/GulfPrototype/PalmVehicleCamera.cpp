@@ -1,6 +1,7 @@
 #include "PalmVehicleCamera.h"
 #include "PalmVehicle.h"
 #include "PalmAuto.h"
+#include "PalmCalima.h"
 #include "PalmCarGrenade.h"
 #include "PalmCarWreck.h"
 #include "PalmBoomEase.h"
@@ -2337,6 +2338,14 @@ void FPalmDriveCamState::CabinPlaces(const APalmVehicle& V, FPalmDriveCamState& 
             const float Off = static_cast<float>(Wheel.X - S.CabinEye.X), Under = static_cast<float>(S.CabinEye.Z - Wheel.Z);
             S.CabinBack = FMath::Clamp(45.f - Off, 0.f, 10.f);
             S.CabinNod = FMath::Clamp(0.6f * (FMath::RadiansToDegrees(FMath::Atan2(Under, FMath::Max(10.f, Off + S.CabinBack))) - 25.5f), 0.f, 6.5f);
+        }
+        if (PalmCalima::Electric(V.ModelId))
+        {
+            // Position the lens at eye level, allowing for the pickup's taller
+            // scuttle. The speed and assistance readouts sit below the rim.
+            const bool bPickup = V.ModelId == TEXT("Cybertruck");
+            S.CabinEye.Z -= bPickup ? 5.0 : 3.7;
+            S.CabinNod = bPickup ? 8.4f : 5.3f;
         }
         UE_LOG(LogPalmDriveCam, Display, TEXT("PALM_DRIVECAM cabin id=%s key=%s eye=%.0f,%.0f,%.0f from=%s pelvis=%.0f,%.0f,%.0f height=%.0f back=%.0f down=%.1f"), *V.ModelId, *V.GetBodyKey(),
             S.CabinEye.X, S.CabinEye.Y, S.CabinEye.Z, From, Seat ? Seat->Pelvis.X : 0.0, Seat ? Seat->Pelvis.Y : 0.0, Seat ? Seat->Pelvis.Z : 0.0, V.Dimensions.Z, S.CabinBack, S.CabinNod);

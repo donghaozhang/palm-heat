@@ -18,6 +18,8 @@ struct FPalmHeliPort
     static bool Drive(APalmVehicle& V, float Dt);
     static bool Animate(APalmVehicle& V, float Dt);
     static bool OnEnter(APalmVehicle& V);
+    /** Its engine is gone (shot, burnt, blown up, flooded): getting in would only be a seat in a wreck. */
+    static bool IsDead(const APalmVehicle& V);
     static void ExitMode(APalmVehicle& V, bool& bAerial, FVector& ExitVelocity);
     static void OnExit(APalmVehicle& V, bool bAerial);
     static void BindInput(APalmVehicle& V, UInputComponent* In);

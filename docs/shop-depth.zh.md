@@ -82,4 +82,10 @@ T 恤墙、礼品格架、唱片墙、唱片箱和面包架各另有两种摆法
 
 版权：Noto Sans SC © 2014-2021 Adobe；Noto Serif SC © 2017-2024 Adobe；Inter © 2016 The Inter Project Authors；Dancing Script © 2016 The Dancing Script Project Authors。画成的图片不是字体，不受该许可证约束；谁把字体文件一起分发，要附上许可证原文。
 
-图集里的木纹取自 [Fine Grained Wood](https://polyhaven.com/a/fine_grained_wood)，作者 Rob Tuytel，**CC0**，用的是仓库里已有的那份。其余图案和全部形状都由上面两个脚本画出；店名和唱片封面是自己编的。三张旧图（`Shop_col.jpg`、`Shop_nor.jpg`、`Shop_arm.jpg`）的文字是用 macOS 系统字体画的，没有附带字体文件。
+图集里的木纹取自 [Fine Grained Wood](https://polyhaven.com/a/fine_grained_wood)，作者 Rob Tuytel，**CC0**，用的是仓库里已有的那份。店名和唱片名均为虚构。除下述封面外，其余图案和全部形状由上面两个脚本生成。三张基础图（`Shop_col.jpg`、`Shop_nor.jpg`、`Shop_arm.jpg`）的文字是用 macOS 系统字体画的，没有附带字体文件。
+
+### Flipside Cay 唱片封套
+
+两家唱片店的墙架、翻找箱和橱窗共用八款原创封面。画面用 OpenAI 图像生成工具为游戏制作，按原来的专辑顺序打包进 `Tools/ShopDepth/sleeves.png`。从左到右依次为 Sun Combo、Night Tide、Pink Motel、Two Tone、Low Water、Red Car、Palmistry 和 Late Show。
+
+重建基础图集时，`atlas.py --base` 从脚本同目录读取这张 1024 × 128 的 RGB 图，每款占 128 × 128 像素，写入 `Shop_col.jpg` 向右偏移 768 像素、向下偏移 1408 像素处的横排。该区域不与双语标牌重叠。游戏仍只加载原有图集。封套正面沿用 `kit.py` 每边内收一像素的取样范围，纸面粗糙度和陈列几何保持原样。

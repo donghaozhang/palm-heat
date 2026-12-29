@@ -694,6 +694,8 @@ void UPalmCarLamps::Tick(float DeltaTime)
         if (!Car.bLit) continue;
         static const FName Integrated(TEXT("PalmIntegratedOptics"));
         const bool bGuides = Car.Vehicle->ActorHasTag(Integrated);
+        static const FName Electric(TEXT("PalmEV"));
+        const bool bFormed = Car.bMeasured && bLenses && Car.Vehicle->ActorHasTag(Electric);
         const FVector Ahead = Car.Vehicle->GetActorForwardVector();
         const float Outside = CloseUp ? CloseUp->Outside(*Car.Vehicle, Cam) : 1.f;          // from close by the lamps shine from within, and a white ball before them would hide that
         if (Car.bInLens != (bLenses && Car.bMeasured))
@@ -710,7 +712,10 @@ void UPalmCarLamps::Tick(float DeltaTime)
             const float Away = float(To.Size());
             // Use the formed lens and stop ring at portrait distances. Preserve
             // the longer-range sprite for distant and conventional vehicles.
-            const float Halo = bGuides ? FMath::Lerp(K < 2 ? .36f : 0.f, 1.f, FMath::SmoothStep(750.f, 1900.f, Away)) : 1.f;
+            // The electric lamps have an emissive strip and individual chips.
+            // Keep distant glows, fading them in only past the close-up range.
+            const float Halo = bFormed ? FMath::SmoothStep(1000.f, 2570.f, Away) :
+                bGuides ? FMath::Lerp(K < 2 ? .36f : 0.f, 1.f, FMath::SmoothStep(750.f, 1900.f, Away)) : 1.f;
             const float Value = (K < 2 ? HeadCard : TailCard) * Outside * Halo;
             const float Facing = Away > 1.f ? float(FVector::DotProduct(To / double(Away), K < 2 ? Ahead : -Ahead)) : 0.f;
             const bool bShow = (K >= 2 || bOpen) && Value > 0.f && Facing > .04f && Away < CardFar && !(Car.Broken & (1 << K));

@@ -1,4 +1,5 @@
 #include "PalmMapBeachCarLamps.h"
+#include "PalmCityState.h"
 #include "PalmMapBeachLook.h"
 #include "PalmCarCloseUp.h"
 #include "PalmLampPlaces.h"
@@ -104,6 +105,8 @@ FAutoConsoleCommand CmdLampReload(TEXT("palm.CarLamps.Reload"), TEXT("The cars' 
 TAutoConsoleVariable<int32> CVarLampBeam(TEXT("palm.Map.CarLamps.Beam"), 0,
     TEXT("The cars' dipped beam on the Beach City map (one soft raised spot per driven car, no shadow, no inverse square): 0 = as build 49 (the lenses glow, no beam); 1 = the road only (lighting channel 1, which the map's static pieces get in the running game: no car and no man is lit); 2 = everything, softly (the default channel); 3 = the road and people (channels 1 and 2; characters get channel 2; no car is lit). The default is the key Beam of [PalmCarLampsBeam] in Config/DefaultPalmCarLamps.ini."),
     ECVF_Default);
+TAutoConsoleVariable<int32> CVarLampFolk(TEXT("palm.Map.CarLamps.Folk"), 1, TEXT("1 = while it is day the dipped beams that burn because of the rain shine on the road only, as bright as before; from dusk on people and his car have them, too. 0 = they always have them, as before. Followed while playing."));
+
 int32 LampBeamMode() { return FMath::Clamp(CVarLampBeam.GetValueOnGameThread(), 0, 3); }
 
 // A piece that is drawn already and gets one more lighting channel is built anew by the engine. At the start those were all fifty-seven thousand of the map: most of a second, and
@@ -214,6 +217,23 @@ int32 UPalmCarLamps::ModeNow() const
 void UPalmCarLamps::SetDark(UWorld& World, float Dark)
 {
     if (UPalmCarLamps* Self = World.GetSubsystem<UPalmCarLamps>()) Self->Told = Dark < 0.f ? -1.f : Dark < .02f ? 0.f : FMath::Min(Dark, 1.f);
+}
+
+bool UPalmCarLamps::OnFolk(const UWorld& World, const AActor& Whom)
+{
+    const UPalmCarLamps* const Self = World.GetSubsystem<UPalmCarLamps>();
+    if (!Self || Self->ModeShown < 2) return false;
+    const FVector At = Whom.GetActorLocation();
+    for (const FCar& Car : Self->Cars)
+    {
+        const USpotLightComponent* const Dip = Car.Dip.Get();
+        if (!Dip || !Dip->GetVisibleFlag() || !Dip->LightingChannels.bChannel2) continue;
+        const FVector To = At - Dip->GetComponentLocation();
+        const double Far = To.Size();
+        if (Far > Dip->AttenuationRadius + 400.) continue;
+        if (Far < 800. || FMath::Acos(FMath::Clamp(FVector::DotProduct(To / Far, Dip->GetForwardVector()), -1., 1.)) < FMath::DegreesToRadians(double(Dip->OuterConeAngle)) + FMath::Asin(400. / Far)) return true;       // a tank is eight metres long
+    }
+    return false;
 }
 
 void UPalmCarLamps::Prepare(UWorld& World)
@@ -332,7 +352,7 @@ void UPalmCarLamps::DipNumbers(FCar& Car, int32 Mode)
     Dip->SetSpecularScale(FMath::Clamp(LampNum(TEXT("DipSpecular"), .15f), 0.f, 1.f));
     Dip->SetIndirectLightingIntensity(FMath::Max(LampNum(TEXT("DipIndirect"), 0.f), 0.f));
     Dip->SetAffectTranslucentLighting(false);
-    Dip->SetLightingChannels(Mode == 2, Mode == 1 || Mode == 3, Mode == 3);
+    Dip->SetLightingChannels(Mode == 2, Mode == 1 || Mode == 3, Mode == 3 && Car.bDipFolk);
     Car.DipUnits = FMath::Max(LampNum(Mode == 3 ? TEXT("DipUnits3") : Mode == 2 ? TEXT("DipUnits2") : TEXT("DipUnits1"), 6.f), 0.f);
 }
 
@@ -751,16 +771,27 @@ void UPalmCarLamps::Tick(float DeltaTime)
             ++Given;
         }
 
+        // Told < 0: no weather here, the look alone says it is night. The line is the one below which UPalmRim lets his car forget these lights.
+        const float Dusk = PalmCity::Dark(World);
+        const bool bTo = Told < 0.f || CVarLampFolk.GetValueOnGameThread() == 0 || Dusk > (bFolk ? .19f : .21f);
+        if (bTo != bFolk) UE_LOG(LogTemp, Display, TEXT("PALM_CARLAMPS folk=%d dark=%.2f part=%.2f t=%.1f"), bTo ? 1 : 0, Dusk, Part, Now);
+        bFolk = bTo;
+        bool bTurns = false;            // one car after the other goes out, is told and comes on again, or the whole street would be dark for that moment
         const float Step = World->IsPaused() ? float(FApp::GetDeltaTime()) : DeltaTime;
         int32 Dips = 0;
         bool bMoving = false;
         for (FCar& Car : Cars)
         {
-            const float Target = Car.bLit && Car.bWantDip && Car.Vehicle.IsValid()
+            float Target = Car.bLit && Car.bWantDip && Car.Vehicle.IsValid()
                 && !Car.Vehicle->ActorHasTag(TEXT("PalmPodsFolded")) ? 1.f : 0.f;
             if (Target > 0.f && !Car.bDipMade) MakeDip(*Car.Vehicle, Car);
             USpotLightComponent* Dip = Car.Dip.Get();
             if (!Dip) continue;
+            if (Car.bDipFolk != bFolk)
+            {
+                if (Mode != 3 || Car.DipGain * DipShare <= .004f) { Car.bDipFolk = bFolk; Car.DipMode = 0; }
+                else if (!bTurns) { Target = 0.f; bTurns = true; }
+            }
             if (Mode != 0 && (Car.DipMode != Mode || bAgain) && (Target > 0.f || Car.DipGain > .004f)) DipNumbers(Car, Mode);
             Car.DipGain = FMath::FInterpConstantTo(Car.DipGain, Target, Step, 2.5f);
             if (const float Gain = Car.DipGain * DipShare * LeftOver(Car.Broken); !FMath::IsNearlyEqual(Gain, Car.DipShown, .004f))

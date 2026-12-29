@@ -3,9 +3,26 @@
 Read the real application log, not the replay specification. Does not grade image quality.
 """
 import argparse
+import hashlib
 from pathlib import Path
 import math
 import re
+
+
+# Which model the car was built from is told by its two files, not by what the log says. A new model is one new line here, with the counts its own first log shows;
+# the lines before it stay for older trees. Counts that belong to another line are refused, and so is a file that has no line.
+# The first 16 digits of the SHA-256 of Calima.phv and CalimaTail.pht: vertices and faces with the tail, then without it.
+ARCADE = Path(__file__).resolve().parents[2] / 'Resources/PalmDetail/Arcade'
+MODELS = {
+    ('cec2eb27519acd8c', '1bb3f691c4cd3f37'): ('vertices=169885 faces=219931,58915,17664 ', 'vertices=162694 faces=213223,52207,12868 '),
+    ('e5d87a79258ca871', '1bb3f691c4cd3f37'): ('vertices=166121 faces=216807,61687,17690 ', 'vertices=158930 faces=210099,54979,12894 '),
+}
+
+
+def model(arcade):
+    names = tuple(hashlib.sha256((arcade / f).read_bytes()).hexdigest()[:16] for f in ('Calima.phv', 'CalimaTail.pht'))
+    expect(names in MODELS, f'no counts on record for this model {names}')
+    return MODELS[names]
 
 
 def expect(ok, reason):
@@ -34,8 +51,9 @@ def fleet(log, active):
         return bays
     expect(log.count('PALM_CALIMA ready parts=12 ') == 1, 'car was not prepared exactly once')
     # With the tail that is built for it, or, with palm.Calima.Tail 0 or without its file, the model alone.
-    faces = '219931,58915,17664' if re.search(r'PALM_CALIMA_SKIN .*\btail=1', log) else '213223,52207,12868'
-    expect(f'faces={faces} ' in log, 'unexpected LOD revision')
+    tail, bare = model(ARCADE)
+    counts = tail if re.search(r'PALM_CALIMA_SKIN .*\btail=1', log) else bare
+    expect(f'PALM_CALIMA ready parts=12 {counts}' in log, 'unexpected LOD revision')
     expect('Calima' in bays and bays['Calima'][3] == 1, 'missing Calima R')
     x, y, z, _ = bays['Calima']
     expect(abs(z + 18) <= 2, 'bay wrong height')

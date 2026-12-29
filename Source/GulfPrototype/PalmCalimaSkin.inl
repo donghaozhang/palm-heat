@@ -94,12 +94,16 @@ struct FLacquer
     FLinearColor Colour;
     float Metal, Clear, Flake, Low, High, Dust;
     bool bGaps;
+    // With palm.CarSurface: more metal under a harder lacquer. Peel: how uneven that is. Sun: a breath of it, so that the lacquer is not equally smooth all over; more would bleach the roof.
+    struct FFiner { FLinearColor Colour; float Metal, Clear, Flake, Low, High, Peel, Sun; } Finer;
 };
 // The orange of the plain paint, once: the material makes it deeper where the car turns away.
-const FLacquer Copper={{.74f,.084f,.014f,0.f},.50f,.045f,.9f,.26f,.46f,.07f,true};
-const FLacquer Black={{.012f,.0125f,.015f,0.f},.45f,.06f,.5f,.24f,.42f,.07f,false};
-const FLacquer Spoke={{.155f,.16f,.175f,0.f},.92f,.09f,.25f,.24f,.36f,0.f,false};
-const FLacquer Caliper={{.56f,.012f,.008f,0.f},.08f,.06f,0.f,.3f,.5f,0.f,false};
+// The finer one has a rough metal under the lacquer on purpose. The engine lets a lacquer swallow the colour of the metal below, the more the smoother and the purer that is:
+// .80 over .32 to .50 took a sixth of the light from the side in the shade at dusk and in rain, and nearly a third from the side in the low sun.
+const FLacquer Copper={{.74f,.084f,.014f,0.f},.50f,.045f,.9f,.26f,.46f,.07f,true, {{.80f,.084f,.0105f,0.f},.72f,.034f,1.4f,.42f,.62f,.55f,.10f}};
+const FLacquer Black={{.012f,.0125f,.015f,0.f},.45f,.06f,.5f,.24f,.42f,.07f,false, {{.0095f,.010f,.0125f,0.f},.40f,.034f,.8f,.28f,.46f,.4f,.08f}};
+const FLacquer Spoke={{.155f,.16f,.175f,0.f},.92f,.09f,.25f,.24f,.36f,0.f,false, {{.150f,.155f,.172f,0.f},.95f,.07f,.5f,.27f,.42f,.3f,0.f}};
+const FLacquer Caliper={{.56f,.012f,.008f,0.f},.08f,.06f,0.f,.3f,.5f,0.f,false, {{.54f,.011f,.008f,0.f},.08f,.05f,0.f,.3f,.5f,.5f,0.f}};
 
 UMaterialInstanceDynamic* Spray(UMaterialInterface* Paint, UObject* Owner, const FLacquer& F, const FVector& At, UTexture2D* Dust, UTexture2D* Gaps)
 {
@@ -127,6 +131,9 @@ UMaterialInstanceDynamic* Spray(UMaterialInterface* Paint, UObject* Owner, const
         if (Gaps) Coat->SetTextureParameterValue(TEXT("Seams"),Gaps);
     }
     if (Dust) Coat->SetTextureParameterValue(TEXT("Noise"),Dust);
+    FPalmCarSurface(Coat).Colour(TEXT("Car Paint Color"),F.Finer.Colour).Number(TEXT("Car Paint Metallic"),F.Finer.Metal).Number(TEXT("Clear Coat Top Roughness"),F.Finer.Clear)
+        .Number(TEXT("Bottom Roughness_01"),F.Finer.Low).Number(TEXT("Bottom Roughness_02"),F.Finer.High).Number(TEXT("Final Flake Brightness"),F.Finer.Flake)
+        .Number(TEXT("Orange Peel Strength"),F.Finer.Peel).Colour(TEXT("Wear"),FLinearColor(F.Dust,F.Finer.Sun,0.f,0.f),2);
     return Coat;
 }
 
@@ -137,6 +144,9 @@ UMaterialInstanceDynamic* Glaze(UMaterialInterface* Clear, UObject* Owner, float
     Glass->SetScalarParameterValue(TEXT("Clear"),Door==0.f ? .20f : .26f);
     Glass->SetVectorParameterValue(TEXT("Tint"),FLinearColor(.010f,.014f,.014f,1.f));
     Glass->SetScalarParameterValue(TEXT("Door"),Door);
+    // The windscreen stays clear, the doors are tinted: behind darker glass the mirror of the street stands out, the more the flatter one looks at it.
+    // Not darker than this: one looks through two panes at once, and seats and wheel have to stay in sight after sunset.
+    FPalmCarSurface(Glass).Number(TEXT("Clear"),Door==0.f ? .24f : .36f).Colour(TEXT("Tint"),FLinearColor(.0045f,.0125f,.0110f,1.f));
     return Glass;
 }
 
@@ -149,6 +159,7 @@ void Weather(UStaticMeshComponent* Body)
     const FPalmCityState& City=PalmCity::Now(World);
     const auto Step=[](float V) { return FMath::RoundToFloat(FMath::Clamp(V,0.f,1.f)*16.f)/16.f; };
     const float Wet=Step(FMath::Max(City.Rain*1.4f,City.Wet*.8f)), Sky=1.f-Step(City.Darkness);
+    PalmCabin::Soak(City.Wet);          // the same number that M_PalmWheel gets
     const int32 Slot=Body->GetMaterialIndex(Label(Shell));
     const auto* Coat=Slot==INDEX_NONE ? nullptr : Cast<UMaterialInstanceDynamic>(Body->GetMaterial(Slot));
     if (Coat && Coat->GetMaterial() && Coat->GetMaterial()->GetFName()==Paint)
@@ -159,6 +170,15 @@ void Weather(UStaticMeshComponent* Body)
     }
     const auto Refresh=[&](UStaticMeshComponent* Piece)
     {
+        // Wet rubber has a sheen. The floor of its mask counts only with palm.CarSurface.
+        static const FName Rubber[]={Label(PalmCabin::TyreWall),Label(PalmCabin::TyreTread)}, Floor(TEXT("MaskMinimum"));
+        for (const FName& Each : Rubber)
+        {
+            const int32 At=Piece ? Piece->GetMaterialIndex(Each) : INDEX_NONE;
+            auto* Tyre=At==INDEX_NONE ? nullptr : Cast<UMaterialInstanceDynamic>(Piece->GetMaterial(At));
+            FLinearColor Was(0.f,0.f,-1.f,0.f);
+            if (Tyre && Tyre->GetVectorParameterValue(FHashedMaterialParameterInfo(Floor),Was) && Was.B!=.42f*Wet) Tyre->SetVectorParameterValue(Floor,FLinearColor(0.f,0.f,.42f*Wet,0.f));
+        }
         for (int32 I=0; Piece && I<Piece->GetNumMaterials(); ++I)
         {
             auto* Mine=Cast<UMaterialInstanceDynamic>(Piece->GetMaterial(I));

@@ -23,6 +23,8 @@ inline const FVector FVector::ZeroVector{};
 namespace FMath
 {
 inline double Exp(double X) { return std::exp(X); }
+inline double Sqrt(double X) { return std::sqrt(X); }
+inline double Square(double X) { return X * X; }
 inline double Sin(double X) { return std::sin(X); }
 inline double Cos(double X) { return std::cos(X); }
 inline double Abs(double X) { return std::fabs(X); }

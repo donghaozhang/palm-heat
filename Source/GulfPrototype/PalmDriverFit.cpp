@@ -19,14 +19,18 @@ struct FPalmDriverPlace
 
 namespace
 {
+#if !UE_BUILD_SHIPPING
+TAutoConsoleVariable<int32> CVarTraceGrip(TEXT("palm.DriverFit.Trace"), 0,
+    TEXT("Log the solved electric steering pose for inspection in car coordinates. Off by default."));
+#endif
 TAutoConsoleVariable<int32> CVarDriverFit(TEXT("palm.DriverFit"), 1,
     TEXT("1: whoever drives sits against the back of the seat, under the roof and with his hands round the wheel, as each body needs it. 0: straight arms and flat hands, as before."));
 
 // Measured with him in the cars: his back lies on the seat, his cap is clear of the roof, his elbows and knees are clear of the door and his thighs of the rim, and his arms reach the top of it.
 const FPalmDriverPlace DriverPlaces[] = {
-    {TEXT("old:Cybertruck"), 0.f, 0.f, 12.0f, .24f, FVector(60, -43, 115), 0.90909f, 2.51f},
-    {TEXT("old:SU7"), 0.f, 0.f, 19.0f, .24f, FVector(47, -40, 89.5), 0.86124f, 1.93f},
-    {TEXT("old:ModelS"), 0.f, 0.f, 20.0f, .24f, FVector(46, -39, 88), 0.87560f, .54f},
+    {TEXT("old:Cybertruck"), 0.f, 0.f, 12.0f, .24f, FVector(60, -43, 115), 0.90909f, 5.49f},
+    {TEXT("old:SU7"), 0.f, 0.f, 19.0f, .24f, FVector(47, -40, 89.5), 0.86124f, 5.49f},
+    {TEXT("old:ModelS"), 0.f, 0.f, 20.0f, .24f, FVector(46, -39, 88), 0.87560f, 5.67f},
     {TEXT("old:Calima"), 0.f, 0.f, 25.f, .205f, FVector(76.76, -.04, 67.58), .74f},
     {TEXT("pack:Sedan"), 0.f, -3.5f, 16.f, .28f, FVector(40.15, -35.64, 94.24), 1.f},
     {TEXT("pack:Muscle"), 7.f, -5.f, 26.f, .18f, FVector(21.29, -34.6, 83.4), .9259f},
@@ -121,7 +125,14 @@ void FPalmDriverFit::Steer(UPoseableMeshComponent& Rider, const FString& Body, f
             {{TEXT("index_01_r"), TEXT("index_02_r"), TEXT("index_03_r")}, {TEXT("middle_01_r"), TEXT("middle_02_r"), TEXT("middle_03_r")}, {TEXT("ring_01_r"), TEXT("ring_02_r"), TEXT("ring_03_r")},
              {TEXT("pinky_01_r"), TEXT("pinky_02_r"), TEXT("pinky_03_r")}}}};
     const FTransform Root = Rider.GetRelativeTransform();
-    const double Go = FMath::DegreesToRadians(HandsGo), Along = Go * FMath::Tanh(Angle / Go);
+    // Electric cars have a short steering rack. Hold the very same point
+    // on the rotating, non-circular rim, including its offset from the shaft.
+    const bool bCoupled = Place->GripBack > 0.f;
+    const FVector Shaft = bCoupled ? FVector(.9238795325, 0., -.3826834324) : -WheelFaces;
+    const FVector Top = bCoupled ? FVector(.3826834324, 0., .9238795325) : WheelUp;
+    const double Go = FMath::DegreesToRadians(HandsGo);
+    const double Along = bCoupled ? double(Angle) : Go * FMath::Tanh(Angle / Go);
+    const FVector Padding = bCoupled ? FQuat(Shaft, -Along).RotateVector(FVector(Place->GripBack, 0., 0.)) : FVector::ZeroVector;
     for (int32 Side = 0; Side < 2; ++Side)
     {
         const FArm& N = Arms[Side];
@@ -129,8 +140,8 @@ void FPalmDriverFit::Steer(UPoseableMeshComponent& Rider, const FString& Body, f
         if (Upper == INDEX_NONE || Lower == INDEX_NONE || Hand == INDEX_NONE || Index == INDEX_NONE || Middle == INDEX_NONE || Pinky == INDEX_NONE || Ref.GetParentIndex(Lower) != Upper || Ref.GetParentIndex(Hand) != Lower) continue;
         const double Out = Side ? 1. : -1., At = Out * FMath::DegreesToRadians(HandsAt) + Along;
         // The rim where he holds it: away from the middle, and along it towards the top.
-        const FVector Away = WheelUp * FMath::Cos(At) + FVector::YAxisVector * FMath::Sin(At), Upward = (WheelUp * FMath::Sin(At) - FVector::YAxisVector * FMath::Cos(At)) * Out;
-        const FVector Fingers = (WheelFaces * -.88 + Upward * .4 - Away * .06).GetSafeNormal(), Palm = FVector::VectorPlaneProject(-Away, Fingers).GetSafeNormal();
+        const FVector Away = Top * FMath::Cos(At) + FVector::YAxisVector * FMath::Sin(At), Upward = (Top * FMath::Sin(At) - FVector::YAxisVector * FMath::Cos(At)) * Out;
+        const FVector Fingers = (Shaft * .88 + Upward * .4 - Away * .06).GetSafeNormal(), Palm = FVector::VectorPlaneProject(-Away, Fingers).GetSafeNormal();
 
         // His hand as it is at rest: which way it is long, and which way the palm looks.
         const FTransform RestHand = BoneIn(Ref, Rest, Hand);
@@ -140,10 +151,36 @@ void FPalmDriverFit::Steer(UPoseableMeshComponent& Rider, const FString& Body, f
         if (Inner.Z > 0.) Inner = -Inner;
         const double Reach = FVector::Distance(BoneIn(Ref, Rest, Middle).GetLocation(), Wrist);
 
-        const FVector Goal = Root.InverseTransformPosition(Place->Wheel - FVector(Place->GripBack, 0., 0.) + Away * RimOut * Place->Size - Fingers * Reach * .9 - Palm * 3.2);
+        const FVector Goal = Root.InverseTransformPosition(Place->Wheel - Padding + Away * RimOut * Place->Size - Fingers * Reach * .9 - Palm * 3.2);
         const FVector Pole = Root.InverseTransformVectorNoScale(FVector(-.25, .55 * Out, -1.));
         const int32 Shoulder = Ref.GetParentIndex(Upper);
-        const FTransform Under = Shoulder == INDEX_NONE ? FTransform::Identity : BoneIn(Ref, Local, Shoulder);
+        FTransform Under = Shoulder == INDEX_NONE ? FTransform::Identity : BoneIn(Ref, Local, Shoulder);
+        if (bCoupled && Shoulder != INDEX_NONE &&
+            Ref.GetBoneName(Shoulder) == (Side ? TEXT("clavicle_r") : TEXT("clavicle_l")))
+        {
+            const int32 Chest = Ref.GetParentIndex(Shoulder);
+            if (Chest != INDEX_NONE)
+            {
+                // Reset the clavicle against the animated torso every frame.
+                // Swing it only as far as needed to keep a bend at the elbow.
+                // The two circles share the joint at the shoulder socket.
+                const FTransform Torso = BoneIn(Ref, Local, Chest);
+                Under = Rest[Shoulder] * Torso;
+                const FVector Stem = Under.GetLocation();
+                const FVector Arm = (Rest[Upper] * Under).GetLocation() - Stem, Aim = Goal - Stem;
+                const double R = Arm.Size(), D = Aim.Size();
+                const double Span = Rest[Lower].GetLocation().Size() + Rest[Hand].GetLocation().Size() - 2.;
+                const FVector Axis = FVector::CrossProduct(Arm, Aim).GetSafeNormal();
+                if (R > .1 && D > .1 && Span > 1. && !Axis.IsNearlyZero())
+                {
+                    const double Start = FMath::Acos(FMath::Clamp(FVector::DotProduct(Arm, Aim) / (R * D), -1., 1.));
+                    const double End = FMath::Acos(FMath::Clamp((R * R + D * D - Span * Span) / (2. * R * D), -1., 1.));
+                    const double Arc = FMath::Clamp(Start - End, 0., FMath::DegreesToRadians(36.));
+                    Under.SetRotation((FQuat(Axis, Arc) * Under.GetRotation()).GetNormalized());
+                }
+                Local[Shoulder] = Under.GetRelativeTransform(Torso);
+            }
+        }
         FTransform A = Rest[Upper] * Under, B = Rest[Lower] * A;
         const FVector Joint = A.GetLocation(), Elbow = B.GetLocation(), Tip = (Rest[Hand] * B).GetLocation();
         const double Femur = FVector::Distance(Joint, Elbow), Shin = FVector::Distance(Elbow, Tip);
@@ -160,6 +197,23 @@ void FPalmDriverFit::Steer(UPoseableMeshComponent& Rider, const FString& Body, f
         Local[Upper] = A.GetRelativeTransform(Under);
         Local[Lower] = B.GetRelativeTransform(A);
         Local[Hand] = C.GetRelativeTransform(B);
+
+#if !UE_BUILD_SHIPPING
+        if (bCoupled && CVarTraceGrip.GetValueOnGameThread() > 0)
+        {
+            // The solved wrist may miss the desired point when a limb
+            // runs out of travel. Report the real pose in the rim's frame.
+            const FVector Arm = (B.GetLocation() - Joint).GetSafeNormal();
+            const FVector Forearm = (C.GetLocation() - B.GetLocation()).GetSafeNormal();
+            const double Flex = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(Arm | Forearm, -1., 1.)));
+            const FQuat ToRim(Shaft, Along);
+            const FVector Point = ToRim.RotateVector(Root.TransformPosition(C.GetLocation()) - Place->Wheel);
+            const FQuat Q = (ToRim * Root.GetRotation() * C.GetRotation()).GetNormalized();
+            UE_LOG(LogTemp, Display, TEXT("PALM_GRIP body=%s side=%d turn=%.6f error=%.6f bend=%.3f wrist=%.5f,%.5f,%.5f rot=%.6f,%.6f,%.6f,%.6f"),
+                *Body, Side, Along, FVector::Distance(C.GetLocation(), Goal), Flex,
+                Point.X, Point.Y, Point.Z, Q.X, Q.Y, Q.Z, Q.W);
+        }
+#endif
 
         // The sleeve goes along with the hand, most of it near the wrist.
         const FQuat Rolled = Local[Hand].GetRotation() * Rest[Hand].GetRotation().Inverse();

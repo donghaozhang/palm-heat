@@ -13,7 +13,7 @@
         {TEXT("HeliPolice"), FVector(302,-40,108), FVector(344,-60,138), FVector(344,-20,138), FVector(351,-54,84), FVector(351,-26,84)},
         {TEXT("IslandBus"), FVector(415,-72,115), FVector(457,-92,145), FVector(457,-52,145), FVector(464,-86,91), FVector(464,-58,91)},
         {TEXT("JetSki"), FVector(-5,0,62), FVector(31,-36,83), FVector(31,36,83), FVector(22,-44,14), FVector(22,44,14)},
-        {TEXT("Meteora"), FVector(-9,-36,16), FVector(33,-56,57), FVector(33,-16,57), FVector(62,-52,26.5), FVector(62,-23,26.5)},
+        {TEXT("Meteora"), FVector(-9,-36,16), FVector(33,-56,57), FVector(33,-16,57), FVector(62,-52,26.5), FVector(62,-23,26.5), 0.f, -56.f, true},
         {TEXT("Packhorse"), FVector(109,-42,92), FVector(151,-62,122), FVector(151,-22,122), FVector(158,-56,68), FVector(158,-28,68)},
         {TEXT("PalmCab"), FVector(-9,-35,46), FVector(33,-55,76), FVector(33,-15,76), FVector(40,-49,22), FVector(40,-21,22)},
         {TEXT("Palmetto"), FVector(-9,-34,44), FVector(33,-54,74), FVector(33,-14,74), FVector(40,-48,20), FVector(40,-20,20)},

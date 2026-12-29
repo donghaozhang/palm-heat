@@ -16,11 +16,14 @@ struct FPackage
     FVector Hinge[Parts]{};
 };
 
-bool Available();
-void Prepare();
-bool Assemble(UObject* Owner, FPackage& Out);
+inline constexpr const TCHAR* ElectricModels[] = {TEXT("Cybertruck"),TEXT("SU7"),TEXT("ModelS")};
+bool Electric(const FString& Id);
+bool Available(const FString& Id=FString());
+void Prepare(const FString& Id=FString());
+bool Assemble(UObject* Owner, FPackage& Out, const FString& Id=FString());
+void Indicator(UStaticMeshComponent* Body, const FLinearColor& Signal);
 void Drive(UStaticMeshComponent* Body, TConstArrayView<TObjectPtr<UStaticMeshComponent>> Wheel,
-           TConstArrayView<TObjectPtr<UStaticMeshComponent>> Detail, float Steer, bool bStop, bool bRunning);
+           TConstArrayView<TObjectPtr<UStaticMeshComponent>> Detail, float Steer, bool bStop, bool bRunning, bool bElectric=false);
 /** Rain and daylight for one that is parked: it does not tick, so nobody drives it. */
 void Refresh(UStaticMeshComponent* Body);
 }

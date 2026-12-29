@@ -314,12 +314,12 @@ def bunch(s, x, y, z, R, H, many, seed, k):
     tuft(s, x, y, z, R*1.05, H*.72, 7, seed); r = np.random.default_rng(seed+99)
     for i in range(many): a, q = i*2.4, math.sqrt((i+.5)/many); bloom(s, x+R*q*math.cos(a), y+R*q*math.sin(a), z+H*(1.02-.42*q*q)+r.random()*3, R*.25+r.random()*1.4, blooms[(k if r.random() < .8 else k+3) % 8])
 def pail(s, x, y, z, r, h, k): lathe(s, (x, y, z), [(r*.78, 0), (r, h), (r*.9, h), (0, h*.86)], k, 10)
-def loaf(s, x, y, z, k, seed=0):
+def loaf(s, x, y, z, k, seed=0, lean=None):
     r = np.random.default_rng(seed); crust = ink((3, 57, 58, 56)[seed % 4])
     if k == 0: lathe(s, (x, y, z), [(7, 0), (10, 3), (9.2, 6.6), (5.4, 9.4)], crust, 10); lathe(s, (x, y, z), [(5.4, 9.4), (0, 10.6)], ink(59), 10)
     if k == 1: box(s, (x, y, z+4.4), (11, 5.6, 4.4), crust, 1.8); box(s, (x, y, z+10.2), (11.6, 6.4, 3), crust, 2.6)
     if k == 2:                                       # upright in a basket
-        with s.at(x, y, z, pitch=(r.random()-.5)*14, roll=(r.random()-.5)*16):
+        with s.at(x, y, z, **(lean or dict(pitch=(r.random()-.5)*14, roll=(r.random()-.5)*16))):
             lathe(s, (0, 0, 0), [(1.4, 0), (3.1, 5), (3.5, 22), (3.3, 42), (2., 54), (0, 58)], crust, 8)
             for h in (17, 27, 37, 46):               # where the knife went
                 with s.at(3.1-(h > 40)*.5, 0, h, roll=38): box(s, (0, 0, 0), (.35, 2.7, .75), ink(59), 0, only=('front', 'top', 'low'))
@@ -441,6 +441,116 @@ def DeckBarber(s):
     [box(s, (4, 29, z+2+k*4), (10, 8.4, 1.9), ink((24, 40, 24)[k]), 1.2) for k in range(3)]; lathe(s, (12, -16, z), [(4, 0), (5, 5), (4.4, 7), (0, 6)], cream, 12); tube(s, [(12, -16, z+6), (12, -13, z+13)], 1.1, WALNUT, 7)
 
 
+# ---- Restock.phs: walls and racks of goods once more, as somebody left them who serves customers and not a ruler: in groups, with gaps where something was sold, none quite straight. Two of each, which take
+# turns along a wall. They stay inside the box of the shape whose place they take, so the plan of the shops holds for them as it is (Tools/ShopDepth/plan.cpp looks). The two old bundles stay as they were.
+AGAIN = []
+def again(name):
+    def take(f):
+        for turn in (0, 1): s = Shape(); s.name = name; s.lit = False; f(s, np.random.default_rng(len(AGAIN)*31+7), turn); AGAIN.append(s)
+        return f
+    return take
+def off(r, k): return (r.random()-.5)*2*k
+def foot(s, x, y, z, hx_, hy): box(s, (x, y, z+.12), (hx_, hy, .12), black, 0, only=('top',))                  # the dark under what stands on a board
+def round_foot(s, x, y, z, r): lathe(s, (x, y, z), [(r, .24), (0, .24)], black, 16)                           # the same under what is round
+@again('TeeWall')
+def TeeWall2(s, r, turn):
+    face(s, (0, 50, 240), (0, -100, 0), (0, 0, -240), BEADS)
+    T = np.array([(-14, 0), (-9, 2), (9, 2), (14, 0), (31, -12), (25, -24), (17, -18), (17, -58), (-17, -58), (-17, -18), (-25, -24), (-31, -12)], float)
+    for z, k in ((226, turn), (150, 2+turn)):
+        c = ink((0, 17, 33, 21)[k]); y, a_ = off(r, 5), math.radians(off(r, 2.4)); ca, sa = math.cos(a_), math.sin(a_); q = [(-(a*ca-b*sa)+y, z+a*sa+b*ca) for a, b in T]
+        tube(s, [(0, y, z+1.9), (5.6, y, z+1.9), (5.6, y, z+3.6)], .28, chrome, 5)                              # out of the wall, through the neck and up: the shirt hangs on it
+        s.add([(4+(1.2 if b < -50 else 0), h, v) for (h, v), (a, b) in zip(q, T)]+[(4.6, y, z-26)], [(1, 0, 0)]*13, uvs(c, np.zeros(13), np.zeros(13), 1, 1), [[j, (j+1) % 12, 12] for j in range(12)]); face(s, (5.05, 13+y, z-12+13*sa), (0, -26*ca, -26*sa), (0, 26*sa, -26*ca), rect(1025+k*256, 513, 254, 254))
+    for z, row in ((30, ((-34, 5), (-7, 3), (20, 4))), (62, ((-33, 2), (4, 5), (32, 1)))):
+        box(s, (14.8, 0, z), (14.8, 50, 1.4), OAK, .4)
+        for i, (y, many) in enumerate(row):
+            y = -y if turn else y; many = max(1, many-(turn and i == 1)); c = int(r.integers(6)); foot(s, 15, y, z+1.4, 12, 13)
+            for j in range(many):
+                with s.at(15+off(r, .8), y+off(r, .9), z+3.4+j*3.9, yaw=off(r, 4)): box(s, (0, 0, 0), (11.6, 12.2-off(r, .5), 1.85), ink((17, 8, 33, 12, 19, 35)[(c+(j > 2)) % 6]), .9)
+    face(s, (30, 24 if turn else -4, 65.5), (0, -10, 0), (0, 0, -7), tag(5)); face(s, (30, -20, 33.5), (0, -10, 0), (0, 0, -7), tag(9))
+@again('Shelves')
+def Shelves2(s, r, turn):
+    [box(s, (0, y, 105), (16, 1.6, 105), WALNUT, .5) for y in (-48.4, 48.4)]; box(s, (-15.4, 0, 105), (.6, 47, 104), CORAL, .1)
+    for z in (8, 48, 88, 128, 168, 208): box(s, (0, 0, z), (16, 47, 1.5), WALNUT, .4)
+    m = -1 if turn else 1
+    P = ([(4, 0), (8, 5), (8.6, 12), (4, 20), (5, 24)], [(6, 0), (10, 3), (11, 8), (9, 12)], [(3.6, 0), (4.4, 8), (7.6, 15), (8, 21), (6, 22)])
+    def books(y0, wide, z, q):
+        face(s, (9, y0+wide/2, z+29), (0, -wide, 0), (0, 0, -29), rect(769, 513+128*turn, int(254*min(1, wide/56)), 126)); box(s, (0, y0, z+14.5), (8.8, wide/2, 14.5), dark, .1, only=('top', 'left', 'right')); foot(s, .6, y0, z, 9.8, wide/2+1.4)
+        if q:                                                                                           # the last one leans on the rest
+            with s.at(0, y0+q*(wide/2+9.2), z+.44, roll=q*17): box(s, (0, 0, 13), (8.4, 1.5, 13), ink((9, 21)[turn]), .3)
+            foot(s, .6, y0+q*(wide/2+9.2), z, 9.8, 2.9)
+    books(m*20, 44, 9.5, -m); books(-m*18, 50, 129.5, m)
+    # Of each board: what stands there in groups, the same thing twice or three times, then a gap.
+    for z, groups in ((9.5, ((-34, 0, 1),)), (49.5, ((-24.5, 1, 2), (21.6, 2, 3))), (89.5, ((-21, 3, 3), (27.4, 0, 2))), (129.5, ((32, 4, 2),)), (169.5, ((-24, 4, 3), (29, 1, 1)))):
+        for y0, q, many in groups:
+            c = ink((17, 8, 33, 35, 18, 12, 32, 40, 44, 15)[int(r.integers(10))]); lab = int(r.integers(16)); step = (19, 21, 16.7, 17, 14)[q]; many = max(1, many-(turn and many > 2))
+            for i in range(many):
+                y = m*(y0+(i-(many-1)/2)*step)+off(r, .4); x = 2.4+off(r, 2.2)
+                if q < 3: k = (1, .9, 1)[q]-.09*r.random(); round_foot(s, x, y, z, P[q][0][0]*k+1.5); lathe(s, (x, y, z), [(a*k, b*k) for a, b in P[q]], c, 16)
+                elif q == 3:
+                    with s.at(x, y, z, yaw=off(r, 4)): box(s, (0, 0, 7.6), (7.6, 7.6, 7.6), {'all': c, 'front': label(lab)}, .4); foot(s, 0, 0, 0, 8.9, 8.9); i == 1 and foot(s, 0, 0, 15.2, 7.3, 7.3)
+                    if i == 1:
+                        with s.at(x-1, y+m*1.5, z+15.2, yaw=off(r, 14)): box(s, (0, 0, 7.6), (7.6, 7.6, 7.6), {'all': c, 'front': label(lab)}, .4)
+                else: round_foot(s, x, y, z, 7.2); lathe(s, (x, y, z), [(5.7, 0), (6.3, 1), (6.3, 13.1), (5.4, 14.4)], c, 12); lathe(s, (x, y, z), [(5.8, 14.4), (5.8, 16), (0, 16)], brass, 12)
+    for y, z, t in ((26, 46, 1), (-22, 86, 6), (28, 166, 7)): face(s, (16.4, m*y+5, z+3.4), (0, -10, 0), (0, 0, -7), tag(t))
+@again('CoverWall')
+def CoverWall2(s, r, turn):
+    kinds = [int(k) for k in r.permutation(8)]
+    for j, z in enumerate((74, 112, 150, 188)):
+        box(s, (5, 0, z), (5, 98, .9), OAK, 0); box(s, (9.3, 0, z+1.6), (.5, 98, 1.8), OAK, 0); box(s, (.4, 0, z+3), (.4, 97, 2.2), black, 0, only=('front',))
+        y = 96.-6*r.random(); i = 0; gap = int(r.integers(2, 5)); spines = (j+turn) % 4 == 2
+        while y > -66:
+            if i == gap: y -= 17+9*r.random(); i += 1; continue                                             # sold
+            if spines and i == 1:                                                                       # a hand of records with their backs to the room
+                foot(s, 4.75, y-10.2, z+.9, 3.9, 10.9)
+                for k in range(11):
+                    with s.at(4.75, y-1.6-k*1.72, z+1, roll=5+off(r, 1.2)): box(s, (0, 0, 14.8), (3.9, .5, 14.8), ink((8, 17, 12, 21, 33, 31, 1, 22, 11)[(k*4+j) % 9]), 0, only=('front', 'top', 'left', 'right'))
+                y -= 25; i += 1; continue
+            foot(s, 5, y-15.4, z+.9, 3.7, 16.4); k = kinds[(i*3+j*2+(i > 2)) % 8]; deep = 1+int(r.random() < .45)
+            for d in range(deep):                                                                       # sometimes one more of it behind
+                aside = d and off(r, 2.6); pose = dict(pitch=7+off(r, 1.6), yaw=off(r, 2.6), roll=off(r, .9)); lean = lean if d else pose          # it leans as the first does
+                with s.at(7-d*1.5, y-15.4+aside, z+1, **lean): box(s, (0, 0, 15.2), (.4, 15, 15), {'all': black, 'front': sleeve(k)}, 0, only=('front', 'top', 'left', 'right'))
+            y -= 31.4+3.4*r.random(); i += 1
+        if j % 2 == turn: face(s, (10.1, (40, -30)[turn]+off(r, 20), z+5.3), (0, -8, 0), (0, 0, -6), tag((0, 13)[j > 1]))
+@again('RecordBin')
+def RecordBin2(s, r, turn):
+    box(s, (0, 0, 35), (27, 50, 29), {'all': WALNUT, 'front': OAK}, .6); box(s, (-3, 0, 3), (22, 46, 3), black, 0); [box(s, (27.4, y, 36), (.8, 15.4, 24), WALNUT, .4, only=('front', 'top', 'low', 'left', 'right')) for y in (-33, 0, 33)]
+    [box(s, (0, y, 77), (27, .9, 13), WALNUT, .3) for y in (-49, -16.6, 16.6, 49)]; box(s, (27., 0, 73), (.9, 50, 9), WALNUT, .3); box(s, (-27.4, 0, 78), (.9, 50, 14), WALNUT, .3); face(s, (-26, 48, 65.2), (0, -96, 0), (52, 0, 0), black)
+    for b, y in enumerate((-33, 0, 33)):
+        many = ((12, 8, 10), (9, 12, 7))[turn][b]; at = -20.4; split = 4+int(r.integers(3)); tilt = 14.
+        for k in range(many):                                                                           # leafed through as far as split: these lean forward, the rest back
+            fore = k >= split; at += 2.3+(5.4 if k == split else 0)+r.random()*.8; one = (k == split-1 and b == turn)
+            if at > 18.2: break
+            aside, tip, twist = off(r, .5), (-6 if fore else 14)+off(r, 2), off(r, 1.4)
+            if one: here, tip, twist = last+1.05/math.cos(math.radians(tilt))-3.6*math.tan(math.radians(tilt)), tilt, turned          # drawn up a little, it lies against the one behind it
+            else: here = at
+            last, tilt, turned = at, tip, twist
+            with s.at(here, y+aside, 65+(3.6 if one else 0), pitch=tip, yaw=twist): box(s, (0, 0, 14.6), (.45, 14.6, 14.6), {'all': ink((8, 17, 12, 21, 33, 31, 1, 22)[(k*3+b+turn) % 8]), 'front': sleeve((k*5+b*3+turn) % 8)}, 0, only=('front', 'top', 'back', 'left', 'right'))
+        face(s, (28.3, y+5, 79.5), (0, -10, 0), (0, 0, -7), tag((0, 4, 13, 8, 0, 12)[b+turn*3]))
+@again('BreadRack')
+def BreadRack2(s, r, turn):
+    box(s, (0, 0, 45), (19, 50, 45), OAK, .5); [box(s, (19.6, y, 46), (.9, 23.4, 36), WALNUT, .7) for y in (-24.6, 24.6)]; box(s, (1, 0, 92), (21, 50, 2), OAK, .6); face(s, (-18, 50, 240), (0, -100, 0), (0, 0, -146), WALNUT); [box(s, (-6, y, 166), (12, 1.3, 72), OAK, .3) for y in (-48.6, 48.6)]
+    m = -1 if turn else 1
+    for z in (138, 184): box(s, (-5, 0, z), (13.5, 50, 1.6), OAK, .5)
+    # Round loaves on a cloth, one on two; a gap; the last of another batch.
+    box(s, (3, m*22, 94.2), (14, 23, .2), {'all': gingham}, .05)
+    for i, (x, y, z) in enumerate(((-7, 37.2, 94.5), (-7, 16.5, 94.5), (11, 27, 94.5), (-1, 26.9, 104.1))[:4-turn]):
+        if i < 3: round_foot(s, x, m*y, z, 8.4)
+        with s.at(x, m*y, z, yaw=r.random()*360): loaf(s, 0, 0, 0, 0, i+turn)
+    for i, (x, y) in enumerate(((0, -14), (4, -37))): round_foot(s, x, m*y, 94, 8.4); loaf(s, x, m*y, 94, 0, 2+i)
+    y = -40.
+    for i, k in enumerate((0, 0, 0, 2, 2)[:5-turn]):                                                         # tins of one batch side by side, a space, then the next
+        y += (14.2 if i else 0)+(14 if i == 3 else 0)
+        foot(s, -5, m*y, 139.6, 11, 5.4)
+        with s.at(-5+off(r, 1.6), m*y, 139.6, yaw=off(r, 6)): loaf(s, 0, 0, 0, 1, k+turn)
+    for i, y in enumerate((-31, -1, 31)):
+        round_foot(s, -5, y, 185.6, 10.6); lathe(s, (-5, y, 185.6), [(9, 0), (12.6, 13), (11.4, 13), (8.2, 1.2), (0, 1.2)], CANE, 12); many = ((5, 0, 2), (2, 4, 0))[turn][i]
+        for q in range(many):                                                                          # they stand on its floor and lean on its rim, five to the round
+            a = q*math.pi*.8+i; out = 5.8+2.2*r.random(); loaf(s, -5+5*math.cos(a), y+5*math.sin(a), 187.1, 2, q*3+i, dict(pitch=-out*math.cos(a), roll=-out*math.sin(a)))
+        if not many: loaf(s, -5, y, 191.9, 0, 1)
+    for t, y, z in ((4, m*22, 91.5), (7, -m*26, 91.5)): face(s, (22.4, y+5, z), (0, -10, 0), (0, 0, -7), tag(t))
+    face(s, (8.9, -m*26+4, 142.6), (0, -8, 0), (0, 0, -5.6), tag(4))
+
+
 def finish(s):
     v = np.vstack(s.v); t = np.vstack(s.t); p, n, uv = v[:, :3], v[:, 3:6], v[:, 6:8]; a, b, c = t.T
     N = np.cross(p[c]-p[a], p[b]-p[a]); area = np.linalg.norm(N, axis=1); flip = np.sum(N*(n[a]+n[b]+n[c]), axis=1) < 0; t[flip] = t[flip][:, [0, 2, 1]]; t = t[area > 1e-7]; a, b, c = t.T
@@ -454,7 +564,8 @@ def finish(s):
 OLD = 45                                            # so many are in the first bundle; what came with the seven kinds is in the second
 if __name__ == '__main__':
     s16 = lambda x: np.clip(np.round(x*32767.), -32767, 32767).astype('<i2').tobytes(); OUT.mkdir(parents=True, exist_ok=True)
-    for name, first, last in (('Shop.phs', 0, OLD), ('Kinds.phs', OLD, len(ALL))):
+    ALL += AGAIN; NEW = len(ALL)-len(AGAIN)
+    for name, first, last in (('Shop.phs', 0, OLD), ('Kinds.phs', OLD, NEW), ('Restock.phs', NEW, len(ALL))):
         body = struct.pack('<I', last-first); total = 0
         for k, s in enumerate(ALL[first:last], first):
             p, n, t, h, uv, tri = finish(s); total += len(tri); body += struct.pack('<II', len(p), tri.size)+p.astype('<f4').tobytes()+s16(np.column_stack((n, t, h)))+np.clip(np.round(uv*65535.), 0, 65535).astype('<u2').tobytes()+tri.astype('<u2').tobytes()

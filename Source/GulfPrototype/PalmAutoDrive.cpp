@@ -286,6 +286,31 @@ bool FPalmAutoDrive::TurnRound(const APalmVehicle& Car, bool bOnlyLooks)
     return true;
 }
 
+double FPalmAutoDrive::KerbRouteCost(const FVector2D& Where) const
+{
+    if (!Way.IsValidIndex(Here) || !Of.IsValidIndex(Here) || !IsLane(Of[Here])) return -1.;
+    int32 Lane=Of[Here];
+    FStreet Street=StreetOf(Lane);
+    double Along=FVector2D::DotProduct(Way[Here]-Street.A,Street.On);
+    // Estimating a trip must not change the current route, line, or signal state.
+    FPalmAutoDrive Trial;
+    Trial.Place=Where;
+    Trial.Shun=Shun;
+    if (!Trial.Find(Lane,Along,false)) return -1.;
+    double Travel=0.;
+    for (const int32 NextLane : Trial.Plan)
+    {
+        const FStreet NextStreet=StreetOf(NextLane);
+        Travel+=FMath::Max(0.,Street.Long-Along)+FVector2D::Distance(Street.B,NextStreet.A);
+        // As in Find(), prefer a protected turn round the block to a U-turn.
+        if (PalmMapBeach::Lanes[Lane].uturn==NextLane) Travel+=200000.;
+        Lane=NextLane;
+        Street=NextStreet;
+        Along=0.;
+    }
+    return Travel+FVector2D::DotProduct(Where-Street.A,Street.On)-Along;
+}
+
 void FPalmAutoDrive::To(const FVector& Where)
 {
     if (bPlace && FVector2D::DistSquared(Place, FVector2D(Where)) < 250. * 250.) return;

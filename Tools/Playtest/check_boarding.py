@@ -4,7 +4,8 @@
     python3 Tools/Playtest/check_boarding.py game.log [--script steps.txt] [--json rows.json]
 
 Every "until seated" and "until out" ends up in one class, with the lines of the log that prove it (the report is in Chinese):
-  done         PALM_DRIVERIDE in / out is there
+  done         PALM_DRIVERIDE in / out is there; out also by PALM_BOARD_SEAM out=1 (his own body put down beside the car, whoever has the camera),
+               but only after an F pressed in that same car, and not when the body was cut from the seat to the street
   broken off   arrested, dead, flat on his back, pulled out by the police: only with a line that says so
   failed       all the rest: what the log cannot explain, a round that had no car ready, a wait that "passed" though nothing was done
 A drive that ran out of time with him still at the wheel is listed by itself: police cars in the way do that too.
@@ -33,6 +34,8 @@ RULES = [
     ("in", r"PALM_DRIVERIDE in id=(?P<car>\S+)"),
     ("walk", r"PALM_BW START id=(?P<car>\S+)"),
     ("out", r"PALM_DRIVERIDE out id=(?P<car>\S+)"),
+    ("stood", r"PALM_BOARD_SEAM id=(?P<car>\S+) out=1 hip=(?P<hip>[\d.]+) head=(?P<head>[\d.]+) foot_l=(?P<foot_l>[\d.]+) foot_r=(?P<foot_r>[\d.]+)"),
+    ("cut", r"PALM_LIFT_ESCAPE closed=1"),
     ("cop", r"PALM_COPDOOR officer=(?P<man>\d+) opens the door of (?P<car>.+?): out"),
     ("cuff", r"PALM_CUFF (?P<how>begin|taken|release|evade) officer=(?P<man>\d+)"),
     ("abort", r"PALM_BOARDABORT id=(?P<car>\S+) phase=(?P<phase>\w+) why=(?P<why>\w+) .*?hero=(?P<hero>[-\d.,]+) car=(?P<at>[-\d.,]+)"),
@@ -41,6 +44,7 @@ RULES = [
     ("up", r"PALM_STAGGER (?:up|stands) who=GulfCharacter"),
     ("dead", r"PALM_MELEE hero_down"),
 ]
+STEPPED = 60.       # cm: the game itself takes a wider gap between the last picture and the first one on foot for another place (FPalmBoardNewB::HandOver)
 RULES = [(k, re.compile(v)) for k, v in RULES]
 CLOCK = re.compile(r"\bt=(\d+\.\d+)")
 FRAME = re.compile(r"^\[[^\]]*\]\[\s*(\d+)\]")
@@ -122,6 +126,7 @@ class Judge:
         self.lines, self.loop = lines, loop
         self.events = events
         self.in_car = False
+        self.car = None             # the car he was last seen to get into
         self.why = None             # why he is on foot: (reason, proof)
         self.car_at = None          # where a broken-off boarding left the car
         self.goes = {}              # line of a "go" -> did the car come along the last time, why not, where to
@@ -180,7 +185,9 @@ class Judge:
         elif step.what == "seated":
             self.seated(step, window, deeds, was_in_car, was_why, taken, boards, aborts, real_deaths, key, told, place)
         elif step.what == "out":
-            self.out(step, was_in_car, was_why, outs, cops, taken, real_deaths)
+            stood = self.out(step, window, was_in_car, was_why, outs, cops, taken, real_deaths)
+            if stood:
+                self.in_car, self.why = False, ("自己下的车", [stood])
         elif step.how == "late":
             self.add(step, "真实失败", f"等 {step.what} 超时", [])
 
@@ -201,6 +208,7 @@ class Judge:
         if step.kind == "until" and step.what == "seated":
             if step.how == "there":
                 self.in_car, self.why = True, None
+                self.car = boards[-1].car if boards else None
             elif not self.why or self.why[0] in ("自己下的车",):
                 self.why = ("没坐上", [step])
                 self.in_car = False
@@ -264,7 +272,28 @@ class Judge:
             note += "。" + REACH_NOTE
         self.add(step, "真实失败", note, proof + taken[:1] + [step])
 
-    def out(self, step, was_in_car, was_why, outs, cops, taken, dead):
+    def on_foot(self, step, window):
+        """The proof that he got out though a fixed camera had the picture, or why there is none. PALM_DRIVERIDE out is printed by the driving camera only."""
+        stood = [e for e in window if e.kind == "stood"]
+        if not stood:
+            return None, "没有下车记录却算下了车，说不清", []
+        last = stood[-1]
+        key = next((e for e in reversed(window) if e.kind == "key" and e.line < last.line), None)
+        gap = max(float(v) for v in (last.hip, last.head, last.foot_l, last.foot_r))
+        cut = [e for e in window if e.kind == "cut" and e.line > last.line]
+        if len(stood) > 1:
+            return None, f"一步里有 {len(stood)} 次下车接缝，说不清是哪一次", stood
+        if not key or words(key.rest).get("car", "-") == "-":
+            return None, "有下车接缝，前面却没有在车上按 F 的记录，说不清", [last]
+        if last.car != self.car:
+            return None, f"下车接缝是 {last.car} 的，他坐的是 {self.car or '不明'}，说不清", [key, last]
+        if not step.state or words(step.state.rest).get("car") != "-":
+            return None, "有下车接缝，步骤结束时却没有“人不在车上”的记录，说不清", [key, last]
+        if cut or gap > STEPPED:
+            return None, f"没有走门下车：人被直接挪到车外（{gap:.0f} 厘米），要另看", [key, last, *cut]
+        return [key, last], None, None
+
+    def out(self, step, window, was_in_car, was_why, outs, cops, taken, dead):
         if step.how == "late":
             return self.add(step, "真实失败", "没下成车", [step])
         if was_in_car and outs:
@@ -273,7 +302,11 @@ class Judge:
         if was_in_car and (taken or dead):
             return self.add(step, "正常打断", "下车前被捕或死亡", (taken or dead)[-1:])
         if was_in_car:
-            return self.add(step, "真实失败", "没有下车记录却算下了车，说不清", [step])
+            proof, doubt, seen = self.on_foot(step, window)
+            if doubt:
+                return self.add(step, "真实失败", doubt, seen + [step])
+            self.add(step, "完成", f"下了 {proof[-1].car}（固定机位，凭下车接缝）", proof + [step.state])
+            return proof[-1]
         reason, proof = was_why or ("原因不明", [])
         if reason in ("被捕", "死亡重生", "被警察拉下车"):
             return self.add(step, "正常打断", f"空过：之前已经{reason}，人不在车上，这一步没有测到下车", proof)
@@ -325,6 +358,9 @@ def main():
             print(f"{kind}：" + "，".join(f"{v} {len(r)}" for v, r in tally[kind].items()))
     late = [r for r in rows if r["how"] == "late"]
     print(f"超时 {len(late)} 步：" + ("、".join(f"第 {r['step']} 行（日志第 {r['line']} 行）" for r in late) or "无"))
+    seams = [r for r in rows if "凭下车接缝" in r["reason"]]
+    if seams:
+        print(f"固定机位下车 {len(seams)} 步，凭下车接缝认定：" + "、".join(f"第 {r['step']} 行" for r in seams))
     shown = [r for r in rows if r["verdict"] != "完成"]
     for row in shown:
         print(f"\n[{row['verdict']}] 剧本第 {row['step']} 行 {row['what']} {'超时' if row['how'] == 'late' else '算到了'} {row['after']:.2f} 秒：{row['reason']}")

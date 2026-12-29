@@ -1,5 +1,6 @@
 #include "PalmMantisPawn.h"
 #include "PalmMantisParts.h"
+#include "PalmCarPart.h"
 #include "PalmPuffs.h"
 #include "PalmWorldInstances.h"
 
@@ -54,7 +55,7 @@ bool APalmMantisPawn::Assemble(const FPalmMantisParts& Kit)
     Barrel = Joint(Turret.Get(),FSet::Pivot(FSet::Tube));
     for (int32 I=0; I<FSet::Count; ++I)
     {
-        auto* Piece = NewObject<UStaticMeshComponent>(this,NAME_None,RF_Transient);
+        auto* Piece = NewObject<UPalmCarPart>(this,NAME_None,RF_Transient);
         AddInstanceComponent(Piece);
         USceneComponent* Base = I < FSet::Tower ? Carriage.Get() : I < FSet::Tube ? Turret.Get() :
             I == FSet::Tube ? Barrel.Get() : ModelRoot.Get();

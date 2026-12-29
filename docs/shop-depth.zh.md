@@ -44,6 +44,10 @@
 3. `PalmShopPlan.h` 负责归并门面、分类、隔墙和排布，不依赖引擎；游戏和 `Tools/ShopDepth/plan.cpp` 用的是同一份代码。
 4. 落地的东西先查下面有没有地、会不会撞上看得见的实物，不行就跳过。整间大小的外壳（转角件）不算实物。
 
+## 陈列不重样
+
+T 恤墙、礼品格架、唱片墙、唱片箱和面包架各另有两种摆法：同类的放在一起，留出卖掉的空位，朝向略有差别，货品脚下带一圈暗影。同一家店里几种摆法轮流用。它们占的地方不超过原来那一种，`plan.cpp` 会逐个核对，所以走道、门洞的结论照样成立。价签、营业时间牌、OPEN 牌、店招和价目牌的抬头都是中英文。每家店的地上还有一张软影，托住落地的家具，柜台上的收银机、咖啡机和糕点柜，酒柜、花架、理发台、桌子和橱窗台上的货，脚下也有，都在同一张网格里，不多绘制；货的位置由 `Tools/ShopDepth/feet.py` 从形状包量出，写进 `PalmShopFeet.inl`，改了 `kit.py` 要重跑一次（`feet.py Resources/PalmDetail/ShopDepth Source/GulfPrototype`）；它只变暗，不投影，和收银机这类小件同一档（52 米，乘画质的距离倍率）外不画。
+
 ## 灯光
 
 没有加动态灯。灯罩、灯带和灯牌用自发光；店里其他东西带一点微光，分暖黄、日光、玫瑰三种，天越黑越亮，白天很弱。
@@ -52,17 +56,30 @@
 |---|---|---|
 |`palm.ShopDepth`|1|0 = **全部撤掉，恢复成地图原来的样子**；随时可切换|
 |`palm.ShopDepth.Kinds`|1|0 = 恢复成只有咖啡吧、冲浪、礼品三类轮着来的排布；随时可切换|
+|`palm.ShopDepth.Stock`|1|0 = 恢复成每种陈列只有一种摆法、只有英文牌子、地上没有软影；随时可切换|
 |`palm.ShopDepth.Glow`|1|店里灯光的倍数，0～4，随时可调|
 
-日志看 `PALM_SHOP_DEPTH`（几家店、七类各几家、几件、几种形状、三角形数、跳过几件、几扇门、用时），`PALM_SHOP_DEPTH_AT` 每家店一行（ours 几面隔墙，sides 量到几米侧墙，keep 几处别的门前留空，seats 门外几把椅子；kind：0 咖啡吧、1 冲浪、2 礼品、3 唱片、4 花店、5 面包房、6 理发店）。少了 `Resources/PalmDetail/ShopDepth/` 里的任何一个文件，就整套不出现，店里照旧。
+日志看 `PALM_SHOP_DEPTH`（几家店、七类各几家、几件、几种形状、三角形数、跳过几件、几扇门，again 有几件换了摆法，words 换上几块中英文牌子，shades 几张地面软影，用时），`PALM_SHOP_DEPTH_AT` 每家店一行（ours 几面隔墙，sides 量到几米侧墙，keep 几处别的门前留空，seats 门外几把椅子；kind：0 咖啡吧、1 冲浪、2 礼品、3 唱片、4 花店、5 面包房、6 理发店）。少了 `Resources/PalmDetail/ShopDepth/` 里最早的五个文件中的任何一个，就整套不出现，店里照旧；只少 `Restock.phs` 或 `Shop_zh.jpg`，就用原来的摆法或英文牌子。
 
 ## 文件和工具
 
-- `Shop.phs`：最早的 45 种形状；`Kinds.phs`：七类店新加的 28 种。格式和沿街道具的 `Kit.phs` 相同，每种形状一个合批的实例部件。
+- `Shop.phs`：最早的 45 种形状；`Kinds.phs`：七类店新加的 28 种；`Restock.phs`：五种陈列的另外两种摆法，共 10 个。格式和沿街道具的 `Kit.phs` 相同，每种形状一个合批的实例部件。
 - `Shop_col.jpg`（2048）、`Shop_nor.jpg`、`Shop_arm.jpg`（各 1024）：所有形状共用的一张图集。
-- 重做图集：`python3 Tools/ShopDepth/atlas.py Resources/PalmDetail Resources/PalmDetail/ShopDepth`；重做形状：`python3 Tools/ShopDepth/kit.py Resources/PalmDetail/ShopDepth`。需要 numpy 和 Pillow。形状的顺序和 `PalmShopPlan.h` 里的 `EShape` 必须一致。
+- `Shop_zh.jpg`（1024 × 1216）：中英文牌子，读进来时盖在图集原有的英文格子上，不多占显存。
+- 重做图集：`python3 Tools/ShopDepth/atlas.py Resources/PalmDetail Resources/PalmDetail/ShopDepth path/to/fonts` 只画 `Shop_zh.jpg`，另加 `--base` 用同一组开源字体重画三张基础图，字形会与旧版有所不同；重做形状：`python3 Tools/ShopDepth/kit.py Resources/PalmDetail/ShopDepth`。需要 numpy 和 Pillow。形状的顺序和 `PalmShopPlan.h` 里的 `EShape` 必须一致。
 - 检查排布：编译 `Tools/ShopDepth/plan.cpp`（用法写在文件开头），喂给它墙、地、玻璃、门扇的包围盒，每家店打印类别、件数、离玻璃和门洞最近的距离、走道能过多宽的人，再列出穿玻璃、穿墙、穿顶、挡门、互相穿插、伸进隔壁的件；一件都没有才返回 0。
 
 ## 素材来源
 
-图集里的木纹取自 [Fine Grained Wood](https://polyhaven.com/a/fine_grained_wood)，作者 Rob Tuytel，**CC0**，用的是仓库里已有的那份。其余图案和全部形状都由上面两个脚本画出；店名和唱片封面是自己编的。文字用系统字体画成图片，没有附带字体文件。
+`Shop_zh.jpg` 的文字用开源字体画成图片，都按 [SIL Open Font License 1.1](https://openfontlicense.org) 使用；仓库里没有字体文件，重画时自备，放在一个文件夹里：
+
+|字体文件|用在|SHA-256 前 16 位|
+|---|---|---|
+|`NotoSansSC-VariableFont_wght.ttf`（Noto Sans SC 2.004-H2）|中文|`e80613a35583f59b`|
+|`Inter-VariableFont_opsz,wght.ttf`（Inter 4.001）|英文|`0be2399ea925f1f8`|
+|`DancingScript.ttf`（Dancing Script 2.001）|手写的店名|`21808625578fe8d8`|
+|`NotoSerifSC-VariableFont_wght.ttf`（Noto Serif SC 2.003-H1）|BARBER|`e553aa4a7eb6e45b`|
+
+版权：Noto Sans SC © 2014-2021 Adobe；Noto Serif SC © 2017-2024 Adobe；Inter © 2016 The Inter Project Authors；Dancing Script © 2016 The Dancing Script Project Authors。画成的图片不是字体，不受该许可证约束；谁把字体文件一起分发，要附上许可证原文。
+
+图集里的木纹取自 [Fine Grained Wood](https://polyhaven.com/a/fine_grained_wood)，作者 Rob Tuytel，**CC0**，用的是仓库里已有的那份。其余图案和全部形状都由上面两个脚本画出；店名和唱片封面是自己编的。三张旧图（`Shop_col.jpg`、`Shop_nor.jpg`、`Shop_arm.jpg`）的文字是用 macOS 系统字体画的，没有附带字体文件。

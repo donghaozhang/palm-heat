@@ -2,6 +2,52 @@
 from volt_mesh import *
 from volt_form import xyz,samples
 
+def splits(t,c,axis,h,a):
+    # Bare pickup rim: seven paired spokes on a recessed, six-lug carrier.
+    # The slots between the spokes reveal the true disc and fixed caliper.
+    a+=math.pi*.5
+    def pt(delta,r,z):
+        return c+(X*math.cos(a+delta)+Z*math.sin(a+delta))*r+axis*z
+    def pad(mat,ring,chamfer,depth,edge=ALLOY,lod=2):
+        top=np.array([pt(*p) for p in ring])
+        mid=top.mean(axis=0)
+        lip=top+norm(top-mid)*chamfer-axis*chamfer
+        t.panel(mat,top,axis,lod=lod)
+        for i,r in enumerate(lip):
+            j=i-1
+            direction=norm((top[i]+top[j])*.5-mid)
+            t.quad(edge,top[j],top[i],r,lip[j],axis+direction,lod=lod)
+            t.quad(GRAPHITE,lip[j],r,r-axis*depth,lip[j]-axis*depth,direction,lod=lod)
+        t.panel(GRAPHITE,lip-axis*depth,-axis,lod=lod)
+    if a==math.pi*.5:
+        t.rod(GRAPHITE,c+axis*8.4,c+axis*11.4,10.46,28)
+        t.rod(ALLOY,c+axis*11.35,c+axis*12.62,9.68,28)
+        t.rod(BLACK,c+axis*12.58,c+axis*12.85,7.62,24)
+        t.ring(ALLOY,c+axis*13.22,X*25.28,Z*25.28,.52,56,6)
+        t.ring(METAL,c+axis*13.63,X*25.82,Z*25.82,.17,56,4,lod=1)
+        for u in np.arange(6)*math.pi/3.+.12:
+            p=pt(u,5.78,12.79)
+            t.rod(GRAPHITE,p,p+axis*.34,1.58,10,lod=1)
+            t.rod(METAL,p+axis*.25,p+axis*1.28,1.09,6,lod=1)
+            t.rod(BRIGHT,p+axis*1.18,p+axis*1.34,.86,6,lod=0)
+            t.rod(ALLOY,p+axis*1.32,p+axis*1.46,.61,8,lod=0)
+    # The outer faces rise towards the barrel while the bridge dips at the hub.
+    pad(ALLOY,[(-.377,8.09,12.61),(-.31,15.33,14.09),(.31,15.33,14.09),
+                (.377,8.09,12.61)],.36,3.39,GRAPHITE)
+    for sign in (-1.,1.):
+        pad(ALLOY,[(sign*.012,14.73,14.03),(sign*.154,25.47,14.64),
+                   (sign*.293,25.47,14.64),(sign*.315,14.74,14.03)],.284,3.12,METAL)
+    # Radial raised sidewall lugs and diagonal sipes are entirely rubber.
+    pad(BLACK,[(-.238,28.09,14.56),(-.166,32.14,14.62),(.166,32.14,14.62),
+               (.238,28.09,14.56)],.238,.62,FLOCK,1)
+    k=math.pi/7.
+    pad(FLOCK,[(k-.191,27.59,14.50),(k-.13,29.45,14.56),
+               (k+.13,29.45,14.56),(k+.191,27.59,14.50)],.14,.52,GRAPHITE,1)
+    for n in range(6):
+        q=n*math.tau/42.
+        t.rod(BLACK,pt(q,36.41,14.26),pt(q+.049,39.64,13.84),.36,5,lod=0)
+        t.rod(FLOCK,pt(q+.011,36.72,14.49),pt(q+.053,39.49,14.15),.14,4,lod=0)
+
 def forged(t,c,side,h,rim,angle):
     axis=Y*side
     def p(q,r,depth):
@@ -60,7 +106,7 @@ def forged(t,c,side,h,rim,angle):
 def sidewall(t,c,axis,h,rim,r):
     # The short embossed lines are geometry. Their bases are sunk into the
     # sidewall so the edges catch light without a floating white texture.
-    band=(rim+3.+r-4.)*.5
+    band=(rim+3.+r-4.)*.5+(.74 if t.truck else 0.)
     sign=-1. if axis[1]>0 else 1.
     height=2.58 if t.truck else 1.72
     for shift,text in ((1.49,'PALM HEAT'),(4.66,'ALL TERRAIN' if t.truck else 'SPORT')):
@@ -125,7 +171,8 @@ def markings(f):
             letters(t,'XIAOMI',lambda y,z:f.face(y,81.65+z,1.02),5.15,3.,.29)
             letters(t,'SU7',lambda y,z:f.face(y+47.,62.+z,.8),3.69,2.84,.24)
         else:
-            letters(t,'TESLA',lambda y,z:f.face(y,80.24+z,.93),8.73,3.15,.30)
+            # The raised letters sit on the piano-black bridge between lamps.
+            letters(t,'TESLA',lambda y,z:f.face(y,72.03+z,1.42),9.6,2.92,.257)
             # Small rectangular, engraved performance mark, below the right lamp.
             for i in (-2.,-1.,0.,1.,2.):
                 t.rod(ALLOY,f.face(44.+i*1.7,61.,.81),f.face(46.+i*1.7,64.,.81),.43,5,lod=1)

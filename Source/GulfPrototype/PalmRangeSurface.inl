@@ -14,10 +14,12 @@ UTexture2D* Texture(TArray<FColor> Pixels,int32 W,int32 H,PalmPicture::EUse Use)
     return PalmPicture::Make(Sizes,false);
 }
 
-UMaterialInstanceDynamic* Skin(UObject* Owner,UTexture2D* Albedo,UTexture2D* Normal = nullptr,UTexture2D* Mask = nullptr)
+UMaterialInstanceDynamic* Skin(UObject* Owner,UTexture2D* Albedo,UTexture2D* Normal = nullptr,UTexture2D* Mask = nullptr, bool bCutLeaves = false)
 {
     if (!Albedo) return nullptr;
-    auto* Base=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/PalmHeat/World/Materials/M_Palm_Solid.M_Palm_Solid"));
+    auto* Base=LoadObject<UMaterialInterface>(nullptr,bCutLeaves
+        ? TEXT("/Game/PalmHeat/World/Materials/M_Palm_Masked.M_Palm_Masked")
+        : TEXT("/Game/PalmHeat/World/Materials/M_Palm_Solid.M_Palm_Solid"));
     if (!Base) return nullptr;
     auto* Mat=UMaterialInstanceDynamic::Create(Base,Owner);
     if (!Mat) return nullptr;

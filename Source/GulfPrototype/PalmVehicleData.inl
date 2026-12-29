@@ -160,3 +160,21 @@
         {TEXT("Wheel_RL"), FVector(-135.602, -81.630, 33.225)},
         {TEXT("Wheel_RR"), FVector(-135.602, 81.630, 33.225)},
     }},
+    {TEXT("Cybertruck"), TEXT("Cybertruck"), EPalmVehicleKind::Car, FVector(568.3, 203.2, 178.8), 42.6f, 3010.0f, {
+        {TEXT("Wheel_FL"), FVector(196.3, -85.6, 42.6)},
+        {TEXT("Wheel_FR"), FVector(196.3, 85.6, 42.6)},
+        {TEXT("Wheel_RL"), FVector(-167.2, -85.6, 42.6)},
+        {TEXT("Wheel_RR"), FVector(-167.2, 85.6, 42.6)},
+    }},
+    {TEXT("SU7"), TEXT("Xiaomi SU7"), EPalmVehicleKind::Car, FVector(499.7, 196.3, 145.5), 36.2f, 2205.0f, {
+        {TEXT("Wheel_FL"), FVector(151, -83.6, 36.2)},
+        {TEXT("Wheel_FR"), FVector(151, 83.6, 36.2)},
+        {TEXT("Wheel_RL"), FVector(-149, -83.6, 36.2)},
+        {TEXT("Wheel_RR"), FVector(-149, 83.6, 36.2)},
+    }},
+    {TEXT("ModelS"), TEXT("Model S"), EPalmVehicleKind::Car, FVector(502.1, 198.7, 143), 35.3f, 2080.0f, {
+        {TEXT("Wheel_FL"), FVector(154.95, -83.7, 35.3)},
+        {TEXT("Wheel_FR"), FVector(154.95, 83.7, 35.3)},
+        {TEXT("Wheel_RL"), FVector(-141.05, -83.7, 35.3)},
+        {TEXT("Wheel_RR"), FVector(-141.05, 83.7, 35.3)},
+    }},

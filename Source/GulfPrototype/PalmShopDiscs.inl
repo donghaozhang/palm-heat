@@ -98,8 +98,49 @@ static void Jewel(FPalmModel& M, const V& At, int32 Title, bool bTray, bool bLab
     }
 }
 
+// A second pocket on the unused lower panel. Its wire lip stays
+// behind the existing jewel-case rail, clear of the pavement.
+static void ReadingRack(FPalmModel& M, const V& Foot, int32 Seed, int32 Bin)
+{
+    const V Back = Foot + V(0.,16.,18.);
+    M.Box(Back + V(0.,0.,.14), V(23.8,13.4,.14), I::Brown,.73f);
+    M.Box(Back + V(0.,-12.53,1.30), V(23.3,.24,1.05), I::Slate);
+    // Tall concert bills or a folded local guide next to a glossy
+    // music or motoring magazine. Two spare copies show their page edges.
+    const double Sign = Bin ? -1. : 1.;
+    for (int32 K=0; K<2; ++K)
+    {
+        const bool bMagazine = K == 0;
+        const double W = bMagazine ? 9.15 : 7.72, H = bMagazine ? 12.2 : 11.58;
+        const V Centre = Back + V(Sign*(bMagazine ? -10.1 : 10.55),H-12.27,0.);
+        for (int32 J=0; J<2; ++J)
+        {
+            const V Pages = Centre + V((J ? -.35 : .43)*Sign,0.,.52+.45*J);
+            M.Box(Pages,V(W,H,.215),J ? I::Bone : I::Cream,.90f);
+            M.Box(Pages+V(-W,.0,.01),V(.07,H,.22),Bin ? I::Navy : I::Wine);
+        }
+        const V Front = Centre + V(0.,0.,1.51);
+        const P Kind = bMagazine ? P::Paper : (Bin ? P::Travel : P::Poster);
+        const int32 Title = bMagazine ? (Bin ? 2 : 1) : (Bin ? Seed%4 : (Seed%2 ? 2 : 3));
+        M.Pack(Front,V(W,H,.29),Kind,Title,I::Bone,0.f,1.f,0.f,1.f,FPalmModel::Solid);
+        M.Box(Front+V(-W,0.,0.),V(.08,H,.31),bMagazine ? I::Slate : I::Tan);
+        M.Box(Front+V(-W+.19,0.,.31),V(.05,H,.018),I::Ash,.94f);
+        for (double Y : {-5.,5.})
+            M.Box(Front+V(-W-.065,Y,0.),V(.04,.48,.18),I::Steel);
+    }
+    for (double Side : {-1.,1.})
+    {
+        M.Box(Back+V(Side*22.68,-8.78,1.35),V(.26,3.69,1.08),I::Slate);
+        M.Box(Back+V(Side*22.68,-9.27,2.51),V(.25,.24,.09),I::Chrome);
+    }
+    M.Box(Back+V(0.,-6.42,2.20),V(22.8,.19,.17),I::Brass);
+    M.Box(Back+V(0.,-11.91,2.2),V(23.22,.53,.2),I::Steel);
+    M.Box(Back+V(.72*Sign,-9.14,2.20),V(.14,2.73,.16),I::Brass);
+}
+
 static void Display(FPalmModel& M, const V& Foot, int32 Seed, int32 Bin)
 {
+    ReadingRack(M,Foot,Seed,Bin);
     // Rigid 31cm sleeves in the original crate. Keep the rear and front
     // corners inside the slats. Stagger the top edges like a used record bin.
     for (int32 N=0; N<7; ++N)

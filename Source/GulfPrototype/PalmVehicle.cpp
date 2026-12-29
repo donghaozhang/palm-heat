@@ -66,6 +66,10 @@
 
 namespace
 {
+int32 GElectricBladeTrace=0;
+FAutoConsoleVariableRef CVarElectricBladeTrace(TEXT("palm.EV.BladeTrace"), GElectricBladeTrace,
+    TEXT("Report local transforms and speed as the rear aerofoil extends or stows."));
+
 // A car against somebody on foot, in cm/s. Below HurtFrom he is only pushed out of the way; at FellsAt one blow takes all a passer-by has.
 constexpr float HurtFrom = 333.f, FellsAt = 1250.f;
 // On a slope a car that stands stays where it is with the hand brake on, while somebody gets in or out, and while nobody is in it. It used to run away downhill from under him.
@@ -300,6 +304,17 @@ bool APalmVehicle::Configure(const FString& Requested)
         Extras.Add(Attach(TEXT("CalimaSteering"),7));
         for (int32 K=0; K<4; ++K)
             Extras.Add(Attach(FName(*FString::Printf(TEXT("CalimaCalliper_%d"),K)),K+8));
+        if (Kit.Mesh[PalmCalima::BladePart] && Kit.Mesh[PalmCalima::LinkPart])
+        {
+            // A single swing arm component drives the pair of trunnions.
+            // Keep the blade at its original mounting point and parent it
+            // to the link, so its hinge cannot slip during suspension travel.
+            auto* Link=Attach(TEXT("AeroLink"),PalmCalima::LinkPart);
+            auto* Blade=Attach(TEXT("AeroBlade"),PalmCalima::BladePart);
+            if (!Blade->AttachToComponent(Link,FAttachmentTransformRules::KeepWorldTransform)) return false;
+            Extras.Add(Link);
+            Extras.Add(Blade);
+        }
         Tags.AddUnique(bEV ? TEXT("PalmEV") : TEXT("Calima"));
         PalmCalima::Drive(Body,Parts,Extras,0.f,false,false,bEV);
     }
@@ -1450,9 +1465,33 @@ void APalmVehicle::Animate(float Dt)
     if (bElectric || ActorHasTag(TEXT("Calima")))
     {
         const bool bSlowing=bBrake || (Speed>120.f && Throttle<-.1f);
-        PalmCalima::Drive(Body,Parts,Extras,Road.SteerAngle,bSlowing,Driver!=nullptr,bElectric);
+        // Short-ratio electric steering: the rim and both wrists share a
+        // bounded angle while tyre, brake and chassis dynamics stay intact.
+        const float Rack=bElectric ? .37f*FMath::Tanh(Road.SteerAngle/.37f) : Road.SteerAngle;
+        PalmCalima::Drive(Body,Parts,Extras,Rack,bSlowing,Driver!=nullptr,bElectric);
+        if (bElectric && Extras.Num()==7)
+        {
+            auto* const Link=Extras[5].Get();
+            auto* const Blade=Extras[6].Get();
+            // This is a visual animation. Do not change grip, braking or the
+            // collision shape. Use forward road speed instead of wheelspin.
+            const float Portion=FMath::SmoothStep(1000.f,2000.f,float(Speed));
+            const float Was=Link->GetRelativeRotation().Pitch;
+            const float Lift=FMath::FInterpConstantTo(Was,39.f*Portion,Dt,47.f);
+            if (!FMath::IsNearlyEqual(Lift,Was,.0001f))
+            {
+                Link->SetRelativeRotation(FRotator(Lift,180.,0.));
+                Blade->SetRelativeRotation(FRotator(-.745*Lift,0.,0.));
+            }
+            if (GElectricBladeTrace && Driver)
+            {
+                const FTransform Local=Blade->GetComponentTransform().GetRelativeTransform(ModelRoot->GetComponentTransform());
+                UE_LOG(LogTemp,Display,TEXT("PALM_AERO model=%s kmh=%.2f arm=%.4f pitch=%.4f x=%.3f z=%.3f dt=%.5f"),
+                    *ModelId,Speed*.036f,Link->GetRelativeRotation().Pitch,Local.Rotator().Pitch,Local.GetLocation().X,Local.GetLocation().Z,Dt);
+            }
+        }
         if (Rider && Driver && !IsBoarding() && FPalmDriverFit::On())
-            FPalmDriverFit::Steer(*Rider,GetBodyKey(),Road.SteerAngle*3.2f);
+            FPalmDriverFit::Steer(*Rider,GetBodyKey(),Rack*3.2f);
     }
     if(Driver)
     {

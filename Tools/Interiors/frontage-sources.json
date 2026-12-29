@@ -1,0 +1,24 @@
+{
+  "inputs": {
+    "clay_roof_tiles_02_diff_1k.jpg": "227a062b38b170e02c27eaa513dae45dc8bc893a62cbd8d0c08e2c32b381fc25",
+    "cobblestone_floor_01_diff_1k.jpg": "7630d6a59501cab4d2295b2be47bad892b8dae49895b4bee6bc26fd45c423e05",
+    "cobblestone_large_01_diff_1k.jpg": "135e067ac9943b1c3782eae5242bac317725d0885398c94656f4e3b7c21eccf2",
+    "fine_grained_wood_col_1k.jpg": "d171f45ef01bc6e239b00dfaa4961bcd27f7d8e93e3962da3bd3d0ce703d802c",
+    "large_sandstone_blocks_01_diff_1k.jpg": "2607cbd22d9f34aa13febe348cd9eb8f952fbcba3997b9393b1bc5ae19e7c5f3",
+    "stone_wall_diff_1k.jpg": "390969aead48d9a10ac731a5e0af8761cc4ed89faa02ba775b913930b4398d87",
+    "white_plaster_rough_01_diff_1k.jpg": "8d3b209ec5bbcee3db7a883c6c2eee982b7c18a268e6f43766ee540c7c28ebcb",
+    "white_sandstone_bricks_03_diff_1k.jpg": "c0a4a186abd95a96f8cfc6ff13cecbea513e1712f482220abc71b48832d6dd52"
+  },
+  "license": "CC0-1.0",
+  "output": "0f733f063686924f130f967bd0c2b68605360396b2e22d2a08059b6435a7e1cc",
+  "urls": [
+    "https://polyhaven.com/a/clay_roof_tiles_02",
+    "https://polyhaven.com/a/cobblestone_floor_01",
+    "https://polyhaven.com/a/cobblestone_large_01",
+    "https://polyhaven.com/a/large_sandstone_blocks_01",
+    "https://polyhaven.com/a/stone_wall",
+    "https://polyhaven.com/a/white_plaster_rough_01",
+    "https://polyhaven.com/a/white_sandstone_bricks_03",
+    "https://polyhaven.com/a/fine_grained_wood"
+  ]
+}

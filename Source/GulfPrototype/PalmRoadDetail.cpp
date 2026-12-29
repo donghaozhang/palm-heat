@@ -3,6 +3,7 @@
 #include "PalmCityState.h"
 #include "PalmMap.h"
 #include "PalmMapBeach_Lanes.inl"
+#include "PalmRoadWear.h"
 #include "PalmStreetWater.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Components/DecalComponent.h"
@@ -88,6 +89,14 @@ bool UPalmRoadDetail::Begin(UWorld& World)
         return false;
     }
     Decals.Reset(); Looks.Reset(); Stones.Reset(); Walks.Reset(); Deeper.Reset();
+    Beneath.Reset(); Beneath.SetNum(Cuts);
+    BeneathLooks.Reset(); BeneathLooks.SetNum(Cuts);
+    Outer.Reset(); Outer.SetNum(Cuts);
+    Inner.Reset(); Inner.SetNum(Cuts);
+    for (FCut& One : Cut) One = FCut();
+    Halving.Reset();
+    Bare.Reset();
+    bUnder = false;
     WalkAt = 0;
     Colours.Reset(); Colours.SetNum(Pictures);
     Normals.Reset(); Normals.SetNum(Pictures);
@@ -133,6 +142,7 @@ bool UPalmRoadDetail::Load()
             Colours[I] = PalmPicture::Make(Files->Colour[I], I == GrainAt);
             Normals[I] = PalmPicture::Make(Files->Normal[I], I == GrainAt);
             if (!Colours[I] || !Normals[I]) Files->Has[I] = false;
+            if (I >= MarkAt && I < KerbAt && I != MarkAt + 2) Whole[I - MarkAt] = MakeShared<const PalmPicture::FSizes, ESPMode::ThreadSafe>(MoveTemp(Files->Colour[I]));
             Files->Colour[I] = PalmPicture::FSizes();
             Files->Normal[I] = PalmPicture::FSizes();
             return false;
@@ -237,6 +247,8 @@ void UPalmRoadDetail::Clear(const TCHAR* Why)
     Show = 0.f;
     Relief(false);
     for (UDecalComponent* const Decal : Decals) if (IsValid(Decal)) Decal->SetVisibility(false);
+    for (UDecalComponent* const Decal : Beneath) if (IsValid(Decal)) Decal->SetVisibility(false);
+    bUnder = false;
     for (FPool& Pool : Pools) for (FSlot& Slot : Pool.Slots) Slot = FSlot();
     UE_LOG(LogTemp, Display, TEXT("PALM_ROADDETAIL off: %s, hung=%d"), Why, Hung);
 }
@@ -286,6 +298,8 @@ void UPalmRoadDetail::Put(EPart Part, TArray<FWish>& Wishes)
         if (bNew)
         {
             Slot.Key = Wish.Key;
+            Slot.Picture = Wish.Picture;
+            Slot.bCut = false;
             Looks[I]->SetTextureParameterValue(TEXT("Base Color"), Colours[Wish.Picture]);
             Looks[I]->SetTextureParameterValue(TEXT("Normal"), Normals[Wish.Picture]);
             ++Hung;
@@ -394,6 +408,184 @@ void UPalmRoadDetail::Choose(const FVector& Eye)
     for (int32 P = 0; P < Parts; ++P) Put(EPart(P), Wishes[P]);
 }
 
+struct UPalmRoadDetail::FHalves
+{
+    uint32 Key = 0;
+    int32 Stamp = 0;
+    FTransform Place;
+    TArray<UPalmRoadWear::FNewer> Over;
+    TSharedPtr<const PalmPicture::FSizes, ESPMode::ThreadSafe> From;
+    PalmPicture::FSizes Beside, Below;
+    bool bAny = false;
+    int32 To = INDEX_NONE;      // where it hangs, once the first of the two does
+    float Took = 0.f;
+    TAtomic<bool> bDone{false};
+
+    // On another thread. Only how much there is of each dot is changed. The two add up to what was there; the one that fades has half the size.
+    void Split()
+    {
+        Beside = *From;
+        Below.W = From->W / 2;
+        Below.H = From->H / 2;
+        Below.Use = From->Use;
+        for (int32 M = 1; M < From->Mips.Num(); ++M) Below.Mips.Add(From->Mips[M]);
+        for (int32 M = 0; M < From->Mips.Num(); ++M)
+        {
+            const int32 W = FMath::Max(From->W >> M, 1), H = FMath::Max(From->H >> M, 1);
+            const FVector First = Place.TransformPosition(FVector(0., (1. / H - 1.) * 100., (1. / W - 1.) * 100.));
+            const FVector Right = Place.TransformVector(FVector(0., 0., 200. / W)), Down = Place.TransformVector(FVector(0., 200. / H, 0.));
+            const double Dot = Right.Size();
+            for (int32 Y = 0; Y < H; ++Y)
+                for (int32 X = 0; X < W; ++X)
+                {
+                    uint8& Out = Beside.Mips[M][(Y * W + X) * 4 + 3];
+                    if (Out == 0) continue;
+                    const FVector2D At(First + Right * X + Down * Y);
+                    double In = 0.;
+                    for (const UPalmRoadWear::FNewer& One : Over)
+                    {
+                        const FVector2D P = (At - One.At).GetRotated(-One.Yaw);
+                        const double Within = One.bRound ? One.HalfLong - P.Size() : FMath::Min(One.HalfLong - FMath::Abs(P.X), One.HalfWide - FMath::Abs(P.Y));
+                        In = FMath::Max(In, FMath::Clamp(.5 + Within / Dot, 0., 1.));
+                    }
+                    const int32 Lost = FMath::RoundToInt32(In * Out);
+                    bAny |= M == 0 && Lost > 12;
+                    Out = uint8(Out - Lost);
+                    if (M > 0) Below.Mips[M - 1][(Y * W + X) * 4 + 3] = uint8(Lost);
+                }
+        }
+        bDone = true;
+    }
+};
+
+// The newer asphalt of a patch covers two thirds of an old crack; dry that is enough, wet its lips still mirror the sky. So what of a crack lies under it goes while the road
+// gets wet, and what lies beside it stays as it is. On a dry road the whole picture hangs, as ever. Five times a second at the most, and one picture at a time.
+void UPalmRoadDetail::Under(float Wet)
+{
+    FPool& Pool = Pools[Marks];
+    TArray<UPalmRoadWear::FNewer> Over;
+    const UPalmRoadWear* const Wear = Wet > .05f ? GetWorld()->GetSubsystem<UPalmRoadWear>() : nullptr;
+    const int32 Stamp = Wear ? Wear->Newer(Over) : INDEX_NONE;
+    if (Stamp == INDEX_NONE)
+    {
+        if (!bUnder) return;
+        bUnder = false;
+        for (int32 I = 0; I < Pool.Slots.Num(); ++I)
+            if (FSlot& Slot = Pool.Slots[I]; Slot.bCut)
+            {
+                Slot.bCut = false;
+                if (Slot.Key != 0 && Looks[Pool.First + I]) Looks[Pool.First + I]->SetTextureParameterValue(TEXT("Base Color"), Colours[Slot.Picture]);
+            }
+        for (UDecalComponent* const Part : Beneath) if (IsValid(Part)) Part->SetVisibility(false);
+        return;
+    }
+    bUnder = true;
+    const double Now = GetWorld()->GetRealTimeSeconds();
+    // One picture at a time goes to the graphics card, and the two of a pair not in the same frame.
+    if (Halving && Halving->bDone)
+    {
+        FHalves& Job = *Halving;
+        const double From = FPlatformTime::Seconds();
+        if (Job.To == INDEX_NONE)
+        {
+            int32 To = 0;
+            for (int32 I = 1; I < Cuts; ++I) if (Cut[I].Used < Cut[To].Used) To = I;
+            // When all of them are in use it stays whole: better than two that take it from each other for ever.
+            if (!Job.bAny || (Cut[To].Key != 0 && Now - Cut[To].Used < 1.)) { Bare.Add(Job.Key, Job.Stamp); Halving.Reset(); }
+            else
+            {
+                // Whoever has the oldest one gets the whole picture back first.
+                for (int32 I = 0; I < Pool.Slots.Num(); ++I)
+                    if (FSlot& Slot = Pool.Slots[I]; Slot.bCut && Slot.Key == Cut[To].Key)
+                    {
+                        Slot.bCut = false;
+                        if (Looks[Pool.First + I]) Looks[Pool.First + I]->SetTextureParameterValue(TEXT("Base Color"), Colours[Slot.Picture]);
+                    }
+                Cut[To].Key = 0;
+                Job.To = To;
+                Outer[To] = PalmPicture::Make(Job.Beside, false);
+                Job.Took = float(FPlatformTime::Seconds() - From);
+            }
+        }
+        else
+        {
+            Inner[Job.To] = PalmPicture::Make(Job.Below, false);
+            Cut[Job.To].Key = Outer[Job.To] && Inner[Job.To] ? Job.Key : 0;
+            Cut[Job.To].Used = Now;
+            UE_LOG(LogTemp, Display, TEXT("PALM_ROADDETAIL cut at=%.0f,%.0f place=%d ms=%.2f+%.2f"), Job.Place.GetLocation().X, Job.Place.GetLocation().Y, Job.To, Job.Took * 1000.f, float(FPlatformTime::Seconds() - From) * 1000.f);
+            Halving.Reset();
+        }
+    }
+    const float Left = 1.f - FMath::SmoothStep(.05f, .45f, Wet);
+    bool Up[Cuts] = {};
+    for (int32 I = 0; I < Pool.Slots.Num(); ++I)
+    {
+        FSlot& Slot = Pool.Slots[I];
+        UDecalComponent* const Decal = Decals[Pool.First + I];
+        UMaterialInstanceDynamic* const Look = Looks[Pool.First + I];
+        const int32 Kind = Slot.Picture - MarkAt;
+        if (Slot.Key == 0 || !Decal || !Look || Kind < 0 || Kind > 3 || !Whole[Kind]) continue;
+        int32 At = INDEX_NONE;
+        for (int32 K = 0; K < Cuts; ++K) if (Cut[K].Key == Slot.Key) At = K;
+        if (At == INDEX_NONE)
+        {
+            const int32* const Asked = Bare.Find(Slot.Key);
+            if (Halving || (Asked && *Asked == Stamp)) continue;
+            const FTransform& Place = Decal->GetComponentTransform();
+            const FVector2D Middle(Place.GetLocation());
+            const double Wide = FVector2D(Place.GetScale3D().Y, Place.GetScale3D().Z).Size() * 100.;
+            TArray<UPalmRoadWear::FNewer> Near = Over.FilterByPredicate([&](const UPalmRoadWear::FNewer& One) { return FVector2D::Distance(One.At, Middle) < Wide + FVector2D(One.HalfLong, One.HalfWide).Size(); });
+            if (Near.IsEmpty()) { Bare.Add(Slot.Key, Stamp); continue; }
+            Halving = MakeShared<FHalves, ESPMode::ThreadSafe>();
+            Halving->Key = Slot.Key;
+            Halving->Stamp = Stamp;
+            Halving->Place = Place;
+            Halving->Over = MoveTemp(Near);
+            Halving->From = Whole[Kind];
+            UE::Tasks::Launch(UE_SOURCE_LOCATION, [Job = Halving] { Job->Split(); }, UE::Tasks::ETaskPriority::BackgroundLow);
+            continue;
+        }
+        Cut[At].Used = Now;
+        if (!Slot.bCut)
+        {
+            Slot.bCut = true;
+            Look->SetTextureParameterValue(TEXT("Base Color"), Outer[At]);
+        }
+        if (Left <= 0.f) continue;
+        if (!Beneath[At])
+        {
+            UDecalComponent* const Part = NewObject<UDecalComponent>(Holder, NAME_None, RF_Transient);
+            Part->SetMobility(EComponentMobility::Movable);
+            Part->SetupAttachment(Holder->GetRootComponent());
+            Part->DecalSize = FVector(10., 100., 100.);
+            Part->SetFadeScreenSize(0.f);
+            Part->SetSortOrder(Order[Marks]);
+            Part->SetDecalMaterial(Base);
+            Part->SetVisibility(false);
+            Part->RegisterComponent();
+            Beneath[At] = Part;
+            BeneathLooks[At] = Part->CreateDynamicMaterialInstance();
+            if (!BeneathLooks[At]) continue;
+            BeneathLooks[At]->SetScalarParameterValue(TEXT("Normal Intensity"), 1.f);
+            BeneathLooks[At]->SetScalarParameterValue(TEXT("U Offset"), 0.f);
+            BeneathLooks[At]->SetScalarParameterValue(TEXT("V Offset"), 0.f);
+            BeneathLooks[At]->SetTextureParameterValue(TEXT("RMA"), Smooth);
+        }
+        UMaterialInstanceDynamic* const Low = BeneathLooks[At];
+        if (!Low) continue;
+        Beneath[At]->SetWorldTransform(Decal->GetComponentTransform());
+        Low->SetTextureParameterValue(TEXT("Base Color"), Inner[At]);
+        Low->SetTextureParameterValue(TEXT("Normal"), Normals[Slot.Picture]);
+        Low->SetScalarParameterValue(TEXT("TileU"), 0.f);
+        Low->SetScalarParameterValue(TEXT("TileV"), 0.f);
+        Low->SetScalarParameterValue(TEXT("Roughness"), Rough(WetShown));
+        Low->SetVectorParameterValue(TEXT("Albedo Color"), Tone(WetShown, FMath::Max(DarkShown, 0.f)));
+        Low->SetScalarParameterValue(TEXT("Opacity"), FMath::Lerp(-1.f, 1.f, Slot.Fade * Show * Left));
+        Up[At] = true;
+    }
+    for (int32 K = 0; K < Cuts; ++K) if (Beneath[K]) Beneath[K]->SetVisibility(Up[K]);
+}
+
 void UPalmRoadDetail::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
@@ -423,6 +615,7 @@ void UPalmRoadDetail::Tick(float DeltaSeconds)
             }
         }
         Choose(PC->PlayerCameraManager->GetCameraLocation());
+        Under(Wet);
     }
     int32 Up[Parts] = {};
     for (int32 P = 0; P < Parts; ++P)

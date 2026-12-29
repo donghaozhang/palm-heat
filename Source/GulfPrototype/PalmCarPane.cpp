@@ -1,5 +1,6 @@
 #include "PalmCarPane.h"
 #include "PalmCalima.h"
+#include "PalmCarPart.h"
 #include "PalmCarWreck.h"
 #include "PalmCrashFx.h"
 #include "PalmSound.h"
@@ -451,6 +452,13 @@ void UPalmCarPane::Take(APalmVehicle& Car, const FPalmCarMetal& Metal, const UPa
     else if (S->Waiting.Num() < 24) S->Waiting.Add(New);
 }
 
+bool UPalmCarPane::Fallen(const APalmVehicle& Car, int32 Door)
+{
+    const UPalmCarPane* const S = GPane && Car.GetWorld() ? Car.GetWorld()->GetSubsystem<UPalmCarPane>() : nullptr;
+    const TSharedPtr<FOne>* const One = S ? S->Cars.FindByPredicate([&Car](const TSharedPtr<FOne>& Each) { return Each->Car.Get() == &Car; }) : nullptr;
+    return One && (*One)->bGone[Door];
+}
+
 void UPalmCarPane::Mend(const APalmVehicle& Car)
 {
     UPalmCarPane* const S = Car.GetWorld() ? Car.GetWorld()->GetSubsystem<UPalmCarPane>() : nullptr;
@@ -615,7 +623,7 @@ void UPalmCarPane::Add(FOne& One, APalmVehicle& Car, const FPalmCarMetal& Metal,
     }
     if (!Mesh->BuildFromMeshDescriptions(Levels, Build)) return;
 
-    UStaticMeshComponent* const Part = NewObject<UStaticMeshComponent>(&Car, NAME_None, RF_Transient);
+    UStaticMeshComponent* const Part = NewObject<UPalmCarPart>(&Car, NAME_None, RF_Transient);
     Part->SetMobility(EComponentMobility::Movable);
     Part->SetupAttachment(Piece);
     Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);

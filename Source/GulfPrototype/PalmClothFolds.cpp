@@ -132,8 +132,15 @@ void UPalmClothFolds::FHangs::Swing(const FVector& Now, const FVector& Rest, flo
     {
         OffBy += ((Goes * -Air + Rest - Off) * Stiff - OffBy * Damp) * Step;
         Off += OffBy * Step;
+        // Keep the attachment taut without throwing away motion along the hem.
+        // Project each substep, so a long frame cannot store a large outward kick.
+        if (Off.SizeSquared() > Most * Most)
+        {
+            const FVector Outward = Off.GetSafeNormal();
+            Off = Outward * Most;
+            OffBy -= Outward * FMath::Max(0., FVector::DotProduct(OffBy, Outward));
+        }
     }
-    if (Off.SizeSquared() > Most * Most) { Off = Off.GetClampedToMaxSize(Most); OffBy *= .5; }
 }
 
 /** Takes somebody up. False when he is no figure of ours. */
@@ -345,14 +352,28 @@ bool UPalmClothFolds::Live(FWears& Each, float Seconds, float Dt, float Deep, fl
         const FVector Hem = Shown(Each.Hem.Off) * (Each.On * Sways);
         Its[12] = float(Hem.X); Its[13] = float(Hem.Y); Its[14] = float(Hem.Z);
         const FVector Ahead = Stands.TransformVectorNoScale(Front);
+        // Share the open space between the two trouser legs. Use the same
+        // point on each shin as the lag calculation, in world centimetres.
+        const auto Shin = [&](EBone Knee, EBone Foot)
+        {
+            return Stands.TransformPosition((At(Knee) + At(Foot) * 2.) / 3.);
+        };
+        const FVector Shins[2] = { Shin(CalfL, FootL), Shin(EBone(CalfL + 1), EBone(FootL + 1)) };
+        const FVector Across(Shins[1].X - Shins[0].X, Shins[1].Y - Shins[0].Y, 0.);
+        const double Gap = Across.Size();
+        const FVector TowardRight = Gap > .01 ? Across / Gap : FVector::ZeroVector;
+        const double InwardRoom = FMath::Max(0., (Gap - 13.) * .5);
         for (int32 I = 0; I < 2; ++I)
         {
             // Arms swing to and fro, so it is enough to know how far a sleeve is behind along the way he looks.
             Each.Cuff[I].Swing(Stands.TransformPosition(At(EBone(HandL + I))), Stirs * .25, Dt, 150., 8., .0042, 5.);
             Its[10 + I] = float(FVector::DotProduct(Shown(Each.Cuff[I].Off), Ahead)) * Each.On * Sways;
             FHangs& Leg = Each.Leg[I];
-            Leg.Swing(Stands.TransformPosition((At(EBone(CalfL + I)) + At(EBone(FootL + I)) * 2.) / 3.), Stirs * .2, Dt, 260., 12., .0042, 4.5);
-            const FVector Off = Shown(Leg.Off) * (Each.On * Sways);
+            Leg.Swing(Shins[I], Stirs * .2, Dt, 260., 12., .0042, 4.5);
+            FVector Off = Shown(Leg.Off) * (Each.On * Sways);
+            const FVector Inward = I ? -TowardRight : TowardRight;
+            Off -= Inward * FMath::Max(0., FVector::DotProduct(Off, Inward) - InwardRoom);
+            Off *= FMath::SmoothStep(0., 4., Gap);
             Its[20 + I * 2] = float(Off.X);
             Its[21 + I * 2] = float(Off.Y);
         }

@@ -2,7 +2,7 @@
 import math
 import numpy as np
 from volt_cockpit import bridge, wheel
-from volt_mesh import (X,Y,Z, norm, lerp, FLOCK,WINDOW,METAL,SEAT,CARPET,
+from volt_mesh import (X,Y,Z, norm, lerp, scaled, FLOCK,WINDOW,METAL,SEAT,CARPET,
                        TREAD,BRIGHT,GRAPHITE,INSERT,SCREEN,PIANO,PAINT,LIGHT,BRAKE,DRL,
                        SIGNAL,CALIPER,DISC,BLACK,PIPING,HUD,ALLOY,ASSIST)
 
@@ -30,14 +30,25 @@ def wheels(t):
         for dist in (-.53,0.,.53):
             t.ring(BLACK,c+axis*dist*h,X*(rad-.31),Z*(rad-.31),.30,40,4,lod=1)
         if t.truck:
-            # Split tread shoulders with alternating sipes.
-            for j,a in enumerate(np.linspace(0.,math.tau,42,endpoint=False)):
-                r=X*math.cos(a)+Z*math.sin(a)
-                along=norm(np.cross(axis,r))
-                for off in (-1.,1.):
-                    p=norm(axis*.95+along*(.26 if j%2 else -.19)*off)
-                    t.box(BLACK,c+r*(rad-2.38)+axis*off*8.4,(5.23,2.76,2.18),
-                          frame=(p,np.cross(r,p),r),lod=0)
+            # Lug tops follow the rolled shoulder of the tyre. The inner
+            # ends sink into the lathe and the outer edge tapers into it.
+            for sign in (-1.,1.):
+                d=np.array([.235,.406,.612,.742,.877,.941,.984])
+                shoulder=np.interp(d,[.23,.30,.64,.88,1.],[0.,0.,-.39,-1.55,-4.])
+                radii=rad+shoulder+np.array([-.22,.24,.38,.425,.44,.23,-.12])
+                for j in range(56):
+                    a=j*math.tau/56.
+                    s=1. if j%2 else -1.
+                    phase=a+sign*(np.array([-.007,-.01,-.018,-.011,.009,.017,.02])+.009*s)
+                    hx=.041+np.array([-.015,0.,.002,-.003,.003,0.,-.01])
+                    phi=phase[:,None]+hx[:,None]*np.array([[-1.,-.816,.858,1.]])
+                    r=radii[:,None]+np.array([[-.57,.0,.0,-.56]])
+                    p=c+(X*np.cos(phi[:,:,None])+Z*np.sin(phi[:,:,None]))*r[:,:,None]+axis*(d[:,None,None]*sign*h)
+                    t.grid(BLACK,p,X*math.cos(a)+Z*math.sin(a)+axis*sign*.65,lod=0)
+                    # A short groove in every other shoulder lug.
+                    if j%2==0:
+                        groove=np.array([lerp(u[1],u[2],v) for u,v in zip(p[2:6],[.36,.54,.49,.39])])
+                        t.tube(GRAPHITE,groove,.092,4,lod=0)
         lathe(GRAPHITE,[(-h*.9,rim),(h*.93,rim),(h*.96,rim-1.2)])
         lathe(BRIGHT if t.su else GRAPHITE,[(h*.92,rim+.45),(h*1.01,rim),(h*1.01,rim-.72),(h*.88,rim-1.5)],1)
         t.ring(GRAPHITE,c+axis*h,X*(rim+2.2),Z*(rim+2.2),.39,44,4,lod=1)
@@ -46,45 +57,14 @@ def wheels(t):
         t.rod(DISC,c,c+axis*(h*.28),rim*.78,36)
         lathe(METAL,[(h*.30,rim*.78),(h*.30,rim*.64)],1,axis)
         t.rod(ALLOY,c+axis*(h*.26),c+axis*(h*.87),6.6,18)
-        # Three different wheel silhouettes: tessellated shield, Y spokes, swept vanes.
-        count=6 if t.truck else 5 if t.su else 10
+        # Three different wheel silhouettes: split pickup, Y spokes, swept vanes.
+        count=7 if t.truck else 5 if t.su else 10
         for i in range(count):
             a=i*math.tau/count
             def pol(q,r,d):return c+(math.cos(q)*X+math.sin(q)*Z)*r+d*h*axis
             if t.truck:
-                # Forged six lug terrain wheel. Chamfer each spoke and leave
-                # real openings between the hub and rim.
-                for q in (-1,1):
-                    corners=[pol(a+q*w,r,d) for w,r,d in [(.087,7.2,.983),(.052,15.,1.097),
-                              (.117,24.7,1.078),(.328,25.6,1.046),(.29,16.,1.043),(.43,8.,.94)]]
-                    t.panel(ALLOY,corners,axis)
-                    mid=np.mean(corners,axis=0)
-                    for j in range(len(corners)):
-                        u,v=corners[j],corners[j-1]
-                        u1,v1=(u-mid)*1.095+mid-axis*.73,(v-mid)*1.095+mid-axis*.73
-                        t.quad(GRAPHITE,u,v,v1,u1,axis+norm((u+v)*.5-mid))
-                        t.quad(BLACK,u1,v1,v1-axis*3.1,u1-axis*3.1,norm((u+v)*.5-mid))
-                    t.rod(GRAPHITE,corners[1]+axis*.12,corners[2]+axis*.12,.22,5,lod=1)
-                if i==0:
-                    t.rod(GRAPHITE,c+axis*h*.62,c+axis*h*.994,10.41,12)
-                    t.ring(ALLOY,c+axis*h*1.001,X*9.8,Z*9.8,.61,12,5,lod=1)
-                    t.ring(BLACK,c+axis*h*1.003,X*31.37,Z*31.37,.312,48,5,lod=1)
-                    t.rod(PIANO,c+axis*h*.998,c+axis*h*1.01,8.1,24)
-                t.rod(BLACK,pol(a,6.35,.98),pol(a,6.35,1.065),1.62,12)
-                t.rod(ALLOY,pol(a,6.35,1.05),pol(a,6.35,1.072),1.47,9,lod=1)
-                t.rod(METAL,pol(a,6.35,1.07),pol(a,6.35,1.106),1.11,6,lod=1)
-                t.rod(PIANO,pol(a,6.35,1.106),pol(a,6.35,1.11),.55,6,lod=0)
-                # Short broad fins link the two prongs to a recessed lug pocket.
-                centre=[pol(a+q,r,d) for q,r,d in
-                    [(-.33,8.6,1.01),(-.243,14.83,1.079),(0.,18.1,1.12),(.243,14.83,1.079),(.33,8.6,1.01)]]
-                t.panel(ALLOY,centre,axis)
-                t.rod(GRAPHITE,centre[0],centre[1],.38,5,lod=1)
-                t.rod(BLACK,centre[-1],centre[-2],.39,5,lod=1)
-                # Alternating radial ribs on the shoulder; no floating tread.
-                for j in range(7):
-                    b=a+j*math.tau/42
-                    u,v=pol(b,33.,.975),pol(b+.037,38.,1.0)
-                    t.rod(BLACK,u,v,.57,5,lod=0)
+                from volt_fittings import splits
+                splits(t,c,axis,h,a)
             else:
                 from volt_fittings import forged
                 forged(t,c,side,h,rim,a)
@@ -136,17 +116,69 @@ def chair(t,x,y,z,rear):
         t.ellipsoid(INSERT,p+X*12.-Z*.69,(20.,15.2,1.27),n=16,h=8,k=.58)
         t.box(FLOCK,back-forward*5.,(3.1,20.,27.4),frame=frame,rounding=2.)
     for side in (-1.,1.):
-        at=lean+Y*side*19.9+forward*5.
-        t.ellipsoid(SEAT,at+up*30.,(7.4,6.1,26.),frame=frame,n=14,h=8,k=.66)
+        at=lean+Y*side*19.9+forward*(5. if rear else 4.36)
+        if rear:
+            t.ellipsoid(SEAT,at+up*30.,(7.4,6.1,26.),frame=frame,n=14,h=8,k=.66)
+        else:
+            # The wing narrows into the yoke instead of ending in a ball.
+            # Fold it towards the seat centre at shoulder height.
+            a=np.linspace(0.,math.tau,21)[None,:]
+            height=np.linspace(-1.46,1.49,17)[:,None]
+            z=30.+scaled(np.sin(height),.707)*25.76
+            q=np.clip((z-33.)/23.,0.,1.)
+            rad=np.cos(height)**.684
+            u=7.16*rad*scaled(np.cos(a),.672)-q*q*(2.13 if t.su else 2.98)
+            v=(5.69 if t.truck else 5.52)*rad*scaled(np.sin(a),.677)-q*q*(2.71 if t.truck else 3.63)
+            ring=at+forward*u[:,:,None]+side*Y*v[:,:,None]+up*z[:,:,None]
+            uv=np.stack(np.broadcast_arrays(a*6.12,z),axis=-1)/14.4
+            ns=norm(np.cross(np.gradient(ring,axis=1),np.gradient(ring,axis=0)))*side
+            t.grid(SEAT,ring,ns,normal=ns,uv=uv,reduce=(2,2))
+            for i,end in [(0,-1.),(-1,1.)]:t.panel(SEAT,ring[i,:-1],up*end)
+            t.tube(INSERT,ring[:,3]+ns[:,3]*.037,.141,5,axis=Y,lod=1)
+            t.tube(FLOCK,ring[:,8]+ns[:,8]*.011,.116,5,axis=Y,lod=1)
         t.ellipsoid(SEAT,p+Y*side*20.+X*11.2-Z*4.21,(23.,4.7,7.2),n=14,h=8,k=.73)
         if not rear:
-            t.tube(PIPING,[at+forward*6.+up*d for d in (9.,16.,33.,51.)],.34,5,lod=1)
-            t.rod(PIPING,p+Y*side*17.5+X*4.+Z*1.8,p+Y*side*17.5+X*30.+Z*1.5,.28,5,lod=1)
+            t.tube(INSERT,ring[:,0]+ns[:,0]*.015,.148,5,axis=Y,lod=1)
+            t.rod(INSERT,p+Y*side*17.5+X*4.+Z*1.8,p+Y*side*17.5+X*30.+Z*1.5,.28,5,lod=1)
             t.box(BLACK,p+Y*side*27.2+X*1.-Z*3.,(2.21,1.94,6.5),lod=1)
             t.box(BRAKE,p+Y*side*27.2+X*1.+Z*3.7,(1.5,1.6,.58),lod=0)
         t.rod(BRIGHT,lean+Y*side*6.4+up*58.,lean+Y*side*6.4+up*66.,.73,6,lod=1)
     rest=lean+up*(63 if rear else 68)
-    t.ellipsoid(SEAT,rest,(6.9,13.7,10.8 if not rear else 9.),frame=frame,k=.6,n=18,h=8)
+    if rear:
+        t.ellipsoid(SEAT,rest,(6.9,13.7,9.),frame=frame,k=.6,n=18,h=8)
+    else:
+        # Wrapped head restraint with a welt where the crown meets the
+        # side panels. The shoulders and the contact face retain their fit.
+        height=10.8
+        half=13.7
+        k=.54 if t.truck else .585 if t.su else .56
+        t.ellipsoid(SEAT,rest,(6.9,half,height),frame=frame,k=k,n=28,h=14)
+        theta=np.linspace(0.,math.tau,49)
+        for offset in (-1.,1.):
+            f=.818*offset
+            scale=(1.-abs(f)**(2./k))**(k*.5)
+            ring=rest+Y*half*f+scale*(
+                forward*7.055*scaled(np.cos(theta)[:,None],k)+up*10.91*scaled(np.sin(theta)[:,None],k))
+            t.tube(FLOCK,ring,.103,5,lod=1,loop=True,axis=Y)
+            # Top stitch on the welt follows arc length, not ellipse angle.
+            arc=np.r_[0.,np.cumsum(np.linalg.norm(np.diff(ring,axis=0),axis=-1))]
+            def sew(d):
+                p=np.array([np.interp(d,arc,v) for v in ring.T])-Y*.262*offset
+                return p+norm(p-rest-Y*half*f)*.025
+            for d in np.arange(.1,arc[-1]-.76,.942):
+                t.rod(INSERT,sew(d),sew(d+.562),.075,4,lod=0,cap=False)
+        # Separate satin backing and flush map pocket with rolled upper
+        # binding and a fine reveal; nothing extends into the next row.
+        backplate=back-forward*8.14-up*8.32
+        t.box(GRAPHITE,backplate,(.49,17.46,14.72),frame=frame,rounding=.42,lod=1)
+        t.box(FLOCK,backplate-forward*.47-up*.17,(.27,17.12,14.22),frame=frame,rounding=.19,lod=1)
+        t.rod(BLACK,backplate+up*13.8-Y*17.,backplate+up*13.8+Y*17.,.51,6,lod=1)
+        t.rod(INSERT,backplate+up*13.1-Y*16.7-forward*.73,backplate+up*13.1+Y*16.7-forward*.73,.14,6,lod=0)
+        # Dark trim caps on the shoulder shell meet the vertical seam.
+        for sg in (-1.,1.):
+            cap=back-forward*8.066+up*16.
+            t.tube(GRAPHITE,[cap+sg*Y*z+up*h for z,h in [(19.,-7.),(19.,7.),(18.4,9.34),(15.2,11.04),(3.4,11.04)]],.251,5,lod=1)
+            t.rod(INSERT,back-forward*8.23+up*16.+Y*sg*3.,back-forward*8.23+up*16.+Y*sg*12.,.186,6,lod=1)
     for j in range(5):
         base=back+forward*8.05+up*(j-2)*8.3
         t.rod(SEAT,base-Y*15.,base+Y*15.,.4,5,lod=1)

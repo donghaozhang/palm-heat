@@ -510,7 +510,8 @@ void UPalmCarSignals::Tick(float DeltaSeconds)
         const float Outside = bWithin ? Close->Outside(*V, Eye) : 1.f;
         // Close by one sees the lamps of the others shine themselves; a glow there would be a white ball on their paint. It grows with the distance.
         static const FName Integrated(TEXT("PalmIntegratedOptics"));
-        const float BrakeHalo = V->ActorHasTag(Integrated) ? FMath::SmoothStep(820.f, 1980.f, float(FMath::Sqrt(Off2))) : 1.f;
+        static const FName Electric(TEXT("PalmEV"));
+        const float BrakeHalo = (V->ActorHasTag(Integrated) || V->ActorHasTag(Electric)) ? FMath::SmoothStep(820.f, 1980.f, float(FMath::Sqrt(Off2))) : 1.f;
         const float Grown = BrakeHalo * Outside * (V == His ? FMath::Lerp(OwnSize, 1.f, Far) : FMath::SmoothStep(700.f, 2200.f, float(FMath::Sqrt(Off2))));
         if (Entry.bBrakes && Halo > 0.f && Grown > .05f && Off2 < HaloNearby * HaloNearby)
             for (const float Side : {-1.f, 1.f})

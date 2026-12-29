@@ -76,6 +76,12 @@ public:
     static bool IsHydrant(const UPrimitiveComponent* Part);
     /** Before a car moves its body by itself: takes the hop of a blast out of it again, or the hop would be added to itself. */
     static void PutBack(const AActor& Car);
+    /** And the other way round: the body goes back at once to where the picture has it. For whoever gets in or out, who stands beside the car one sees. */
+    static void LayNow(const AActor& Car);
+    /** A blast has thrown its body up and it has not come to rest: that takes a second at most, and nobody gets in or out meanwhile. */
+    static bool InAir(const AActor& Car);
+    /** From where the body of a car is just now to where the next picture has it, in the world. Nothing at all unless it has been put back. */
+    static FTransform Owed(const AActor& Car);
     /** What a blast throws out in place of the sparks of the pack, which are white and violet nearly until they die: hot metal, yellow at first and red at
         the end. Size as for UPalmPuffs::Blast. Drop: how high it is above the ground, less than 0 when that is not known. */
     void Embers(const FVector& At, float Size, float Drop);
@@ -132,6 +138,10 @@ private:
         bool bEngineBehind = false, bLaid = false;
         FVector PressWay = FVector::ZeroVector, PressAt = FVector::ZeroVector;
         float Deep = 0.f, Pressed = 0.f;
+        // Struck while somebody gets in or out: how far the body is drawn into its dent stays as it was until he is done. Then it eases over to where it belongs by now.
+        FVector Kept = FVector::ZeroVector;
+        float KeptFor = 0.f, KeptEase = 0.f;
+        bool bKept = false;
         FTransform Base = FTransform::Identity, Laid = FTransform::Identity;
         int32 Steam = 0, Smoke = 0;
         TWeakObjectPtr<UDecalComponent> Puddle;
@@ -191,6 +201,13 @@ private:
     void GroundRound(const FVector& At, FGround& Out, const FVector& Ahead = FVector::ZeroVector) const;
     FHurt* Of(AActor* Car, USceneComponent* Model, const FVector& Size);
     void Hop(FHurt& H, USceneComponent& Model, float Dt);
+    static bool Leans(const FHurt& H);
+    static bool Boards(const FHurt& H);
+    static FVector Shift(const FHurt& H);
+    static void Keep(FHurt& H);
+    static void Turn(FHurt& H, const FVector& Way, float Deep);
+    static FTransform Leant(const FHurt& H, const FTransform& From);
+    static void Lean(FHurt& H, USceneComponent& Model);
     /** Bodies are laid into their dents right after the cars have moved, before the systems that put wheels and lamps to where the car is drawn. */
     friend struct FPalmCrashLay;
     TSharedPtr<struct FPalmCrashLay> Lays;

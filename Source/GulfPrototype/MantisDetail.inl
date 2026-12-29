@@ -40,8 +40,8 @@
         else if (!Unit.LookingBack() && !Unit.Zooming() &&
             (Now-BoardAt<4.5 || (Unit.GetSpeedKmh()<1.8f && Stars==0)))
         {
-            Notice(Zh ? TEXT("W / S  前后    A / D  转向    右键  瞄准    左键  开炮    V  回正    F  停车下车") :
-                TEXT("W / S  Drive    A / D  Turn    RMB  Aim    LMB  Fire    V  Centre    F  Park & exit"),282,38,.95f);
+            Notice(Zh ? TEXT("W / S  前后    A / D  转向    空格  刹车    右键  瞄准    左键  开炮    V  回正    F  停车下车") :
+                TEXT("W / S  Drive    A / D  Turn    SPACE  Brake    RMB  Aim    LMB  Fire    V  Centre    F  Park & exit"),282,38,.95f);
         }
         if (Unit.LookingBack() || Unit.BrakingToPark()) return;
         FVector2D Pixel;

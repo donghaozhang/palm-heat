@@ -449,10 +449,16 @@ bool Assemble(UObject* Owner, FPackage& Out,const FString& Id)
         Finish.Colour=Finish.Finer.Colour=Data->Finish[Shell].Colour;
         Finish.Colour.A=Finish.Finer.Colour.A=0.f;
         Finish.Metal=Finish.Finer.Metal=Data->Finish[Shell].Metal;
-        Finish.Finer.Flake=.92f;
-        Finish.Finer.Peel=.39f;
-        Finish.Finer.Sun=.064f;
-        Finish.Dust=.038f;
+        // The cyan car has a satin clear coat and the white car a finer
+        // pearl finish. Keep the courtyard reflection off the headlamp seam.
+        const bool bBlue=Id==TEXT("SU7");
+        Finish.Clear=Finish.Finer.Clear=bBlue ? .139f : .102f;
+        Finish.Low=Finish.Finer.Low=bBlue ? .37f : .33f;
+        Finish.High=Finish.Finer.High=bBlue ? .54f : .49f;
+        Finish.Flake=Finish.Finer.Flake=bBlue ? .69f : .56f;
+        Finish.Finer.Peel=bBlue ? .22f : .19f;
+        Finish.Finer.Sun=.033f;
+        Finish.Dust=.029f;
         Finish.bGaps=false;
     }
     else PalmCabin::Dress(Owner,Materials);
@@ -470,7 +476,21 @@ bool Assemble(UObject* Owner, FPackage& Out,const FString& Id)
             if (Id!=TEXT("Cybertruck")) Lay(Shell,Spray(Coat,Owner,Finish,Piece.Pivot,Dust,Gaps));
             Lay(Gloss,Spray(Coat,Owner,Black,Piece.Pivot,Dust,nullptr));
         }
-        if (K<3 && Clear) Lay(Pane,Glaze(Clear,Owner,K==0 ? 0.f : K==1 ? -1.f : 1.f));
+        if (K<3 && Clear)
+        {
+            auto* const Glazing=Glaze(Clear,Owner,K==0 ? 0.f : K==1 ? -1.f : 1.f);
+            if (bEV && Glazing)
+            {
+                // On raked screens the shader adds its own Fresnel term.
+                // Reduce the base veil on the windscreen only, retaining
+                // the material's wet, cracks, and inner-surface treatment.
+                const bool bPickup=Id==TEXT("Cybertruck");
+                const float Density=K==0 ? (bPickup ? .164f : .123f) : (bPickup ? .378f : .331f);
+                Glazing->SetScalarParameterValue(TEXT("Clear"),Density);
+                Glazing->SetVectorParameterValue(TEXT("Tint"),FLinearColor(.0065f,.011f,.014f,1.f));
+            }
+            Lay(Pane,Glazing);
+        }
         if (!bEV && (K==1 || K==2)) Lay(PalmCabin::DoorFinish,PalmCabin::DoorCard());
         if (!bEV && (K==5 || K==6)) for (const uint32 Each : {PalmCabin::TyreWall,PalmCabin::TyreTread}) Lay(int32(Each),PalmCabin::RearRubber(Each));
         if (K>=3 && K<7 && bWheels && Paint) Lay(21,Spray(Paint,Owner,Spoke,FVector::ZeroVector,Dust,nullptr));

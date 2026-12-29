@@ -1,19 +1,23 @@
 #include "PalmRide.h"
 
+#include "PalmDoorAjar.h"
 #include "PalmMapBeachFleet.h"
 #include "PalmRideSpring.h"
 #include "PalmSkid.h"
 #include "PalmSound.h"
 #include "PalmVehicle.h"
 #include "Camera/PlayerCameraManager.h"
+#include "Components/BoxComponent.h"
 #include "Components/PoseableMeshComponent.h"
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Engine/OverlapResult.h"
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformTime.h"
+#include "TimerManager.h"
 
 static_assert(int32(FPalmRideWheel::Climbs) == 26, "PalmRide::Broad and the wheel mean the same kerb");
 
@@ -226,6 +230,14 @@ struct FPalmRideState
     bool bFlat = false;
     bool bDraw = true, bDrawnStill = false;
     bool bSports = false, bLocked = false;
+    float Lies = 0.f;                       // for how long it has lain on another car, no wheel on the ground
+    FVector Kept = FVector::ZeroVector;     // where it was left standing without a driver,
+    float Keeps = 0.f;                      // and how long it has been within 2 cm of that
+    double Stepped = 0.;                    // when it was last awake
+    struct FBears { TWeakObjectPtr<UPrimitiveComponent> What; FTransform At; };
+    TArray<FBears> Bears;                   // the cars it lies on while it sleeps, and where they stood then
+    FTimerHandle Wakes;                     // looks whether they still do
+    bool bBorne = false;
     float Burn = 0.f, Burnt = 0.f;          // how hard the rear wheels spin on the spot, 0 to 1, and for how long
     float Hot = 0.f;                        // for so long the tyres still smoke from it
     float Looks = 0.f;                      // when it looks again whether it drives on sand
@@ -249,6 +261,14 @@ bool FPalmRide::Catches(const APalmVehicle& V)
 float FPalmRide::Foot(APalmVehicle& V, float Pedal, float Along, float Dt)
 {
     FPalmRideState* const S = V.Ride.Get();
+    if (S && S->bLaid && V.Driver && On(V) && !V.IsBoarding())
+    {
+        // It lies on another car and no wheel has a road to pull at. What turns scrapes along what is under it, at a walking pace, and so it gets down again.
+        const auto& Under = S->Ground.bUnder;
+        S->Lies = !Under[0] && !Under[1] && !Under[2] && !Under[3] && FMath::Abs(V.VerticalSpeed) < 40.f ? S->Lies + Dt : 0.f;
+        if (S->Lies > .3f && FMath::Abs(Pedal) > .1f && Along * FMath::Sign(Pedal) < 120.f)
+            V.Road.Velocity += V.GetActorForwardVector().GetSafeNormal2D() * (Pedal * 200.f * Dt);
+    }
     if (!S || !Catches(V)) return Pedal;
     if (Pedal > -.1f) S->Pause = 0.f;
     else if (Along > 60.f) S->Pause = .35f;         // he brakes: when the car stands it takes a moment to change into reverse, and in that moment the nose comes up
@@ -514,7 +534,65 @@ void FPalmRide::Step(APalmVehicle& V, float Dt)
     if (FMath::Abs(Off) > Strays) { S.Body.Z += FMath::Clamp(Off, -Strays, Strays) - Off; S.Body.Rise = V.VerticalSpeed; }
 
     S.Stood = Speed.SizeSquared() < 1. ? S.Stood + Dt : 0.f;
-    if (S.Stood > 8.f && !S.Body.IsStill()) S.Body.Rest(S.Tune, S.Ground);          // jammed somewhere: enough of it
+    // Jammed somewhere, held by its box and not by its springs: enough of it. It stays just as one has seen it all the while.
+    const auto Stay = [](FPalmRideBody& B) { B.AimZ = B.Z; B.AimNod = B.Nod; B.AimLean = B.Lean; B.Rise = B.NodRate = B.LeanRate = 0.f; };
+    if (S.Stood > 8.f && !S.Body.IsStill()) Stay(S.Body);
+    // Left standing it goes to sleep twelve seconds after it last got anywhere, whatever still trembles in it. Woken up it has them all again:
+    // a light push would otherwise be taken from it in the very next step.
+    if (const double Now = World->GetTimeSeconds(); Now - S.Stepped > 1.5 * World->GetDeltaSeconds()) { S.Keeps = 0.f; }
+    S.Stepped = World->GetTimeSeconds();
+    if (V.Driver || V.IsBoarding() || !V.Route.IsEmpty() || V.bPatrolUnit || V.bResponding || V.Road.Crash.bActive || FVector::DistSquared(P, S.Kept) > 4.) { S.Kept = P; S.Keeps = 0.f; }
+    else if ((S.Keeps += Dt) > 12.f)
+    {
+        const float Steer = V.Road.SteerAngle;
+        V.Road.ResetMotion();
+        V.Road.SteerAngle = Steer;
+        V.VerticalSpeed = 0.f;
+        if (!S.Body.IsStill()) Stay(S.Body);
+        S.Stood = FMath::Max(S.Stood, 1.f);
+    }
+    // Asleep on another car it would stay up in the air when that one is driven off. While it sleeps somebody looks ten times a second whether what bears it is still there.
+    const auto& Wheels = S.Ground.bUnder;
+    const bool bBorne = !V.Driver && !V.IsBoarding() && !(Wheels[0] && Wheels[1] && Wheels[2] && Wheels[3]) && S.Rests();
+    if (bBorne != S.bBorne)
+    {
+        S.bBorne = bBorne;
+        S.Bears.Reset();
+        World->GetTimerManager().ClearTimer(S.Wakes);
+        if (bBorne)
+        {
+            FCollisionQueryParams Others(SCENE_QUERY_STAT(PalmRideBears), false, &V);
+            TArray<FOverlapResult> Met;
+            const FVector Boxed = V.Hull->GetScaledBoxExtent();
+            World->OverlapMultiByChannel(Met, Car.TransformPosition(FVector(0., 0., -4.)), Car.GetRotation(), ECC_Pawn, FCollisionShape::MakeBox(FVector(Boxed.X - 2., Boxed.Y - 2., Boxed.Z)), Others);
+            for (const FOverlapResult& One : Met)
+                if (UPrimitiveComponent* What = One.GetComponent(); What && What->Mobility == EComponentMobility::Movable && !Cast<ACharacter>(What->GetOwner()))
+                    S.Bears.Add({What, What->GetComponentTransform()});
+        }
+        if (S.Bears.Num() > 0)
+            World->GetTimerManager().SetTimer(S.Wakes, FTimerDelegate::CreateWeakLambda(&V, [&V]
+            {
+                FPalmRideState* const Is = V.Ride.Get();
+                if (!Is || V.IsActorTickEnabled()) return;          // awake it sees to itself
+                bool bGone = false;
+                for (const FPalmRideState::FBears& One : Is->Bears)
+                {
+                    const UPrimitiveComponent* const What = One.What.Get();
+                    bGone |= !What || !What->IsCollisionEnabled() || FVector::DistSquared(What->GetComponentLocation(), One.At.GetLocation()) > 1. || What->GetComponentQuat().AngularDistance(One.At.GetRotation()) > .01;
+                }
+                const bool bTaken = V.IsHidden() || !V.GetActorEnableCollision() || FVector::DistSquared(V.GetActorLocation(), Is->At) > 4.;        // put away or put elsewhere: whoever did that wakes it
+                if (!bGone && !bTaken) return;
+                Is->bBorne = false;
+                Is->Bears.Reset();
+                if (!bTaken)
+                {
+                    Is->Stood = Is->Keeps = 0.f;
+                    V.SetActorTickEnabled(true);
+                    UE_LOG(LogTemp, Display, TEXT("PALM_RIDE wakes id=%s"), *V.ModelId);
+                }
+                V.GetWorldTimerManager().ClearTimer(Is->Wakes);
+            }), .1f, true);
+    }
     S.At = P; S.Speed = Speed;
     if (V.WantsOutUntil < 0.) { S.Hush = 0.f; S.Asked = -1.; }
     if (V.Driver) Tell(V, S, Dt, Along, Across);
@@ -826,6 +904,11 @@ bool FPalmRide::Calm(APalmVehicle& V, float Dt)
         }
         S->Sat = Sat; S->SatAt = Now;
     }
+    // The box is held, and with it a car that lies on another one or hangs over an edge: what it lies on the wheels do not feel, and on two of them it would
+    // fall over while the box stays where it is. It neither falls nor turns now. When it is let go it goes on from here (Step).
+    int32 Down = 0;
+    for (const bool bUnder : S->Ground.bUnder) Down += bUnder;
+    if (Down < 3) { S->Body.Rise = S->Body.NodRate = S->Body.LeanRate = 0.f; S->Rocks = 0.f; return false; }
     S->Rocks = FMath::Max(0.f, S->Rocks - Total);
     if (S->Rests()) return false;
     S->Stood += Total;
@@ -872,6 +955,16 @@ void FPalmRide::Door(APalmVehicle& V, float Side, float Open)
     if (FPalmRideState* const S = V.Ride.Get()) { S->Doors[Side < 0.f ? 0 : 1] = Open; S->DoorsAt = GFrameCounter; }
 }
 
+bool FPalmRide::ShutIn(const APalmVehicle& V)
+{
+    // In the frame in which it begins his figure is put into the seat for once, and the doors have not moved yet. No way in has him sit before half of it is over.
+    if (V.BoardingPhase != APalmVehicle::EBoardingPhase::Enter || V.GetBoardingProgress() <= .5f) return false;
+    if (!V.PackRow && V.ModelId == TEXT("Cabana")) return false;            // that one is open at the top
+    const FPalmRideState* const S = V.Ride.Get();
+    if (!S || S->Sat <= .5f) return false;
+    for (const UStaticMeshComponent* const Leaf : {V.LeftDoor.Get(), V.RightDoor.Get()}) if (!Leaf || PalmDoorAjar::Of(*Leaf) > .02f) return false;
+    return true;
+}
 /** One of the doors has fallen shut since the last frame. Only then one knows: while his way in or out is planned they are moved to and fro. */
 void FPalmRide::Shut(APalmVehicle& V, FPalmRideState& S)
 {

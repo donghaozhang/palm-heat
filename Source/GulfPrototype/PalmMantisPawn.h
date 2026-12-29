@@ -9,6 +9,15 @@
 struct FPalmMantisParts;
 struct FPalmRiftTank;
 class AGulfCharacter;
+
+// One drive, one handover. The temporary driving pawn is destroyed as
+// soon as the parked hull has taken its place, before observers tick.
+struct FPalmMantisPark
+{
+    TWeakObjectPtr<ACharacter> OnFoot;
+    FVector ParkedAt = FVector::ZeroVector;
+    FVector LandedAt = FVector::ZeroVector;
+};
 class UInstancedStaticMeshComponent;
 
 // Temporary driving state for the one Mantis at the armory. Possession goes
@@ -29,6 +38,7 @@ public:
     virtual bool IsTracked() const override { return true; }
     virtual float TakeDamage(float Amount, const FDamageEvent& Event, AController* By, AActor* Causer) override;
     float Charge() const;
+    TSharedPtr<const FPalmMantisPark> ObserveParking() const { return Parking; }
     bool BrakingToPark() const { return bParking; }
     bool Zooming() const { return bScope && !bRear; }
     bool LookingBack() const { return bRear; }
@@ -48,6 +58,7 @@ public:
     FString Status() const;
 
 private:
+    TSharedPtr<FPalmMantisPark> Parking;
     TSharedPtr<FPalmRiftTank> Stand;
     PalmCrawler::FDrive Transmission;
     static constexpr double Belly = 112.;

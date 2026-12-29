@@ -13,6 +13,8 @@ struct FPalmBeachCarState
     int32 Blows = 0;
     int32 Crashes = 0;
     double LastLine = -10.;
+    double TankAt = -10.;
+    float TankInto = 0.f;
     double LeanFrom = -10., LeanLast = -10.;
     bool bGaveWay = false;
 };
@@ -29,6 +31,8 @@ struct FPalmBeachCar
     static FVector Park(APalmVehicle& Vehicle, float Dt, const FVector& Forward, float RearContact);
 
     static void Met(APalmVehicle& Vehicle, const FHitResult& Hit);
+
+    static void Tank(const APalmVehicle& Vehicle, const FHitResult& Hit);
 
     static bool CrashFeedback(const UWorld* World);
 };

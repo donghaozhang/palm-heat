@@ -11,6 +11,7 @@
 #include "CollisionQueryParams.h"
 #include "Engine/HitResult.h"
 #include "PalmModel.h"
+#include "Components/BoxComponent.h"
 #include "Components/SpotLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -60,19 +61,47 @@ UStaticMeshComponent* Place(AActor& Holder, UStaticMesh* Shape, const FTransform
     return Part;
 }
 
+/** A wall for the camera and for nothing else: people, rounds, grenades and the walkers' paths go through. Its own type is the camera
+    channel too, because a query by object type (the level's, or all of them) does not ask for the responses. Low and High: right, up, towards the street. */
+void LensWall(AActor& Holder, const FTransform& Frame, const FVector& Low, const FVector& High)
+{
+    const FVector Mid=(Low+High)*.5, Half=(High-Low)*.5;
+    UBoxComponent* Wall = NewObject<UBoxComponent>(&Holder, NAME_None, RF_Transient);
+    Holder.AddInstanceComponent(Wall);
+    Wall->SetMobility(EComponentMobility::Movable);
+    Wall->SetupAttachment(Holder.GetRootComponent());
+    Wall->SetBoxExtent(FVector(Half.Z,Half.X,Half.Y), false);
+    Wall->SetRelativeTransform((FTransform(Local(Mid.X,Mid.Y,Mid.Z))*Frame).GetRelativeTransform(Holder.GetActorTransform()));
+    Wall->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+    Wall->SetCollisionObjectType(ECC_Camera);
+    Wall->SetCollisionResponseToAllChannels(ECR_Ignore);
+    Wall->SetCollisionResponseToChannel(ECC_Camera, ECR_Block);
+    Wall->SetGenerateOverlapEvents(false);
+    Wall->SetCanEverAffectNavigation(false);
+    Wall->SetHiddenInGame(true);
+    Wall->RegisterComponent();
+}
+
 void Lamp(AActor& Holder, const FTransform& Frame, const FVector& From, const FVector& To,
-          FLinearColor Tint, float Candela, float Radius, bool bFurnitureShadows = false)
+          FLinearColor Tint, float Candela, float Radius, bool bFurnitureShadows = false,
+          float Inner = 38.f, float Outer = 67.f, float Fall = 0.f)
 {
     USpotLightComponent* Light = NewObject<USpotLightComponent>(&Holder, NAME_None, RF_Transient);
     Holder.AddInstanceComponent(Light);
     Light->SetMobility(EComponentMobility::Movable);
     Light->SetupAttachment(Holder.GetRootComponent());
-    Light->SetIntensityUnits(ELightUnits::Candelas);
+    // With a Fall the light is as strong far away as near by, in lux, and only goes out at its radius. So it can stand back from a wall, light much of it, and still end inside.
+    if (Fall > 0.f)
+    {
+        Light->bUseInverseSquaredFalloff = false;
+        Light->LightFalloffExponent = Fall;
+    }
+    Light->SetIntensityUnits(Fall > 0.f ? ELightUnits::Unitless : ELightUnits::Candelas);
     Light->SetIntensity(Candela);
     Light->SetLightColor(Tint);
     Light->SetAttenuationRadius(Radius);
-    Light->SetInnerConeAngle(38.f);
-    Light->SetOuterConeAngle(67.f);
+    Light->SetInnerConeAngle(Inner);
+    Light->SetOuterConeAngle(Outer);
     Light->SetSourceRadius(17.f);
     Light->SetSpecularScale(.57f);
     Light->SetCastShadows(bFurnitureShadows);
@@ -91,6 +120,7 @@ void Lamp(AActor& Holder, const FTransform& Frame, const FVector& From, const FV
 }
 
 #include "PalmPierLounge.inl"
+#include "PalmArmoryDressing.inl"
 
 TSharedPtr<FPalmArmory> FPalmArmory::Raise(AActor& Holder, TConstArrayView<UMaterialInterface*> Skins)
 {
@@ -139,6 +169,14 @@ TSharedPtr<FPalmArmory> FPalmArmory::Raise(AActor& Holder, TConstArrayView<UMate
     const FPalmCast Lining=FPalmCast::Of(Veneer.M);
     TArray<UMaterialInterface*> Coats{PalmRangeSurface::Finish(&Holder)};
     auto* Panels=Place(Holder,Lining.Mesh(&Holder,Coats),FramePose,false,4400.f);
+    // The lining of the bays stands up to 22 cm in front of the walls that stop the camera, and the lens went into it. The street end
+    // stays back a little: a lens on its way past somebody who walks close along the lining must not be caught by it more often than before.
+    LensWall(Holder,FramePose,{131.,0.,-1440.},{176.,330.,-520.});
+    LensWall(Holder,FramePose,{131.,0.,-521.},{169.,330.,-488.});
+    LensWall(Holder,FramePose,{674.,0.,-1440.},{720.,330.,-520.});
+    LensWall(Holder,FramePose,{681.,0.,-521.},{720.,330.,-488.});
+    // And the canopy, whose underside hangs lower than its own box.
+    LensWall(Holder,FramePose,{-739.,280.,-39.5},{739.,330.,20.});
 
     // Right of the steps, off the through path. This stand has its own
     // ground contact so it never uses the higher interior floor as a datum.
@@ -262,23 +300,59 @@ TSharedPtr<FPalmArmory> FPalmArmory::Raise(AActor& Holder, TConstArrayView<UMate
         Shop->Signal[I] = Cue;
     }
     for (double R : {-1.,1.}) Mount(TEXT("W_grenade"),{60.+R*28.,225.,-712.},16.);
-    for (double R : {-451.,-398.,-345.,-41.,12.,65.})
+    const bool bDress=CVarArmoryDress.GetValueOnGameThread()!=0;
+    if (bDress)
+        for (int32 I=0; I<FDressing::Boxes().Num(); ++I)
+            Mount(TEXT("PK_ammo"),{FDressing::Boxes()[I].X,116.,FDressing::Boxes()[I].Y},37.,90.+FDressing::BoxTurn(I));
+    else for (double R : {-451.,-398.,-345.,-41.,12.,65.})
         Mount(TEXT("PK_ammo"),{R,116.,-589.},37.,90.);
     for (double R : {-302.,-97.})
         Mount(TEXT("PK_rounds"),{R,109.,-581.},26.,0.);
     const FLinearColor Warm(1.f,.79f,.57f), Cool(.62f,.86f,1.f);
     // Night exposure makes the paper and perforated board several stops
     // brighter than the pavement. Keep the rings and silhouettes legible.
-    for (double R : {-465.,-92.})
-        Lamp(Holder,FramePose,Local(R,289.,-504.),Local(R,151.,-731.),Warm,68.f,585.f);
-    Lamp(Holder,FramePose,Local(-354.,265.,-241.),Local(-592.,147.,-368.),Warm,104.f,443.f);
-    for (double D : {-184.,-374.,-565.})
-        Lamp(Holder,FramePose,Local(-499.,299.,D),Local(-657.,187.,D),Warm,56.f,388.f);
-    for (double R : {Booth-149.,Booth,Booth+149.})
-        Lamp(Holder,FramePose,Local(R,267.,-1178.),Local(R,Bull,PlateDepth),Cool,38.f,308.f);
-    for (double R : {Booth-101.,Booth+101.})
-        Lamp(Holder,FramePose,Local(R,252.,-535.),Local(R,126.,-754.),Warm,46.f,359.f);
-    Lamp(Holder,FramePose,Local(Door,263.,83.),Local(Door,8.,109.),Warm,68.f,504.f);
+    if (bDress)
+    {
+        // None of these needs a shadow to stay in the room: each ends inside the wall that it points at. The nine that light the goods stand well back and have a Fall,
+        // so that a few of them do for a whole wall. They hang in the gaps of the boards on the ceiling.
+        const bool bThrow=CVarArmoryLampShadows.GetValueOnGameThread()!=0;
+        TArray<FDressing::FHead> Heads;
+        const auto Hang=[&](const FVector& From, const FVector& To, const FLinearColor& Tint, float Candela, float Radius, bool bShadow=false, float Inner=38.f, float Outer=67.f, double Ceiling=319.5, float Fall=0.f)
+        {
+            Lamp(Holder,FramePose,Local(From.X,From.Y,From.Z),Local(To.X,To.Y,To.Z),Tint,Candela,Radius,bShadow,Inner,Outer,Fall);
+            if (Ceiling>0.) Heads.Add({From,To,Ceiling,Tint.B>.8f ? Ink::Cold : Ink::Warm});
+        };
+        // The wall behind the counter, and the one on the left. With a Fall the first number is lux on the goods, not candela.
+        Hang({-560.,276.,-174.},{-530.7,169.5,-752.},Warm,32.2f,609.5f,bThrow,11.9f,20.9f,330.3,0.71f);
+        Hang({-401.,276.,-179.},{-399.9,169.5,-752.},Warm,41.f,604.7f,bThrow,2.7f,20.8f,330.3,0.69f);
+        Hang({-275.,284.,-173.},{-250.3,162.4,-752.},Warm,40.3f,609.4f,bThrow,2.2f,22.1f,330.3,0.77f);
+        Hang({-180.,279.,-175.},{-109.1,133.6,-752.},Warm,41.8f,610.1f,bThrow,3.6f,23.6f,330.3,0.77f);
+        Hang({15.,276.,-176.},{-28.7,154.5,-752.},Warm,24.7f,607.f,bThrow,11.5f,20.7f,330.3,0.6f);
+        Hang({-114.,277.,-571.},{-690.,126.2,-548.4},Warm,43.6f,611.4f,false,15.8f,24.8f,330.3,0.73f);
+        Hang({-117.,283.,-455.},{-690.,40.8,-381.3},Warm,23.1f,607.8f,false,21.3f,33.3f,330.3,0.65f);
+        Hang({-112.,282.,-327.},{-690.,160.1,-297.2},Warm,32.5f,613.3f,false,12.5f,21.6f,330.3,0.68f);
+        Hang({-111.,282.,-195.},{-690.,136.1,-208.},Warm,31.f,614.f,false,14.8f,23.8f,330.3,0.6f);
+        for (double K : {-1.,0.,1.}) Hang({Booth+K*121.,275.,-1169.},{Booth+K*149.,106.,PlateDepth},Cool,47.f,330.f,false,27.f,38.f,328.);
+        for (double K : {-1.,1.}) Hang({Booth+K*105.,281.,-520.},{Booth+K*101.,60.,-735.},Warm,65.f,387.f,false,25.f,46.f,330.3);
+        // Inside the door, and outside it, where the canopy has its own light strip.
+        Hang({-158.,298.,-120.},{-154.,0.,-303.},Warm,28.f,420.f,false,45.f,58.f,330.3);
+        Hang({Door,263.,84.},{Door,1.,88.},Warm,104.f,419.f,false,32.f,38.f,0.);
+        Heads.Add({{550.,284.,-166.},{600.,95.,-167.},330.3,Ink::Warm});               // over the seats; the light is with them, in FLounge::Install
+        FDressing().Install(Holder,FramePose,Skins,Heads);
+    }
+    else
+    {
+        for (double R : {-465.,-92.})
+            Lamp(Holder,FramePose,Local(R,289.,-504.),Local(R,151.,-731.),Warm,68.f,585.f);
+        Lamp(Holder,FramePose,Local(-354.,265.,-241.),Local(-592.,147.,-368.),Warm,104.f,443.f);
+        for (double D : {-184.,-374.,-565.})
+            Lamp(Holder,FramePose,Local(-499.,299.,D),Local(-657.,187.,D),Warm,56.f,388.f);
+        for (double R : {Booth-149.,Booth,Booth+149.})
+            Lamp(Holder,FramePose,Local(R,267.,-1178.),Local(R,Bull,PlateDepth),Cool,38.f,308.f);
+        for (double R : {Booth-101.,Booth+101.})
+            Lamp(Holder,FramePose,Local(R,252.,-535.),Local(R,126.,-754.),Warm,46.f,359.f);
+        Lamp(Holder,FramePose,Local(Door,263.,83.),Local(Door,8.,109.),Warm,68.f,504.f);
+    }
 
     Lounge.Install(Holder,FramePose,Skins);
     UE_LOG(LogTemp,Display,TEXT("PALM_STORE built stock=%d targets=%d blockers=%d tris=%d top=%.1f low=%.1f floor=%.1f entry=%s ms=%.1f"),

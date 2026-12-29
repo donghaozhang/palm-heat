@@ -493,6 +493,8 @@ void Pole(FPalmModel& Into)
         }
 }
 
+#include "PalmShopDiscs.inl"
+
 void Outside(FPalmModel& Into, const FShop& Shop)
 {
     FPalmModel& M = Into;
@@ -519,7 +521,7 @@ void Outside(FPalmModel& Into, const FShop& Shop)
         {
             const V Foot = One + V(-30. + K * 60., 0., 0.);
             M.Box(Foot + V(0., 27., 0.), V(27., 27., 18.), I::Walnut); Crate(M, Foot + V(0., 54., 0.), V(52., 19., 36.), I::Wood);
-            for (int32 N = 0; N < 7; ++N) M.Picture(Foot + V(-1. + N % 3, 72. + N % 2, -14. + N * 4.6), 21., 15.5, P::Cover, N * 5 + K * 3 + Shop.Seed, FPalmModel::Solid, 5.);
+            PalmDiscs::Display(M,Foot,Shop.Seed,K);
         }
         Easel(M, Two, 3, -8.);
         break;

@@ -19,15 +19,28 @@ struct FWindow
 
 void Can(FPalmModel& M, const V& Foot, double R, double High, I Ink, int32 Label)
 {
-    M.Lathe(Foot, {{0.f, 0.f}, {float(R), 0.f}, {float(R), float(High)}, {float(R * .92), float(High)}, {0.f, float(High * .985)}}, 9, Ink, 1.f, .4f);
-    M.Wrap(Foot, R + .15, High * .12, High * .86, 6, P::Label, Label);
+    const float W = float(R), H = float(High);
+    // Rolled seams around a recessed lid. The print stops below the lip.
+    M.Lathe(Foot, {{W + .25f, 0.f}, {W + .25f, .48f}, {W, .69f}, {W, H - .66f},
+        {W + .26f, H - .44f}, {W + .26f, H}, {W - .77f, H}, {W - .83f, H - .4f}, {0.f, H - .4f}}, 14, Ink, 1.f, .54f);
+    M.Wrap(Foot, R + .18, .94, High - 1.16, 7, P::Pack, Label);
+    M.Pipe(Foot + V(-R * .32, High - .08, 0.), Foot + V(R * .32, High - .08, 0.), .27, I::Chrome, 1.f, 4);
 }
 
-void Bottle(FPalmModel& M, const V& Foot, double High, I Glass, I Cap)
+void Bottle(FPalmModel& M, const V& Foot, double High, I Glass, I Cap, int32 Label = INDEX_NONE)
 {
     const float H = float(High), R = H * .135f;
-    M.Lathe(Foot, {{R, 0.f}, {R, H * .6f}, {R * .38f, H * .76f}, {R * .34f, H * .95f}}, 6, Glass, 1.f, .75f);
-    M.Lathe(Foot + V(0., High * .93, 0.), {{R * .42f, 0.f}, {R * .42f, H * .07f}, {0.f, H * .072f}}, 5, Cap, 1.f, .3f);
+    if (Label == INDEX_NONE)
+    {
+        M.Lathe(Foot, {{R, 0.f}, {R, H * .6f}, {R * .38f, H * .76f}, {R * .34f, H * .95f}}, 6, Glass, 1.f, .75f);
+        M.Lathe(Foot + V(0., High * .93, 0.), {{R * .42f, 0.f}, {R * .42f, H * .07f}, {0.f, H * .072f}}, 5, Cap, 1.f, .3f);
+        return;
+    }
+    M.Lathe(Foot, {{R * .88f, 0.f}, {R, .54f}, {R, H * .54f}, {R * .87f, H * .62f},
+        {R * .44f, H * .716f}, {R * .35f, H * .77f}, {R * .35f, H * .955f}}, 10, Glass, 1.03f, .81f);
+    M.Lathe(Foot + V(0., H * .92, 0.), {{R * .42f, 0.f}, {R * .46f, H * .018f}, {R * .42f, H * .076f},
+        {R * .34f, H * .08f}, {0.f, H * .08f}}, 8, Cap, 1.06f, .45f);
+    M.Wrap(Foot, R + .12, H * .071, H * .52, 5, P::Label, Label);
 }
 
 void Television(FPalmModel& M, const V& Middle, double Half, int32 Show, I Body, bool bEars)
@@ -155,7 +168,7 @@ void Liquor(FWindow& W)
         {
             if (W.Dice.FRand() < .07f) continue;
             const int32 Of = (Kind + K / 5 * 3) % 8;
-            Bottle(M, W.At(-180. + K * 15., Up + 1.3, 19.), 29. + (K / 5 * 7 % 4) * 1.6, Glasses[Of], Caps[(K / 5 + Row) % 4]);
+            Bottle(M, W.At(-180. + K * 15., Up + 1.3, 19.), 29. + (K / 5 * 7 % 4) * 1.6, Glasses[Of], Caps[(K / 5 + Row) % 4], Of);
         }
         for (int32 K = 0; K < 5; ++K) M.Picture(W.At(-150. + K * 75., Up - 1., 28.4), 6., 2.8, P::Door, 3 + (K * 2 + Row) % 4, FPalmModel::Cut);
     }
@@ -163,9 +176,18 @@ void Liquor(FWindow& W)
     const V Cask = W.At(-138., 0., 56.);
     M.Lathe(Cask, {{17.f, 0.f}, {21.f, 14.f}, {22.f, 24.f}, {21.f, 34.f}, {17.f, 48.f}, {0.f, 48.f}}, 12, I::Wood, 1.05f, .12f);
     for (const double Up : {5., 15., 33., 43.}) M.Lathe(Cask + V(0., Up, 0.), {{float(21.6 - FMath::Abs(Up - 24.) * .17), 0.f}, {float(21.6 - FMath::Abs(Up - 24.) * .17), 2.6f}}, 12, I::Slate, 1.f, .4f);
-    Bottle(M, Cask + V(-5., 48., 2.), 31., I::BottleGreen, I::Gold); Bottle(M, Cask + V(7., 48., 4.), 29., I::Wine, I::Coal);
-    for (int32 K = 0; K < 5; ++K) M.Pack(W.At(66. + (K % 3) * 38. + (K / 3) * 19., 13. + (K / 3) * 25.4, 56.), V(17.5, 12.4, 14.), P::Label, K * 3 + 1, I::Tan);
-    for (int32 K = 0; K < 7; ++K) Bottle(M, W.At(-88. + K * 17., 0., 62. + (K & 1) * 5.), 30. + (K % 3) * 3., Glasses[(K * 3 + 1) % 8], Caps[K % 4]);
+    Bottle(M, Cask + V(-5., 48., 2.), 31., I::BottleGreen, I::Gold, 1); Bottle(M, Cask + V(7., 48., 4.), 29., I::Wine, I::Coal, 5);
+    for (int32 K = 0; K < 5; ++K) M.Pack(W.At(66. + (K % 3) * 38. + (K / 3) * 19., 13. + (K / 3) * 25.4, 56.), V(17.5, 12.4, 14.), P::Label, (K * 3 + 1) % 8, I::Tan);
+    for (int32 K = 0; K < 7; ++K) Bottle(M, W.At(-88. + K * 17., 0., 62. + (K & 1) * 5.), 30. + (K % 3) * 3., Glasses[(K * 3 + 1) % 8], Caps[K % 4], (K * 3 + 1) % 8);
+    // A narrow shelf between the back row and the bottles on the sill.
+    Shelf(M, W.At(-12., 53., 37.), 103., 7., I::Walnut);
+    for (double R : {-87., 56.}) M.Box(W.At(R, 25.85, 36.), V(1., 25.85, 2.), I::Brass);
+    for (int32 K = 0; K < 8; ++K)
+    {
+        const V PackAt = W.At(-100. + K * 25., 65.3, 37. + (K % 3 - 1) * .8);
+        M.Pack(PackAt, V(10.6, 11., 5.8), P::Label, 8 + K, K % 2 ? I::Bone : I::Tan);
+        M.Box(PackAt + V(0., 11.2, 0.), V(10.6, .23, 5.8), K % 2 ? I::Cream : I::Tan);
+    }
 }
 
 void Shoes(FWindow& W)
@@ -257,7 +279,14 @@ void Records(FWindow& W)
     {
         const double Up = 62. + Row * 36.;
         Shelf(M, W.At(0., Up - 17., 15.), 190., 6., I::Walnut);
-        for (int32 K = 0; K < 11; ++K) if (W.Dice.FRand() > .05f) M.Pack(W.At(-172. + K * 34.4, Up, 13.), V(15.4, 15.4, .6), P::Cover, W.Dice.RandRange(0, 23), I::Bone);
+        // The display is curated, with different sleeves side by side.
+        // The stock below it can have several copies of a title.
+        for (int32 K = 0; K < 11; ++K)
+        {
+            const V Sleeve = W.At(-172. + K * 34.4, Up - .30, 13. + .45 * ((Row + K) % 3));
+            M.Pack(Sleeve, V(15.4, 15.4, .6), P::Cover, (Row * 11 + K) * 7 + int(W.Side > 0.) * 5, I::Bone);
+            M.Box(Sleeve + V(0., -15., .91), V(15.4, .4, .22), I::Ash, .91f);
+        }
     }
     // Bins to leaf through.
     for (int32 K = 0; K < 4; ++K)
@@ -265,6 +294,17 @@ void Records(FWindow& W)
         const double R = -144. + K * 96.;
         M.Box(W.At(R, 9., 52.), V(41., 9., 18.), I::Wood);
         M.Box(W.At(R, 21., 69.4), V(41., 4., .8), I::Walnut);
+        // Five CD cases in a clear-fronted ledge on each wooden crate.
+        M.Box(W.At(R, 2.1, 71.1), V(40., .51, 2.4), I::Ash, 1.f);
+        for (int32 Disc = 0; Disc < 5; ++Disc)
+        {
+            const V Jewel = W.At(R - 31. + Disc * 15.5, 8.91, 71.2);
+            M.Box(Jewel, V(7.15, 6.3, .52), I::Slate, 1.f);
+            M.Picture(Jewel + V(.69, 0., .595), 5.99, 5.99, P::Cover, K * 5 + Disc, FPalmModel::Solid);
+            M.Box(Jewel + V(-6.21, 0., .6), V(.62, 6., .07), I::Coal);
+            M.Box(Jewel + V(.2, 6.16, .59), V(6.6, .085, .08), I::Chrome, 1.12f);
+        }
+        M.Box(W.At(R, 3., 72.25), V(40., .43, .32), I::Brass, 1.f);
         for (int32 Half = 0; Half < 2; ++Half)
             for (int32 N = 0; N < 6; ++N) M.Pack(W.At(R - 20. + Half * 40., 25. + W.Dice.FRandRange(-1., 2.), 39. + N * 5.), V(15.4, 15.4, .5), P::Cover, W.Dice.RandRange(0, 23), I::Bone);
     }
@@ -273,7 +313,8 @@ void Records(FWindow& W)
         const V Middle = W.At(-118. + K * 118., 204., 20.);
         M.Box(Middle, V(19., 19., 1.2), I::Coal);
         for (int32 S = 0; S < 14; ++S) { const double A = UE_DOUBLE_TWO_PI * S / 14., B = UE_DOUBLE_TWO_PI * (S + 1) / 14.; M.Tri(Middle + V(0., 0., 1.6), Middle + V(FMath::Sin(A) * 15., FMath::Cos(A) * 15., 1.6), Middle + V(FMath::Sin(B) * 15., FMath::Cos(B) * 15., 1.6), I::Gold, .9f + .5f * FMath::Abs(float(FMath::Sin(A * 2. + .5)))); }
-        M.Picture(Middle + V(0., 0., 2.), 5., 5., P::Label, K * 3 + 1);
+        M.Picture(Middle + V(0., 0., 2.), 4.1, 4.1, P::Cover, K * 7 + 2);
+        M.Box(Middle + V(0., 0., 2.28), V(.45, .45, .18), I::Chrome);
     }
 }
 
@@ -306,7 +347,7 @@ void Hardware(FWindow& W)
     FPalmModel& M = W.M;
     M.Tiles(W.Side * 100. - 190., W.Floor + 40., W.Side * 100. + 190., W.Floor + 214., 8., PalmShopArt::Pegs, 64.);
     for (int32 K = 0; K < 24; ++K) M.Picture(W.At(-166. + (K % 8) * 47.5, 74. + (K / 8) * 50., 11.5), 20., 20., P::Tool, (K * 3 + K / 8) % 8);
-    for (int32 Row = 0; Row < 4; ++Row) for (int32 K = 0; K < 5 - Row; ++K) Can(M, W.At(-172. + K * 24. + Row * 12., Row * 23.5, 52.), 11., 23., I::Steel, 7 - ((K + Row) % 2) * 4);
+    for (int32 Row = 0; Row < 4; ++Row) for (int32 K = 0; K < 5 - Row; ++K) Can(M, W.At(-172. + K * 24. + Row * 12., Row * 23.5, 52.), 11., 23., I::Steel, 6 + ((K + Row) % 2));
     M.Box(W.At(12., 11., 56.), V(30., 11., 13.), I::Red); M.Box(W.At(12., 25., 56.), V(28., 3., 11.), I::Wine); M.Pipe(W.At(-10., 31., 56.), W.At(34., 31., 56.), 1.5, I::Chrome);
     for (int32 K = 0; K < 3; ++K) M.Lathe(W.At(84. + K * 5., K * 9., 58.), {{12.f, 0.f}, {15.f, 26.f}, {14.f, 26.f}, {13.5f, 20.f}, {0.f, 20.f}}, 11, K == 1 ? I::Orange : I::Steel, 1.f, .5f);
     for (const double R : {124., 158.}) M.Pipe(W.At(R, 0., 66.), W.At(R + 8., 200., 30.), 2.4, I::Yellow, 1.f, 4);
@@ -405,7 +446,7 @@ void Travel(FWindow& W)
         M.Box(Middle, Size, Leather[K]);
         for (const double R : {-.6, .6}) M.Box(Middle + V(R * Size.X, 0., Size.Z), V(2., Size.Y + .3, .8), I::Brass, 1.f);
         M.Box(Middle + V(0., 3., Size.Z + 1.2), V(7., 1.4, 1.4), I::Brown);
-        M.Picture(Middle + V(-Size.X * .2, -2., Size.Z + .5), 5.5, 5.5, P::Label, K * 2 + 1);
+        M.Picture(Middle + V(-Size.X * .2, -2., Size.Z + .5), 5.5, 5.5, P::Travel, K);
     }
     for (int32 K = 0; K < 3; ++K) M.Pack(W.At(-60. + K * 32., 11., 62.), V(12., 11., 1.), P::Travel, K + 1, I::White, 0.f, 1.f, 0.f, .62f);
 }

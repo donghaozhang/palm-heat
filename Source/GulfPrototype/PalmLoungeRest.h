@@ -18,6 +18,8 @@ struct FPalmLoungeRest
     void Tick(AGulfCharacter& Who, float Dt);
     void Abort(AGulfCharacter& Who);
     void Frame(const AGulfCharacter& Who, FMinimalViewInfo& View) const;
+    // On foot: the shoulder camera keeps to the room's side of the linen too.
+    void KeepIn(const AGulfCharacter& Who, FVector& Lens);
 
 private:
     TWeakObjectPtr<UPrimitiveComponent> Chair;
@@ -45,6 +47,15 @@ private:
     float Relax = 0.f;
     float Lead = 0.f;
     float Stuck = 0.f;
+
+    // KeepIn, this frame and the one before: the lens as the arm left it, and
+    // how far it was moved into the room.
+    uint64 KeptFrame = 0;
+    FVector FreeNow = FVector::ZeroVector;
+    FVector FreeWas = FVector::ZeroVector;
+    double InNow = 0.;
+    double InWas = 0.;
+    bool bKept = false;
 
     static constexpr float Lower = .95f;
     FVector Stance() const;

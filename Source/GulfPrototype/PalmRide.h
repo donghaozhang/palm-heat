@@ -89,6 +89,9 @@ struct FPalmRide
     /** A door stands open so far, 0 to 1; Side: below 0 the left one. When it falls shut the car gives a little. */
     static void Door(APalmVehicle& Car, float Side, float Open);
 
+    /** Somebody is getting in, sits already and has both doors shut. False: he is still on his way in, a door stands open, or the car has no doors or no roof. */
+    static bool ShutIn(const APalmVehicle& Car);
+
 private:
     static FPalmRideState& Of(APalmVehicle& Car);
     static void Fit(const APalmVehicle& Car, FPalmRideState& State);

@@ -304,6 +304,22 @@ void FPalmRide::Fit(const APalmVehicle& V, FPalmRideState& S)
         S.Tune.Squat = 2.32f;
         S.Tune.Lean = 2.08f;
     }
+    if (V.ActorHasTag(TEXT("PalmEV")))
+    {
+        // The damper stops and inner wheel housings leave 6 cm over
+        // the crown, even with steering and the high-detail sidewall.
+        const bool Pickup=V.Road.MassKg>2700.f;
+        S.Tune.Travel = S.bHeft ? 4.4f : 2.9f;
+        S.Tune.Droop = 6.8f;
+        S.Tune.BounceHz = Pickup ? 1.71f : 2.01f;
+        S.Tune.NodHz = Pickup ? 1.76f : 1.98f;
+        S.Tune.LeanHz = Pickup ? 2.12f : 2.43f;
+        S.Tune.Damping = .54f;
+        S.Tune.Rebound = .43f;
+        S.Tune.Dive = Pickup ? 1.26f : 1.10f;
+        S.Tune.Squat = Pickup ? 1.60f : 1.46f;
+        S.Tune.Lean = Pickup ? 1.93f : 1.67f;
+    }
     // What sticks out far ahead of the front axle goes down with it, and what sticks out behind when it pulls away: either end of a bus would scrape along the road.
     if (S.bHeft)
     {

@@ -54,6 +54,9 @@ private:
     FVector Foot = FVector::ZeroVector;
     FRotator Grade = FRotator::ZeroRotator;
     double Heading = 0.;
+    // Set while backing off ground that is too steep: no higher than this again
+    // until the crawler stands on a gentle grade.
+    double Ceiling = 1.e9, Slack = 0.;
     double Azimuth = 0., SightYaw = 0., Elevation = 0., SightPitch = 0.;
     double FiredAt = -30., LastReport = -30., LastImpact = -30., LastWarn = -30.;
     double Driven = 0., DustAt = 0., RefusedUntil = 0.;
@@ -63,6 +66,11 @@ private:
     bool bParking = false, bRear = false, bScope = false, bPresenting = false;
     bool bBlocked = false, bLeaving = false;
     int32 Impacts = 0;
+    // For the log only: what the last counted stop was against, and when
+    // something else was named inside its .75 s. Compared, never followed.
+    // The number is the one within an instanced component: a row of posts is many things.
+    TPair<const void*,int32> LastTouched{nullptr,INDEX_NONE};
+    TMap<TPair<const void*,int32>,double> Untold;
     FString LastObstruction;
     TWeakObjectPtr<USceneComponent> Turret, Barrel, Carriage;
     TWeakObjectPtr<UStaticMeshComponent> RoadWheels07[16];
@@ -77,7 +85,7 @@ private:
     void RollTracks();
     void Wake(float Dt);
     bool Ground(const FVector& Probe, float Up, float Down, FHitResult& Hit) const;
-    bool Support(const FVector& At, double Yaw, FVector& Point, FRotator& Attitude) const;
+    bool Support(const FVector& At, double Yaw, FVector& Point, FRotator& Attitude, bool* Retreat = nullptr) const;
     bool Room(const FVector& Point, const FRotator& Attitude, double TraverseDeg, double PitchDeg, FHitResult& Hit, bool TurretOnly = false) const;
     bool MoveOne(PalmCrawler::FStep Step, double Dt, FHitResult& Obstacle);
     void Bump(const FHitResult& Hit, double Pace);

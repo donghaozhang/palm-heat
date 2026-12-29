@@ -1,4 +1,6 @@
 // Alongside the service lane. Keep all freight out of the centre aisle.
+#include "PalmYard.inl"
+
 namespace TideShop
 {
 struct FDelivery
@@ -28,9 +30,16 @@ struct FDelivery
     static constexpr int32 Count = UE_ARRAY_COUNT(Sites);
     TFuture<TSharedPtr<PalmFurniture::FKit>> Pending[Count];
 
+    FYard Yard;
+    TFuture<TSharedPtr<PalmFurniture::FKit>> Beds[3];
+
     void Begin()
     {
         for (int32 I=0; I<Count; ++I) Pending[I] = PalmFurniture::Start(Sites[I].Kit);
+        Yard.Begin();
+        Beds[0] = PalmFurniture::Start(TEXT("VergeShade"));
+        Beds[1] = PalmFurniture::Start(TEXT("VergeSun"));
+        Beds[2] = PalmFurniture::Start(TEXT("VergeDry"));
     }
 
     static void Worktop(FPalmModel& M)
@@ -65,25 +74,57 @@ struct FDelivery
 
     static void Concrete(FFitout& Bay)
     {
-        Bay.M.Box({543.,-34.,212.},{139.,33.84,212.},Ink::Slate);
-        // Four poured bays, with recessed joints. One continuous walkable surface.
-        for (int32 I=0; I<2; ++I)
-            for (int32 J=0; J<2; ++J)
-                Bay.M.Box({473.5+139.*I,-.08,106.+212.*J},{69.19,.08,105.72},Ink::Ash,.66f+.035f*(I+J));
+        FYard::Frame(Bay);
+        Bay.M.Box({543.,-35.,212.},{138.95,31.7,211.95},Ink::Slate);
         Bay.Blockers.Emplace(FBox::BuildAABB(Local(543.,-34.,212.),FVector(212.,139.,34.)));
         for (int32 I=0; I<10; ++I)
             Bay.M.Box({671.,.16,19.+I*42.},{1.57,.11,13.},Ink::Amber);
         // Pegged steel frame behind the seat; no collision surface in front of it.
         Bay.Solid({543.,48.,4.},{139.,48.,3.8},Ink::Teal);
-        for (double R : {409.,540.,677.})
+        for (double R : {409.,540.})
             Bay.Solid({R,56.,10.},{3.4,56.,2.},Ink::Slate);
-        for (double U : {16.,91.}) Bay.M.Box({543.,U,8.52},{139.,1.,.58},Ink::Steel);
-        for (int32 I=0; I<44; ++I)
-            Bay.M.Box({409.+6.12*I,48.,8.15},{.71,41.,.31},Ink::Teal,1.14f);
+        for (double U : {16.,91.}) Bay.M.Box({543.,U,9.62},{139.,1.,.58},Ink::Steel);
         // Drain is flush with the concrete.
         Bay.M.Box({594.,.08,393.},{49.,.07,8.},Ink::Coal);
         for (int32 I=0; I<25; ++I)
             Bay.M.Box({546.+4.*I,.23,393.},{.77,.14,8.},Ink::Steel);
+    }
+
+    // The two verge pieces stay beyond the last step. The third one
+    // runs down the side wall and stops short of the palm. No blocking
+    // billboard or plant card extends into the approach to the workbench.
+    void Plant(AActor& Holder, const FTransform& Frame, double Run, TArray<FWeakObjectPtr>* Turf)
+    {
+        Yard.Install(Holder,Frame,Turf);
+        const FVector SitesInBay[] = {Local(-349., 13., 638.+Run), Local(397., 13., 524.+Run), Local(589., 13., 524.+Run)};
+        static_assert(UE_ARRAY_COUNT(SitesInBay) == UE_ARRAY_COUNT(Beds));
+        int32 Installed=0, Tris=0;
+        for (int32 I=0; I<3; ++I)
+        {
+            const auto Kit=Beds[I].Get();
+            if (!Kit) continue;
+            const FTransform Pose = FTransform(FRotator(0., I ? 0. : 90., 0.), SitesInBay[I]) * Frame;
+            const FBox Rim = FBox::BuildAABB(FVector(0.,0.,-43.),FVector(37.,88.,49.));
+            const FBox Soil = FBox::BuildAABB(FVector(0.,0.,-39.),FVector(43.,93.,135.));
+            TArray<FBox> Solid{Rim};
+            // Only the large, hard stones need to stop a foot or a camera.
+            if (I==0) Solid.Emplace(FBox::BuildAABB(FVector(-4.,-37.,10.), FVector(15.,15.,10.)));
+            if (I==1) Solid.Emplace(FBox::BuildAABB(FVector(-9.,27.,8.), FVector(12.,11.,8.)));
+            if (I==2) Solid.Emplace(FBox::BuildAABB(FVector(-9.,-37.,6.), FVector(12.,13.,6.)));
+            if (auto* Bed=Place(Holder,Kit->Make(&Holder,Solid),Pose,true,0.f))
+            {
+                Bed->ComponentTags.Add(TEXT("PalmVerge"));
+                if (Turf)
+                {
+                    const FWeakObjectPtr Key(Bed);
+                    Turf->Add(Key);
+                    ALandscapeProxy::AddExclusionBox(Key,Soil.TransformBy(Pose));
+                }
+                ++Installed;
+                Tris+=Kit->Geometry.Tris;
+            }
+        }
+        UE_LOG(LogTemp,Display,TEXT("PALM_VERGE beds=%d expected=3 tris=%d"),Installed,Tris);
     }
 
     void Put(AActor& Holder, const FTransform& Frame)

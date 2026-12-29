@@ -98,9 +98,14 @@ void Fit(UPoseableMeshComponent* Rider, FTransform& Root, float Side, float Phas
         const FName Palm = Left ? TEXT("hand_l") : TEXT("hand_r");
         const FVector OnWheel = Mark(Palm,true).GetLocation();
         const FMark Outside[] = {
-            {0.,Here(-50.,150.,85.)}, {.13,Here(-49.,153.,79.)},
-            {.29,Here(-38.,137.,70.)}, {.49,Here(-8.,132.,60.)},
-            {.63,Here(15.,102.,63.)}, {.73,Cross ? Here(22.,68.,68.) : Here(24.,98.,62.)},
+            // Let the trailing edge pass behind the knuckles before the
+            // palm comes forward to the armrest. Keep the elbow outside
+            // the raised thigh until the shoulder is in the aperture.
+            {0.,Here(-42.,166.,99.)}, {.10,Here(-40.,166.,93.)},
+            {.21,Here(-19.,161.,96.)}, {.30,Here(7.,140.,91.)},
+            {.393,Here(33.,125.,73.)}, {.48,Here(37.,118.,67.)},
+            {.57,Here(33.,105.,66.)}, {.65,Here(25.,94.,65.)},
+            {.73,Cross ? Here(22.,68.,68.) : Here(24.,86.,62.)},
             {.85,Cross ? Here(23.,29.,62.) : Here(24.,69.,63.)}, {.97,OnWheel}
         };
         const FMark Inside[] = {
@@ -109,9 +114,9 @@ void Fit(UPoseableMeshComponent* Rider, FTransform& Root, float Side, float Phas
             {.62,Here(16.,23.,63.)}, {.74,Cross ? Here(18.,3.,65.) : OnWheel},
             {.85,Cross ? Here(17.,-51.,61.) : OnWheel}, {.95,OnWheel}
         };
-        const float Touch = Ramp(Phase,.0f,.081f)*(1.f-Ramp(Phase,.91f,.99f));
+        const float Touch = Ramp(Phase,.0f,Lead ? .081f : .043f)*(1.f-Ramp(Phase,.91f,.99f));
         const FVector PalmGoal = Lead ? Follow(Inside,Phase) : Follow(Outside,Phase);
-        PlaceLimb(Rider,Shoulder,Elbow,Palm,PalmGoal,Here(-.7,Lead ? -.61 : .72,-.43),Touch);
+        PlaceLimb(Rider,Shoulder,Elbow,Palm,PalmGoal,Here(-.7,Lead ? -.61 : .88,-.43),Touch);
 
         const float Open = Ramp(Phase, .02f, .14f);
         const float Hold = Open * (1.f - Ramp(Phase, .875f, .98f));

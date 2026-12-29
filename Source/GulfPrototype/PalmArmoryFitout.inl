@@ -36,6 +36,13 @@ struct FFitout
         M.Box(C,E,Tone,L);
         Blockers.Emplace(FBox::BuildAABB(Local(C.X,C.Y,C.Z),FVector(E.Z,E.X,E.Y)));
     }
+    // FPalmModel::Box leaves out the face towards the wall. Where one walks round
+    // behind a fitting its hollow shows; this shuts it. Two triangles a time.
+    void Shut(FVector C, FVector E, Ink Tone, float L = 1.f, int32 Slot = FPalmModel::Solid)
+    {
+        const double Out = C.Z - E.Z;
+        M.Quad({C.X+E.X,C.Y+E.Y,Out},{C.X-E.X,C.Y+E.Y,Out},{C.X-E.X,C.Y-E.Y,Out},{C.X+E.X,C.Y-E.Y,Out},Tone,L,Slot);
+    }
     void Band(FVector C, FVector E, Ink Tone)
     {
         M.Box(C,E,Tone,1.22f,Lit);
@@ -65,8 +72,11 @@ struct FFitout
             {
                 const double R = Door + Side*138.;
                 Solid({R,38,D},{8,44,8},Ink::Coal);
+                Shut({R,38,D},{8,44,8},Ink::Coal);
                 Band({R,71,D},{8.4,2.4,8.4},Ink::Warm);
+                Shut({R,71,D},{8.4,2.4,8.4},Ink::Warm,1.22f,Lit);
                 M.Box({R,81,D},{9,2,9},Ink::Steel);
+                Shut({R,81,D},{9,2,9},Ink::Steel);
                 M.Box({R,-4,D},{13,3,13},Ink::Slate);
             }
         }
@@ -96,9 +106,12 @@ struct FFitout
             const double R = K ? 352. : -508.;
             const double Width = K ? 327. : 181.;
             Solid({R,52,-9},{Width,52,16},Ink::Teal);
+            Shut({R,52,-9},{Width,52,16},Ink::Teal);
             M.Tiles(R-Width,7,R+Width,97,7.5,PalmShopArt::Subway,102.);
             M.Box({R,103,0},{Width+3,5,27},Ink::Coal);
             M.Box({R,109,0},{Width+3,1,27},Ink::Brass);
+            Shut({R,103,0},{Width+3,5,27},Ink::Coal);
+            Shut({R,109,0},{Width+3,1,27},Ink::Brass);
             const int32 Slats=K?21:12;
             for (int32 I=0; I<=Slats; ++I)
             {
@@ -109,16 +122,20 @@ struct FFitout
             // The grille also stops the camera and bodies. No invisible wall across the entry.
             Blockers.Emplace(FBox::BuildAABB(Local(R,200,-10),FVector(3.,Width,99.)));
             M.Box({R,246,-11},{Width,36,6},Ink::Teal);
+            Shut({R,246,-11},{Width,36,6},Ink::Teal);
             TideNeon::Sign(M,K?TEXT("RANGE"):TEXT("OPEN"),{R,247,1},39.,Ink::Cold);
         }
         for (const double R : {-701.,-323.,14.,693.})
         {
             Solid({R,162,-3},{23,162,23},Ink::Cream);
+            Shut({R,162,-3},{23,162,23},Ink::Cream);
             for (int32 J=0; J<3; ++J) M.Box({R + (J-1)*11.,165,21},{2,148,3},Ink::Aqua);
             M.Box({R,26,0},{27,26,25},Ink::Teal);
+            Shut({R,26,0},{27,26,25.3},Ink::Teal);       // not in one plane with the kick wall
         }
         // Stepped cornice, cantilevered canopy and neon fascia.
         Solid({0,352,0},{725,56,24},Ink::Teal);
+        Shut({0,352,0},{725,56,24},Ink::Teal);
         M.Box({0,354,25},{720,51,4},Ink::Navy);
         for (const double H : {304.,401.})
         {
@@ -128,7 +145,9 @@ struct FFitout
         M.Box({0,412,-8},{748,6,65},Ink::Bone);
         M.Box({0,422,-12},{738,5,62},Ink::Teal);
         M.Box({0,287,55},{739,7,94},Ink::Cream);
+        Shut({0,287,55},{739,7,94},Ink::Cream);
         M.Box({0,281,134},{741,6,16},Ink::Teal);
+        Shut({0,281,134},{741,6,16},Ink::Teal);
         Band({0,280,151},{734,2.1,1.1},Ink::Cold);
         for (int32 I=-4; I<=4; ++I)
         {
@@ -171,6 +190,7 @@ struct FFitout
         for (double D : {-150.,-390.,-610.})
         {
             M.Box({-265,312,D},{397,4,10},Ink::Coal);
+            Shut({-265,312,D},{397,4,10},Ink::Coal);
             for (double R : {-545.,-265.,15.}) Band({R,306,D},{116,2,3},Ink::Warm);
         }
         M.Tiles(-684.,70.,125.,312.,-751.,PalmShopArt::Pegs,120.);
@@ -264,10 +284,13 @@ struct FFitout
         // of every inspection camera and the aisle to the practice bays.
         Solid({-480,48,-371},{36,48,183},Ink::Walnut);
         Solid({-600,48,-226},{84,48,38},Ink::Teal);
+        Shut({-600,48,-226},{84,48,38},Ink::Teal);
         M.Box({-480,99,-371},{42,4,183},Ink::Coal);
         M.Box({-480,104,-371},{41,1.15,183},Ink::Wood);
         M.Box({-601,99,-226},{79,4,44},Ink::Coal);
         M.Box({-601,104,-226},{80,1.15,43},Ink::Wood);
+        Shut({-601,99,-226},{79,4,44},Ink::Coal);
+        Shut({-601,104,-226},{80,1.15,43},Ink::Wood);
         Band({-440.,91.,-371.},{2,1.4,181},Ink::Warm);
         Band({-562.,91.,-185.},{122,1.4,2},Ink::Warm);
         for (int32 I=0; I<6; ++I)
@@ -280,6 +303,8 @@ struct FFitout
         M.Origin={-476.,0.,-347.}; M.Yaw=90.;
         M.Box({0,110,0},{27,5,20},Ink::Steel);
         M.Box({0,121,11},{24,9,9},Ink::Coal);
+        Shut({0,110,0},{27,5,20},Ink::Steel);
+        Shut({0,121,11},{24,9,9},Ink::Coal);
         // Recessed customer display, status LED, till drawer and receipt slot.
         M.Box({0,123,20.5},{20,5,.65},Ink::Navy);
         TideNeon::Sign(M,TEXT("OPEN"),{0,123,21.6},5.7,Ink::Mint,true,.058);
@@ -296,7 +321,12 @@ struct FFitout
         for (int32 I=0; I<3; ++I) M.Box({-78.,107.,-2.+I*5.},{15,.3,.55},Ink::Slate);
         M.Origin=FVector::ZeroVector; M.Yaw=0.;
         // Dark timber slats break up the interior side wall.
-        for (int32 I=0; I<37; ++I) M.Box({-686.,156.,-25.-I*20.},{5.,150,4.},Ink::Wood);
+        for (int32 I=0; I<37; ++I)
+        {
+            const FVector Slat(-686.,156.,-25.-I*20.);
+            M.Box(Slat,{5.,150,4.},Ink::Wood);
+            Shut(Slat,{5.,150,4.},Ink::Wood);
+        }
         // The return wall is a separate bay, using the existing gap
         // behind the register. No stock intersects the clerk's aisle.
         M.Origin={-675.,0.,-373.}; M.Yaw=90.;

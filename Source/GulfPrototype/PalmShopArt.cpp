@@ -1,4 +1,5 @@
 #include "PalmShopArt.h"
+#include "PalmShopPrints.inl"
 
 namespace PalmShopArt
 {
@@ -8,7 +9,7 @@ struct FGroup { int32 Many, Wide, High; };
 // By EPalmPic, the tall ones first: they are laid out in rows.
 constexpr FGroup Groups[] = {
     {1, 256, 448}, {2, 128, 320}, {3, 128, 256}, {2, 128, 256}, {2, 192, 192}, {4, 128, 192}, {8, 128, 192}, {1, 96, 192}, {1, 256, 192}, {6, 96, 144}, {24, 128, 128}, {4, 256, 128}, {8, 128, 128}, {8, 128, 128},
-    {3, 256, 128}, {Trades, 256, 128}, {Patterns, 128, 128}, {Walls, 128, 128}, {3, 96, 128}, {8, 128, 96}, {6, 128, 96}, {2, 256, 96}, {6, 64, 96}, {Trades, 256, 96}, {6, 96, 64}, {4, 128, 64}, {8, 64, 64}, {8, 64, 64}, {7, 128, 64}};
+    {3, 256, 128}, {Trades, 256, 128}, {Patterns, 128, 128}, {Walls, 128, 128}, {3, 96, 128}, {8, 128, 96}, {6, 128, 96}, {2, 256, 96}, {8, 64, 96}, {Trades, 256, 96}, {6, 96, 64}, {4, 128, 64}, {8, 64, 64}, {16, 64, 64}, {7, 128, 64}};
 constexpr int32 Kinds = UE_ARRAY_COUNT(Groups);
 static_assert(Kinds == int32(EPalmPic::Kinds), "one row for each kind of picture");
 
@@ -749,10 +750,34 @@ void Paint(FPalmPicture& Into, const FPalmLetters& Letters)
 {
     Into.Start(Side, Side);
     Inks(Into);
+    PalmShopPrints::FSheet Sheet;
+    const bool bReady = Sheet.Open();
+    int32 Copies = 0;
+    const auto Printed = [&](EPalmPic Kind, int32 I, const FIntRect& To)
+    {
+        const auto Tile = [&](int32 X, int32 Y, int32 W, int32 H, int32 Count)
+        {
+            return I < Count && To.Width() == W && To.Height() == H &&
+                Sheet.Put(Into.Px, Into.Wide, To, X + (I % 8) * W, Y + (I / 8) * H);
+        };
+        switch (Kind)
+        {
+        case EPalmPic::Cover:  return Tile(0, 0, 128, 128, 24);
+        case EPalmPic::Poster: return Tile(0, 384, 128, 192, 8);
+        case EPalmPic::Travel: return Tile(0, 576, 128, 192, 4);
+        case EPalmPic::Label:  return Sheet.Label(Into.Px, Into.Wide, To, I);
+        case EPalmPic::Pack:   return Tile(512, 704, 64, 96, 8);
+        case EPalmPic::Board:  return Tile(0, 800, 96, 144, 6);
+        case EPalmPic::Paper:  return Tile(576, 800, 96, 128, 3);
+        default: return false;
+        }
+    };
     for (int32 K = 1; K < Kinds; ++K)
         for (int32 I = 0; I < Groups[K].Many; ++I)
         {
-            FPalmBrush B(Into, Cell(EPalmPic(K), I));
+            const FIntRect Slot = Cell(EPalmPic(K), I);
+            if (bReady && Printed(EPalmPic(K), I, Slot)) { ++Copies; continue; }
+            FPalmBrush B(Into, Slot);
             switch (EPalmPic(K))
             {
             case EPalmPic::Guitar: Guitar(B, I); break;
@@ -775,17 +800,18 @@ void Paint(FPalmPicture& Into, const FPalmLetters& Letters)
             case EPalmPic::Screen: Screen(B, Letters, I); break;
             case EPalmPic::Shoe: Shoe(B, I); break;
             case EPalmPic::Fish: Fish(B, I); break;
-            case EPalmPic::Pack: Pack(B, Letters, I); break;
+            case EPalmPic::Pack: Pack(B, Letters, I % 6); break;
             case EPalmPic::Pane: Pane(B, Letters, I); break;
             case EPalmPic::Bake: Bake(B, I); break;
             case EPalmPic::Radio: Radio(B, I); break;
             case EPalmPic::Small: Small(B, I); break;
-            case EPalmPic::Label: Label(B, Letters, I); break;
+            case EPalmPic::Label: Label(B, Letters, I % 8); break;
             case EPalmPic::Door: Door(B, Letters, I); break;
             case EPalmPic::Worn: Worn(B, I); break;
             default: break;
             }
         }
+    UE_LOG(LogTemp, Display, TEXT("PALM_SHOP_PRINT street=%d height=%d/%d"), Copies, Plan().High, Side);
 }
 
 namespace

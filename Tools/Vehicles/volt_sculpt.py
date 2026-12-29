@@ -254,6 +254,7 @@ class Fascia:
         guide[:,-3]=norm(.24*join+.76*guide[:,-3])
         guide[0,len(h):]=guide[1,len(h):];guide[-1,len(h):]=guide[-2,len(h):]
         if d>0:self.press(panel,guide,u,h)
+        elif t.su:self.cassette(panel,guide,u,len(h))
         else:t.grid(PAINT,panel,guide,normal=guide,reduce=(2,2))
         floor=face[:,0]
         t.strip(GRAPHITE,floor,xyz(self.cut,u*.72,t.lip+1.),-Z,reduce=(2,1))
@@ -304,7 +305,7 @@ class Fascia:
                 uv=[(0,1.),(27,1.),(43,1.),(52.,.90),(63.,.64),(77.,.31),(87.,0.)]
             u,q=trace(uv,6).T
             p=self.hood(s*u,q)
-            self.t.tube(GRAPHITE,p+Z*.108,.216,6)
+            self.t.tube(GRAPHITE,p+Z*.108,.216 if t.su else .159,6)
             # Hinge line continues all the way back to the cowl.
             x=samples(self.cut,t.frontwindow,25)
             v=lerp(u[-1]/112.,.86,(x-self.cut)/(t.frontwindow-self.cut))
@@ -315,9 +316,11 @@ class Fascia:
             v=norm(np.cross(axis,Y))
             t.box(PIANO,p+v*.20,(4.53,4.86,.38),frame=(axis,Y,v),rounding=.31)
             t.box(LIGHT,p+v*.59,(3.98,4.58,.22),frame=(axis,Y,v),rounding=.19)
-            for y in (-2.2,-.83,.75,2.46):
-                t.rod(PIANO,p+v*1.03+Y*y-X*.32-axis*2.07,p+v*1.03+Y*y+axis*1.65,.394,5,lod=1)
-            t.rod(PIANO,p+v*1.03+Y*(-2.2)-axis*1.85,p+v*1.03+Y*.75-axis*1.85,.398,5,lod=1)
+            def badge(y,z):return p+v*.94-Y*y-axis*z
+            for start,end in ((-2.54,1.96),(-.89,.89),(.7,1.27),(2.38,1.96)):
+                t.rod(PIANO,badge(start,-1.96),badge(start,end),.448,7,lod=1)
+            t.tube(PIANO,[badge(-2.53,1.94),badge(-.56,1.94),badge(.09,1.86),
+                          badge(.55,1.57),badge(.7,1.2)],.446,7,lod=1)
 
     def front_lamps(self):
         t=self.t
@@ -402,23 +405,27 @@ class Fascia:
                 t.tube(BLACK,p[:,-1],.68,6)
                 self.flash(METAL,line([(69.8,43.),(72.,34.),(76.,25.)]),1.28,.31,lod=1)
             else:
-                mouth=[(0,18.1,0,32.1),(23.,18.3,23.,32.1),(41.,18.6,41.,31.7),
-                       (46.,18.7,46.,29.7),(49.,19.,49.,24.),(50.,20.,50.,20.9)]
+                mouth=[(0,17.98,0,33.11),(23.,18.13,23.,33.06),(42.,18.41,42.,32.54),
+                       (48.2,18.61,48.2,30.06),(53.54,18.96,53.54,22.52),(54.59,19.42,54.59,20.49)]
                 self.lamps='duct'
-                duct=[(56.,34.,56.,34.4),(62.,34.9,62.,36.9),(76.,36.5,76.,41.4),
-                      (83.,37.,83.,42.4),(85.,38.,85.,42.)]
-                for aperture in [duct,[(81.87,25.6,81.87,37.3),(82.57,22.7,82.57,38.74),
-                                      (84.11,27.5,84.11,39.),(85.,35.,85.,42.)]]:
+                duct=[(54.,35.75,54.,36.01),(59.2,36.13,59.2,38.5),(70.,37.05,70.,41.87),
+                      (79.,37.65,79.,43.1),(84.85,37.9,85.19,43.04)]
+                # The cheek blades have a squared top and taper into
+                # the return below the reflector, just above the splitter.
+                for aperture in [duct,[(80.55,24.47,82.68,37.92),(80.81,24.4,83.57,38.26),
+                                      (82.38,26.47,84.98,38.17),(83.65,29.65,85.19,42.65)]]:
                     face=self.patch(BLACK,mirror(aperture),.72,n=5)
                     for j,sign in ((0,-1),(-1,1)):
                         rail=face[:,j]
                         behind=rail-(X+Y*s)*2.3
                         t.strip(GRAPHITE,rail,behind,Z*sign)
                         t.tube(PIANO,rail,.31,6)
-                self.flash(METAL,line([(59.,34.7),(72.,36.),(84.1,37.4)]),.94,.185,lod=1)
-                self.flash(GRAPHITE,line([(75.,38.6),(83.,40.)]),1.08,.29,lod=1)
-                for u in (67.,70.,73.,76.,79.):
-                    self.flash(ALLOY,line([(u,36.7),(u+.31,38.3)]),1.,.35,lod=0)
+                self.flash(METAL,line([(54.6,35.95),(70.,37.25),(84.57,38.21)]),.94,.185,lod=1)
+                self.flash(GRAPHITE,line([(74.,39.25),(83.,40.61)]),1.08,.29,lod=1)
+                for u in (64.,69.,74.,79.5):
+                    h=37.44+.061*(u-64.)
+                    self.flash(ALLOY,line([(u,h),(u+.27,h+1.67)]),1.18,.34,lod=1)
+                    self.flash(METAL,line([(u-1.,h+.36),(u-.52,h+1.66),(u+.76,h+1.68)]),1.16,.173,n=3,lod=1)
             self.lamps=False
             self.wide_mouth=t.su
             p=self.patch(BLACK,mirror(mouth),.83,n=6)
@@ -461,11 +468,99 @@ class Fascia:
                 t.strip(GRAPHITE,blade[:,0],blade[:,0]+Z*.52+Y*s*2.,X+Y*s)
                 self.flash(BLACK,line([(0,15.4),(23,15.73),(44.,16.2),(62.,18.),(77.,17.2),(91.1,16.)]),1.67,1.41,n=10)
             else:
-                for z in (20.75,23.84,26.97,30.31):
-                    self.flash(BLACK,line([(0,z),(23,z),(48.-(z-21)*.6,z)]),1.31,.37,n=7,lod=1)
+                # Four real, rolled louvres. The upper faces pick up the
+                # road and sky independently of the dark intake behind them.
+                for z in (20.79,24.18,27.48,30.53):
+                    x=samples(0.,51.82-(z-20.79)*.734,24)
+                    h=z-.39*(x/51.82)**1.8
+                    lip=self.face(s*x,h,1.71)
+                    back=self.face(s*x,h+.49,.96)
+                    t.strip(GRAPHITE,lip,lip-Z*.67,X,lod=1,reduce=(2,1))
+                    t.strip(ALLOY,lip,back,X+Z,lod=1,reduce=(2,1))
+                for u in (10.27,26.43,41.35):
+                    self.flash(GRAPHITE,line([(u,18.88),(u,31.72)]),1.14,.23,n=3,lod=1)
+                self.flash(METAL,line([(0.,17.11),(23.,17.21),(40.,17.44),(54.1,18.23),(68.,19.1)]),1.39,.27,n=5,lod=1)
+                # Flush tow-eye cap and the shallow painted lower return.
+                if s>0:
+                    a=samples(0.,2.*np.pi,34)[:-1]
+                    t.tube(GRAPHITE,self.face(48.15+3.07*np.cos(a),42.5+3.07*np.sin(a),.05),.114,5,axis=X,loop=True,lod=1)
+                self.flash(PAINT,line([(54.71,18.83),(60.,18.36),(78.,20.12),(84.,21.46),(93.,22.13)]),.63,.85,n=6)
+                self.lamps='duct'
+                self.flash(PAINT,line([(81.17,23.33),(83.2,26.7),(84.65,30.44),(85.77,36.42)]),.31,.57,n=6)
+                self.lamps=False
                 for u in (6.,13.,20.,27.,34.,41.):
                     self.flash(BLACK,line([(u,19.6),(u+.05,31.35)]),1.23,.23,n=4,lod=0)
                 self.flash(GRAPHITE,line([(1.,17.),(33.,17.75),(62.,18.5),(84.,18.65),(92.,16.5)]),1.18,.31,n=10,lod=1)
+
+    def cassette(self,panel,guide,u,j):
+        """A real relief in the boot lid, with the aerofoil stowed flush.
+        Moving surfaces use the same coordinates as the outer deck skin.
+        """
+        t=self.t
+        # Leave one full row behind the blade for the folded edge of the boot.
+        i0,i1=(int(np.flatnonzero(u==end)[0]) for end in (-72.,72.))
+        j0,j1=j,j+5
+        def panel_section(a,b):
+            p=panel[a,b];n=guide[a,b]
+            t.grid(PAINT,p,n,normal=n,reduce=(2,2))
+        panel_section(slice(None),slice(None,j0+1))
+        panel_section(slice(None),slice(j1,None))
+        panel_section(slice(None,i0+1),slice(j0,j1+1))
+        panel_section(slice(i1,None),slice(j0,j1+1))
+        edge=panel[i0:i1+1,j0:j1+1]
+        floor=edge.copy()
+        floor[:,:,2]=92.48
+        t.grid(GRAPHITE,floor,Z,reduce=(2,1))
+        for a,b,n in [(0,0,Y),(-1,-1,-Y)]:
+            t.strip(BLACK,edge[a],floor[b],n)
+        for a,n in [(0,X),(-1,-X)]:
+            t.strip(BLACK,edge[:,a],floor[:,a],n,reduce=(2,1))
+        # A folded return above the rain catch. Close the foil around a
+        # narrow, even shut line, separated from the fixed boot skin.
+        t.part=12
+        station=samples(-71.34,71.34,72)[:,None]
+        chord=samples(0.,1.,12)[None,:]
+        tip=ramp(61.,71.34,abs(station))**2
+        forward=.512+.036*tip
+        back=.905-.016*tip
+        p=self.hood(station,forward+chord*(back-forward))
+        p[:,:,2]+=.10+.44*chord**3+.24*np.sin(np.pi*chord)-.06*tip
+        underside=p.copy()
+        underside[:,:,2]-=1.32+.59*np.sin(np.pi*chord)
+        t.grid(PAINT,p,Z,reduce=(2,2))
+        t.grid(PIANO,underside,-Z,reduce=(2,2))
+        t.strip(PAINT,p[:,-1],underside[:,-1],-X,reduce=(2,1))
+        t.strip(PAINT,p[:,0],underside[:,0],X,reduce=(2,1))
+        t.strip(PAINT,p[-1],underside[-1],Y)
+        t.strip(PAINT,p[0],underside[0],-Y)
+        t.tube(PIANO,underside[:,-1]+Z*.077,.178,5,lod=1)
+        for side in (-1.,1.):
+            a,b=t.pivots[13]+Y*side*39.,t.pivots[12]+Y*side*39.
+            t.part=0
+            t.box(GRAPHITE,a-Z*2.08,(1.67,2.34,.94),rounding=.42)
+            t.box(BLACK,a-Z*.72,(1.16,.85,1.22),rounding=.32)
+            t.rod(ALLOY,a-Y*2.021,a+Y*2.021,.33,10)
+            t.part=12
+            t.box(GRAPHITE,b+Z*1.25,(1.18,.85,1.7),rounding=.52)
+            t.rod(ALLOY,b-Y*2.021,b+Y*2.021,.33,10)
+            t.part=13
+            for end in (-1.,1.):
+                left=a+Y*1.56*end
+                right=b+Y*1.56*end
+                t.box(PIANO,(left+right)*.5,(6.045,.416,.837),rounding=.29)
+                t.box(GRAPHITE,(left+right)*.5+Y*.39*end,(4.65,.048,.31),rounding=.042,lod=1)
+                for q in (left,right):
+                    # Bored eye with an annular end face on either side.
+                    a0=samples(0.,2.*np.pi,16)[:,None]
+                    radial=X*np.cos(a0)+Z*np.sin(a0)
+                    bore=q+radial*.413
+                    rim=q+radial*1.066
+                    t.strip(PIANO,rim-Y*.473,rim+Y*.473,radial[:,None,:].repeat(2,axis=1))
+                    t.strip(PIANO,bore-Y*.473,bore+Y*.473,-radial[:,None,:].repeat(2,axis=1))
+                    for tip in (-1.,1.):
+                        t.strip(PIANO,rim+Y*(.473*tip),bore+Y*(.473*tip),Y*tip)
+                    t.rod(METAL,q+Y*.48*end,q+Y*.54*end,.557,10,lod=1)
+        t.part=0
 
     def tail(self):
         t=self.t
@@ -481,8 +576,10 @@ class Fascia:
                 self.flash(BRAKE,line([(0,74.8),(27.,75.),(36.,77.),(46.,82.8),
                            (61.,83.8),(87.,84.4),(98.,84.3),(101.5,83.6),(97.,82.),
                            (83.,75.5),(65.,73.6),(43.,72.1),(0.,70.5)]),2.18,.85,n=7)
-                self.flash(BRAKE,line([(47.,79.),(63.,80.3),(79.,81.4),(93.,82.8)]),1.75,.57,n=7,lod=1)
-                self.flash(BRAKE,line([(53.,76.6),(72.,77.8),(87.,79.5)]),1.81,.44,n=8,lod=1)
+                # Single outline around a dark pupil. The stepped surfaces
+                # inside catch reflections without emitting two extra bars.
+                self.flash(GRAPHITE,line([(47.,79.),(63.,80.3),(79.,81.4),(93.,82.8)]),1.75,.54,n=7,lod=1)
+                self.flash(METAL,line([(53.,76.6),(72.,77.8),(87.,79.5)]),1.81,.325,n=8,lod=1)
                 self.flash(LIGHT,line([(34.5,72.5),(43.,73.3)]),1.71,.61,lod=1)
                 self.patch(PIANO,mirror([(74.,49.,74.,51.),(77.,47.,77.,57.),
                         (81.,43.,81.,62.),(84.,41.,84.,57.),(85.,41.,85.,45.)]),.76)
@@ -490,13 +587,11 @@ class Fascia:
                 self.patch(GRAPHITE,mirror([(0.,14.,0.,40.),(28.,14.,28.,40.),(43.,14.,43.,39.),
                         (57.,14.,57.,36.),(68.,16.,68.,32.),(81.,19.,81.,20.)]),.94)
                 self.flash(PIANO,line([(0.,41.),(36.,41.4),(56.,38.),(73.,29.),(88.,20.)]),2.14,1.52,n=8)
-                self.flash(ALLOY,line([(31.,17.),(32.,28.),(36.,31.),(50.,31.),(67.,28.),
+                self.flash(PAINT,line([(31.,17.),(32.,28.),(36.,31.),(50.,31.),(67.,28.),
                            (70.,24.),(69.,19.)]),3.07,2.57,n=6)
                 self.flash(BRAKE,line([(37.,26.),(51.,25.7),(63.,24.4)]),2.18,.82)
                 # Luggage lid, and the lower lip of the active spoiler.
                 self.flash(BLACK,line([(0.,47.),(47.,47.3),(52.,51.),(53.,69.)]),.58,.37,n=12)
-                v=trace([(0,.79),(45,.79),(73,.67),(83.,.51),(87.,.39)],6)
-                t.tube(PIANO,self.hood(v[:,0]*s,v[:,1])+Z*.1,.39,6)
                 self.flash(BLACK,line([(0.,89.),(50.,89.),(69.,88.3),(80.,86.)]),.55,.37,n=9)
             else:
                 housing=[(31.,67.,31.,74.),(36.,66.4,36.,80.3),(45.,66.4,45.,82.),
@@ -509,7 +604,8 @@ class Fascia:
                           (92.,base+5.73,92.,base+5.84)]
                     self.patch(BRAKE,mirror(bars),1.47,n=5,lod=1)
                 self.flash(GRAPHITE,line([(41.,67.6),(54.,67.7),(71.,69.2),(89.,71.8)]),2.26,.43,n=8,lod=1)
-                self.patch(PIANO,mirror([(0.,69.,0,75.4),(22.,69.,22.,75.),(33.,69.1,33.,74.1)]),.94,n=6)
+                self.patch(PIANO,mirror([(0.,68.63,0,75.28),(22.,68.74,22.,75.),(33.,69.1,33.,74.7)]),1.04,n=8)
+                self.flash(GRAPHITE,line([(0.,68.64),(22.,68.75),(33.,69.1)]),1.37,.253,n=7,lod=1)
                 for z in (69.1,73.31):
                     self.flash(BRAKE,line([(35.,z),(50.,z+.4),(67.,z+1.9),(83.,z+2.6),(98.,z*.36+53.)]),1.82,.65,n=7)
                 self.flash(BRAKE,line([(33,73.),(38.,78.2),(46.,80.1),(62.,80.5),
@@ -521,12 +617,21 @@ class Fascia:
                 self.flash(BLACK,line([(57.,68.),(56.,82.),(54.,91.)]),2.2,.34,n=7)
                 self.patch(PIANO,mirror([(0.,14.,0.,33.),(42.,14.,42.,33.),
                             (55.,14.,55.,32.),(69.,15.,69.,30.),(82.,18.,82.,20.)]),1.1,n=7)
-                self.flash(ALLOY,line([(0.,25.),(18.,25.),(25.,22.4),(43.,22.),(71.,24.)]),1.92,.94,n=9)
-                self.flash(BRAKE,line([(39.,30.),(60.,29.4),(75.,26.3)]),1.97,.85,n=7)
+                # The shallow central return leaves two broad dark trays
+                # beside it. The trailing edge is rolled, not a row of fins.
+                border=[(0.,24.7),(18.4,24.5),(27.,19.3),(50.,18.6),(71.,19.58)]
+                u,z=trace(line(border),10).T
+                edge=self.face(u,z,2.28)
+                t.strip(GRAPHITE,edge,edge+X*1.1-Z*2.,-X,lod=2)
+                t.strip(PIANO,edge+X*1.1-Z*2.,edge+X*5.8-Z*2.4,-Z,lod=1)
+                self.flash(METAL,line(border),2.33,.281,n=10,lod=1)
+                self.patch(GRAPHITE,mirror([(35.,27.5,35.,31.6),(53.,27.1,53.,31.3),
+                           (68.,26.1,68.,30.5),(76.,24.4,76.,28.)]),1.56,n=6)
+                self.flash(BRAKE,line([(39.,30.),(60.,29.4),(75.,26.3)]),2.21,.746,n=7)
             u=samples(0.,83.,38)*s
             p=self.hood(u,.988)-X*.4+Z*(.24+(1.73 if not t.su else .36)*ramp(83.,39.,abs(u)))[:,None]
             t.tube(PIANO if not t.su else PAINT,p,1.25 if not t.su else .8,8,axis=Z,flat=1.49)
-        for y in (-32.,-18.,0.,18.,32.):
+        for y in ((-32.,-18.,0.,18.,32.) if t.su else ()):
             p=self.face(y,t.lip+2.,1.)
             t.box(PIANO,p+X*3.,(5.4,.62,3.1),rounding=.35,lod=1)
 
@@ -538,20 +643,22 @@ class Fascia:
         a=norm(X*d+Z*(-.09 if d>0 else .055))
         v=norm(np.cross(a,Y))*d
         axis=(a,Y,v)
-        t.box(BLACK,center,(1.84,19.6,6.03),frame=axis,rounding=.68)
-        t.box(BRIGHT,center+a*1.87,(.25,19.03,5.57),frame=axis)
-        # Black silk-screen on a porcelain plate up front on the blue
-        # car. The two black dealer inserts use recessed satin lettering.
-        porcelain=d>0 and t.su
-        t.box(LIGHT if porcelain else FLOCK,center+a*2.16,(.14,18.52,5.09),frame=axis)
+        half=23.9 if not t.su else 19.6
+        t.box(BLACK,center,(1.84,half,6.03),frame=axis,rounding=.68)
+        t.box(BRIGHT,center+a*1.87,(.25,half-.57,5.57),frame=axis)
+        # Front dealer boards and light registration panels at the rear.
+        porcelain=d<0 or t.su
+        t.box(LIGHT if porcelain else FLOCK,center+a*2.16,(.14,half-1.08,5.09),frame=axis)
         if not porcelain:
             t.rod(METAL,center+a*2.31-Y*17.32-v*3.54,center+a*2.31+Y*17.32-v*3.54,.105,5,lod=0)
         def dot(y,h):return center+a*2.33+v*h+Y*y*d
-        for y in (-17.,17.):
+        for y in (2.6-half,half-2.6):
             t.rod(BRIGHT,dot(y,3.6),dot(y,3.6)+a*.29,.38,7,lod=1)
         from volt_fittings import letters
-        if porcelain:
+        if d<0:
+            letters(t,'SU7' if t.su else 'MODEL S',lambda y,h:dot(-y,h),6.46 if t.su else 5.54,
+                    4.58 if t.su else 4.26,.364 if t.su else .329,BLACK)
+        elif porcelain:
             letters(t,'XIAOMI SU7',lambda y,h:dot(-y,h),3.33,2.85,.255,BLACK)
         else:
-            letters(t,'SU7' if t.su else 'MODEL S',lambda y,h:dot(-y,h),6.13 if t.su else 4.67,
-                    4.82 if t.su else 3.79,.322 if t.su else .272,LIGHT)
+            letters(t,'MODEL S',lambda y,h:dot(-y,h),5.49,3.79,.272,LIGHT)

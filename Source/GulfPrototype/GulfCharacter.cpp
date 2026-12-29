@@ -611,6 +611,7 @@ void AGulfCharacter::OnVehicleExit()
 
     NextInteractAt=GetWorld()->GetTimeSeconds()+.60;
 
+    Motion.LeaveOff();
     Motion.Displaced();
     ReleaseMotionCommand();
 
@@ -855,6 +856,8 @@ void AGulfCharacter::WaitForDoor()
     if (Now < NextDoorTry) return;
     NextDoorTry = Now + .1;
     APalmVehicle* Car = APalmVehicle::FindNearest(this);
+    // Only the car he pressed F at, never the one next to it, which nobody asked for. Blown up or gone, the wait is over. Not the nearest for a moment, it goes on (TryEnter refuses until it is again).
+    if (Car && Car != WantsCar.Get()) Car = WantsCar.IsValid() && !WantsCar->IsHidden() ? WantsCar.Get() : nullptr;
     const FVector Pace = GetVelocity();
     if (Car && Pace.SizeSquared2D() > 2500. && (Pace | (Car->GetActorLocation() - GetActorLocation())) < 0.) Car = nullptr;
     const double Left = WantsCarUntil - Now;
@@ -909,7 +912,9 @@ void AGulfCharacter::Interact()
         StowHandTools();
         if (Board(*Vehicle)) return;
         WantsCarUntil = GetWorld()->GetTimeSeconds() + 2.5;
+        WantsCar = Vehicle;
         UE_LOG(LogTemp, Display, TEXT("PALM_DOOR waits car=%s kmh=%.1f ground=%d"), *Vehicle->GetDisplayName(), Vehicle->GetSpeedKmh(), GetCharacterMovement()->IsMovingOnGround() ? 1 : 0);
+        return;      // "Get in" was what it said: not an ice cream or a talk besides
     }
     if (auto* Pop = APalmPopulation::Find(GetWorld()))
         if (auto* Ped = Pop->Closest(GetActorLocation(), 320.f))
@@ -1794,7 +1799,10 @@ void AGulfCharacter::CalcCamera(float DeltaTime, FMinimalViewInfo& View)
     }
     FPalmStepView::Apply(*this, DeltaTime, View.Location);
     if (!bFirstPerson && !bChute && GetController() && !IsDead())
+    {
         StreetSight.Resolve(*this, View, DeltaTime, bAiming);
+        LoungeRest.KeepIn(*this, View.Location);
+    }
     else StreetSight.Reset();
     if (LauncherFireTime < 0. || GetEquippedSlot() != 6) return;
     const double T = GetWorld()->GetTimeSeconds() - LauncherFireTime;

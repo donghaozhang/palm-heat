@@ -1,4 +1,6 @@
 #include "PalmShopFronts.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "PalmArmory.h"
 
 #include "PalmCityState.h"
@@ -202,6 +204,7 @@ bool UPalmShopFronts::Start()
     }
     TArray<PalmShopShapes::FShop> All;
     TArray<float> Gaps;
+    const bool bSurvey = FParse::Param(FCommandLine::Get(), TEXT("PalmShopSurvey"));
     for (const FPalmShopSite& Site : West->Sites())
     {
         FShopAt& Shop = Shops.AddDefaulted_GetRef();
@@ -214,6 +217,12 @@ bool UPalmShopFronts::Start()
         Shop.Is.bFine = bFine;
         Shop.bEarly = Site.Lot == 1 || Site.Lot == 4;
         Shop.Gap = Site.Gap;
+        if (bSurvey)
+        {
+            const FVector BaseAt = Site.At.GetLocation();
+            UE_LOG(LogTemp, Display, TEXT("PALM_SHOP_SITE trade=%d row=%d lot=%d left=%d at=%.2f,%.2f,%.2f yaw=%.1f"),
+                Site.Trade, Site.Row, Site.Lot, int(Shop.Is.bDoorLeft), BaseAt.X, BaseAt.Y, BaseAt.Z, Site.At.Rotator().Yaw);
+        }
         Order.Add(Shops.Num() - 1);
         All.Add(Shop.Is);
         Gaps.Add(Shop.Gap);

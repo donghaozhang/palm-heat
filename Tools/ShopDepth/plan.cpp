@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <iterator>
 #include <map>
 #include <string>
 
@@ -18,6 +19,8 @@ const char* const Names[] = {"FloorChecker", "FloorOak", "WallSlats", "WallTiles
     "Plate", "Pull", "Boards", "Rail", "TeeWall", "Shelves", "FloorDark", "FloorClay", "FloorCream", "FloorChess", "WallPlum", "WallSage", "WallWhite", "WallWine", "CoverWall", "RecordBin", "FlowerStand", "FlowerShelf", "HangPlant",
     "BreadRack", "BarberStation", "BarberGlow", "BarberChair", "PoleGlow", "Strip", "Groove", "SignRecords", "SignFlowers", "SignBakery", "SignBarber", "DeckRecords", "DeckFlowers", "DeckBakery", "DeckBarber"};
 static_assert(sizeof(Names) / sizeof(*Names) == Shapes);
+// Restock.phs: two other arrangements of each of these. They stand where the first one stands, so all that is found out here holds for them if none reaches out of its box.
+constexpr int Restocked[] = {TeeWall, TeeWall, Shelves, Shelves, CoverWall, CoverWall, RecordBin, RecordBin, BreadRack, BreadRack};
 const char* const Sells[] = {"cafe", "surf", "gift", "records", "flowers", "bakery", "barber"};
 
 struct FShape { FBlock Is; int Tris; };
@@ -91,6 +94,15 @@ int main(int Count, char** Words)
     if (Count < 2) return 2;
     std::vector<FShape> Kit;
     if (!Read(std::string(Words[1]) + "/Shop.phs", Kit) || !Read(std::string(Words[1]) + "/Kinds.phs", Kit) || Kit.size() != Shapes) { std::fprintf(stderr, "no shapes\n"); return 2; }
+    std::vector<FShape> Again;
+    if (!Read(std::string(Words[1]) + "/Restock.phs", Again) || Again.size() != std::size(Restocked)) { std::fprintf(stderr, "no other arrangements\n"); return 2; }
+    int Reaching = 0;
+    for (size_t I = 0; I < Again.size(); ++I)
+    {
+        const FBlock &New = Again[I].Is, &Old = Kit[Restocked[I]].Is;
+        const double Out = std::max({Old.X0 - New.X0, New.X1 - Old.X1, Old.Y0 - New.Y0, New.Y1 - Old.Y1, Old.Z0 - New.Z0, New.Z1 - Old.Z1});
+        if (Out > .01) { ++Reaching; std::printf("%s, arrangement %zu: %.2f cm out of the box of the first\n", Names[Restocked[I]], I % 2 + 2, Out); }
+    }
     const bool bSeven = Count < 3 || std::strcmp(Words[2], "3") != 0;
     std::FILE* const Out = Count > 3 ? std::fopen(Words[3], "w") : nullptr;
     std::vector<FBlock> Walls, Flats, Glasses, Others;
@@ -137,6 +149,8 @@ int main(int Count, char** Words)
             if (!bSkin && T.Box.X1 > F.Is.X - 2.) ++Bad[Name + " through the glass"];
             if (bFloor && T.Box.X1 > F.Is.X - 2.) ++Bad[Name + " outside"];
             if (T.Z1 > F.Floor + F.Room.Tall + 1.) ++Bad[Name + " through the ceiling"];
+            // A skin has the ceiling of the hall over the side that one sees; else it stands outside the house.
+            if (const double Turn = P.Yaw * 3.14159265358979 / 180., Up = F.Floor + 140.; bSkin && !bFloor && !Level(Flats, P.X + F.Is.X + std::cos(Turn) * 12., P.Y + F.Mid() + std::sin(Turn) * 12., Up, true, 420., Ground)) ++Bad[Name + " under the open sky"];
             if (bSkin) continue;
             Glass = std::min(Glass, F.Is.X - T.Box.X1);
             for (const FBlock& W : Walls) if (Into(T, Block(W)) > 3.) { ++Bad[Name + " in a wall"]; break; }
@@ -211,7 +225,7 @@ int main(int Count, char** Words)
     }
     int Draws = 0;
     for (const int Each : Used) Draws += Each > 0;
-    std::printf("shops=%zu fronts=%d bare=%d pieces=%d tris=%d shapes=%d faults=%d\n", Shops.size(), Seen, Bare, All, Tris, Draws, Faults);
+    std::printf("shops=%zu fronts=%d bare=%d pieces=%d tris=%d shapes=%d again=%zu reaching=%d faults=%d\n", Shops.size(), Seen, Bare, All, Tris, Draws, Again.size(), Reaching, Faults + Reaching);
     if (Out) std::fclose(Out);
-    return Faults ? 1 : 0;
+    return Faults + Reaching ? 1 : 0;
 }

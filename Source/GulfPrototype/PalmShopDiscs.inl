@@ -5,15 +5,24 @@ namespace PalmDiscs
 static void CompactDisc(FPalmModel& M, const V& Centre, int32 Title, bool bLabel)
 {
     const FIntRect Mirror = PalmShopArt::DiscFace();
-    const FIntRect Cell = bLabel ? PalmShopArt::Cell(P::Cover,Title) : Mirror;
-    const auto Map = [&](const V& Offset)
+    // Screen print a square inside the silver pressing. Corner titles on a
+    // jewel insert must not be cut off by the edge of the circular mould.
+    // A 78 mm print, its keyline and the lead-out all fit within 113.2 mm.
+    constexpr double Half = 3.90, Key = .047;
+    static_assert(2. * (Half+Key) * (Half+Key) < 5.66 * 5.66);
+    const FIntRect Cover = bLabel ? PalmShopArt::Cell(P::Cover,Title) : FIntRect(0,0,0,0);
+    const auto Print = [&](const FIntRect& Cell, double Span, V X, V Y, V Z, V W)
     {
-        // Keep the title near the top of the disc and stay inside the gutter.
-        const double U = .5 + Offset.X / 11.9, T = .5 - Offset.Y / 11.9;
-        return FVector2f(float((Cell.Min.X + .5 + (Cell.Width()-1.)*U)/PalmShopArt::Side),
-                         float((Cell.Min.Y + .5 + (Cell.Height()-1.)*T)/PalmShopArt::Side));
+        const auto Map = [&](const V& Offset)
+        {
+            const double U = .5 + Offset.X / Span, T = .5 - Offset.Y / Span;
+            return FVector2f(float((Cell.Min.X + .5 + (Cell.Width()-1.)*U)/PalmShopArt::Side),
+                             float((Cell.Min.Y + .5 + (Cell.Height()-1.)*T)/PalmShopArt::Side));
+        };
+        M.PrintQuad(Centre+X,Centre+Y,Centre+Z,Centre+W,Map(X),Map(Y),Map(Z),Map(W));
     };
     constexpr int32 N = 56;
+    static_assert(N % 8 == 0); // Four exact corner samples keep the printed edges straight.
     for (int32 J=0; J<N; ++J)
     {
         const double A = UE_DOUBLE_TWO_PI*J/N, B = UE_DOUBLE_TWO_PI*(J+1)/N;
@@ -31,22 +40,32 @@ static void CompactDisc(FPalmModel& M, const V& Centre, int32 Title, bool bLabel
         Band(.75,.91,I::Chrome,1.22f);
         Band(.91,1.24,I::Steel,Shine);
         Band(1.24,1.32,I::Ash,Etch);
-        Band(1.32,1.51,I::Slate,Shine);
-        Band(1.51,1.69,I::Chrome,1.12f);
-        Band(1.69,1.90,I::Coal,1.f);
-        const double Inner = bLabel ? 1.90 : 2.33;
-        if (!bLabel)
+        double InnerR = 2.33, InnerS = 2.33;
+        if (Cover.Width() > 0)
         {
+            Band(1.32,1.40,I::Chrome,Shine);
+            const double U = 1. / FMath::Max(FMath::Abs(R.X),FMath::Abs(R.Y));
+            const double T = 1. / FMath::Max(FMath::Abs(S.X),FMath::Abs(S.Y));
+            const V X = R * (U*Half), Y = S * (T*Half);
+            Print(Cover,2.*Half,X,Y,S*1.40,R*1.40);
+            InnerR = U*(Half+Key);
+            InnerS = T*(Half+Key);
+            M.Quad(Centre+R*InnerR,Centre+S*InnerS,Centre+Y,Centre+X,I::Coal,.86f);
+        }
+        else
+        {
+            Band(1.32,1.51,I::Slate,Shine);
+            Band(1.51,1.69,I::Chrome,1.12f);
+            Band(1.69,1.90,I::Coal,1.f);
             Band(1.90,2.04,I::Slate,Shine);
             Band(2.04,2.23,I::Steel,Etch);
             Band(2.23,2.33,I::Chrome,1.f);
         }
-        if (Cell.Width() > 0)
-        {
-            const V X = R*5.66, Y = S*5.66, Z = S*Inner, W = R*Inner;
-            M.PrintQuad(Centre+X,Centre+Y,Centre+Z,Centre+W,Map(X),Map(Y),Map(Z),Map(W));
-        }
-        else Band(Inner,5.66,I::Chrome,Shine);
+        // Keep the exposed foil on the same plane, with no overlapping faces.
+        if (Mirror.Width() > 0)
+            Print(Mirror,11.9,R*5.66,S*5.66,S*InnerS,R*InnerR);
+        else
+            M.Quad(Centre+R*5.66,Centre+S*5.66,Centre+S*InnerS,Centre+R*InnerR,I::Chrome,Shine);
         Band(5.66,5.75,I::Chrome,Shine);
         Band(5.75,5.83,I::Slate,1.21f);
         Band(5.83,6.,I::Steel,1.17f);

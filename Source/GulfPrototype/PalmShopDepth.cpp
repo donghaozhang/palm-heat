@@ -1,4 +1,5 @@
 #include "PalmShopDepth.h"
+#include "PalmShopPrints.inl"
 
 #include "PalmCityState.h"
 #include "PalmFrontage.h"
@@ -100,6 +101,20 @@ bool OpenShop(const TCHAR* File, int32 Wide, PalmPicture::EUse Use, bool bMask, 
     // Occlusion, roughness, metal becomes what the city's paint reads: metal, occlusion, nothing, gloss.
     if (bMask) for (FColor& C : Dots) C = FColor(C.B, C.R, 0, 255 - C.G);
     if (bWords) *bWords = LayDepthWords(Dots, Wide);
+    if (Use == PalmPicture::EUse::Colour && Wide == DepthSide)
+    {
+        // The sixteen label cells are immediately left of the price cards.
+        // Do not overwrite the alternate language, shop signs or wear maps.
+        PalmShopPrints::FSheet Sheet;
+        int32 Count = 0;
+        if (Sheet.Open())
+            for (int32 I = 0; I < 16; ++I)
+            {
+                const int32 X = 256 + (I % 4) * 64, Y = 512 + (I / 4) * 64;
+                if (Sheet.Label(Dots, Wide, FIntRect(X, Y, X + 64, Y + 64), I)) ++Count;
+            }
+        UE_LOG(LogTemp, Display, TEXT("PALM_SHOP_PRINT coast=%d"), Count);
+    }
     PalmPicture::Shrink(MoveTemp(Dots), Wide, Wide, Use, Out);
     return Out.Mips.Num() > 0;
 }

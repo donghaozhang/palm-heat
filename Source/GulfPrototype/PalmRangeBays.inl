@@ -155,6 +155,7 @@ struct FGallery
         {
             const double D=-1384.+83.*J;
             M.Box({Booth,287.,D},{247.,16.,5.},Ink::Coal,.76f);
+            Shop.Shut({Booth,287.,D},{247.,16.,5.},Ink::Coal,.76f);
             for (int32 I=0; I<3; ++I)
             {
                 const double L=180.+I*163.;
@@ -185,6 +186,8 @@ struct FGallery
         // Short dividers begin 48 cm ahead of the marked standing position.
         Shop.Solid({Booth,44.,-694.},{265.,44.,23.},Ink::Coal);
         M.Box({Booth,91.,-694.},{265.,3.,30.},Ink::Walnut);
+        Shop.Shut({Booth,44.,-694.},{265.,44.,23.},Ink::Coal);
+        Shop.Shut({Booth,91.,-694.},{265.,3.,30.},Ink::Walnut);
         M.Box({Booth,85.4,-668.},{263.,1.73,3.},Ink::Steel);
         for (int32 J=0; J<=3; ++J)
         {
@@ -255,6 +258,9 @@ struct FGallery
         // one white ceiling rectangle across all three bays.
         M.Box({Booth,302.,-470.},{262.,26.,6.},Ink::Coal);
         M.Box({Booth,275.,-469.},{263.,2.,7.},Ink::Steel);
+        // A hair apart from each other and from the ends of the side walls.
+        Shop.Shut({Booth,302.,-470.},{262.,26.,6.3},Ink::Coal);
+        Shop.Shut({Booth,275.,-469.},{263.,2.,7.6},Ink::Steel);
         for (int32 K=0; K<3; ++K)
         {
             const double R=Booth+(K-1)*149.;

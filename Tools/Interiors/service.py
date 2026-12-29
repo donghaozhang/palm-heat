@@ -63,7 +63,7 @@ def jpeg(buf, side, quality, tint):
     return blob
 
 
-def pack(base, key, side, roots, scale, used):
+def pack(base, key, side, roots, scale, used, density="2k"):
     path = (base / key).resolve(strict=True)
 
     def read(name):
@@ -73,7 +73,8 @@ def pack(base, key, side, roots, scale, used):
         used[key + '/' + name] = hashlib.sha256(buf).hexdigest()
         return buf
 
-    scene = json.loads(read(key+'_2k.gltf'))
+    expect(density in ('1k','2k'), 'source resolution')
+    scene = json.loads(read(key+'_'+density+'.gltf'))
     stream, = scene['buffers']
     blob = read(stream['uri'])
     expect(len(blob) == stream['byteLength'], 'truncated geometry')

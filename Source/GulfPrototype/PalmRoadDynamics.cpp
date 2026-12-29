@@ -36,6 +36,21 @@ void FPalmRoadDynamics::Configure(const FString& Id, bool Bike, const FVector& S
         TyreGrip = 730.f;
         SteeringLock = 38.f;
     }
+    else if (Id == TEXT("Cybertruck") || Id == TEXT("SU7") || Id == TEXT("ModelS"))
+    {
+        // Game tuning, not factory specifications. Keep the same load transfer,
+        // wet braking, crash, traction and steering model under manual and assisted input.
+        const bool Pickup = Id == TEXT("Cybertruck"), Coupe = Id == TEXT("SU7");
+        MotorAcceleration = Pickup ? 768.f : Coupe ? 982.f : 1010.f;
+        TopSpeed = Pickup ? 5030.f : Coupe ? 5850.f : 5940.f;
+        BrakeDeceleration = Pickup ? 1040.f : Coupe ? 1240.f : 1210.f;
+        TyreGrip = Pickup ? 936.f : Coupe ? 1197.f : 1120.f;
+        FrontDriveShare = Pickup ? .47f : Coupe ? .31f : .39f;
+        SteeringLock = Pickup ? 35.f : Coupe ? 31.f : 32.f;
+        RideFrequency = Pickup ? 9.4f : 11.9f;
+        RollCompliance = Pickup ? .0047f : .0031f;
+        PitchCompliance = Pickup ? .0038f : .00275f;
+    }
     else if (Id == TEXT("Calima"))
     {
         // Long wheelbase and rear-biased drive. Leave normal wet grip and the speed-sensitive lock on.

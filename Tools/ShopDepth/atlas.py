@@ -1,9 +1,16 @@
 """Paint the one picture that everything in the shop windows wears: surfaces, plain colours, prints. Every name on it is made up.
-Usage: python3 atlas.py path/to/Resources/PalmDetail path/to/output      (numpy, Pillow; the letters are set in fonts of macOS)
+Usage: python3 atlas.py path/to/Resources/PalmDetail path/to/output path/to/fonts [--base]      (numpy, Pillow)
+By default write only Shop_zh.jpg. Pass --base to regenerate the three underlying textures with the same open fonts.
+All lettering is set in Noto Sans SC, Noto Serif SC, Inter and
+Dancing Script, which are under the SIL Open Font License 1.1 and not in the repository; docs/shop-depth.zh.md says which files.
+Shop_zh.jpg holds the cards, hours and names once more, in two languages; the game lays them over the picture (palm.ShopDepth.Stock), which stays as it was itself.
 The wood is a CC0 scan of Poly Haven that the repository has already (docs/coast-surfaces.zh.md); all else is drawn here."""
 import sys, math, pathlib, numpy as np
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
-RES, OUT = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+if len(sys.argv) not in (4, 5) or (len(sys.argv) == 5 and sys.argv[4] != '--base'):
+    raise SystemExit(__doc__)
+RES, OUT, FONTS = map(pathlib.Path, sys.argv[1:4])
+BASE = len(sys.argv) == 5
 S, U, RIM = 2048, 256, 8
 rng = np.random.default_rng(13)
 col = np.full((S, S, 3), .6, np.float32); nor = np.zeros((S, S, 3), np.float32); nor[:] = (.5, .5, 1.)
@@ -122,13 +129,19 @@ for i, h_ in enumerate(INKS):
 
 # The prints. Drawn twice as large.
 K = 2; img = Image.fromarray((np.clip(col, 0, 1)*255).astype(np.uint8)).resize((S*K, S*K), Image.NEAREST); D = ImageDraw.Draw(img)
-F = '/System/Library/Fonts/'; FT = {'fut': (F+'Supplemental/Futura.ttc', 0), 'futb': (F+'Supplemental/Futura.ttc', 2), 'cond': (F+'Supplemental/DIN Condensed Bold.ttf', 0), 'chalk': (F+'Supplemental/ChalkboardSE.ttc', 0), 'scr': (F+'Supplemental/SnellRoundhand.ttc', 1), 'bru': (F+'Supplemental/Brush Script.ttf', 0), 'cop': (F+'Supplemental/Copperplate.ttc', 0), 'gil': (F+'Supplemental/GillSans.ttc', 0)}
+FT = {'fut': ('Inter-VariableFont_opsz,wght.ttf', 500), 'futb': ('Inter-VariableFont_opsz,wght.ttf', 750), 'cond': ('Inter-VariableFont_opsz,wght.ttf', 700), 'chalk': ('NotoSansSC-VariableFont_wght.ttf', 500), 'scr': ('DancingScript.ttf', 600), 'bru': ('DancingScript.ttf', 700), 'cop': ('NotoSerifSC-VariableFont_wght.ttf', 800), 'gil': ('Inter-VariableFont_opsz,wght.ttf', 450), 'zh': ('NotoSansSC-VariableFont_wght.ttf', 600)}
+def face(font, px):
+    """One of the open fonts with the weight listed in the table."""
+    p, w = FT[font]
+    f = ImageFont.truetype(str(FONTS/p), int(px))
+    if w: f.set_variation_by_axes([a['default'] if a['minimum'] > w or a['maximum'] < w or a['maximum'] < 100 else w for a in f.get_variation_axes()])
+    return f
 rgb = lambda h: tuple(int(h[i:i+2], 16) for i in (0, 2, 4))
 
 
 def text(x, y, t, size, ink, font='fut', at='mm', wide=0):
-    p, k = FT[font]; f = ImageFont.truetype(p, int(size*K), index=k)
-    if wide and f.getlength(t) > wide*K: f = ImageFont.truetype(p, int(size*K*wide*K/f.getlength(t)), index=k)
+    f = face(font, size*K)
+    if wide and f.getlength(t) > wide*K: f = face(font, size*K*wide*K/f.getlength(t))
     D.text((x*K, y*K), t, fill=rgb(ink), font=f, anchor=at)
 
 
@@ -239,6 +252,31 @@ q = ((X+Y)//60+((X-Y)//60)).astype(int) % 2; a, b = (X+Y) % 60, (X-Y) % 60; h = 
 cell(58, np.where(q[:, :, None] == 0, hx('f1e4c6'), hx('d08a4e'))*(.92+.14*v[:, :, None])*(.7+.3*h[:, :, None]), h, .8, .3+.1*v, 0., .85+.15*h)            # biscuit: cream and honey, laid cornerwise
 OUT.mkdir(parents=True, exist_ok=True)
 im = lambda a: Image.fromarray((np.clip(a, 0, 1)*255+.5).astype(np.uint8))
-im(col).save(OUT/'Shop_col.jpg', quality=91, subsampling=0)
-im(nor).resize((1024, 1024), Image.BOX).save(OUT/'Shop_nor.jpg', quality=90, subsampling=0); im(arm).resize((1024, 1024), Image.BOX).save(OUT/'Shop_arm.jpg', quality=88)
+if BASE: im(col).save(OUT/'Shop_col.jpg', quality=91, subsampling=0); im(nor).resize((1024, 1024), Image.BOX).save(OUT/'Shop_nor.jpg', quality=90, subsampling=0); im(arm).resize((1024, 1024), Image.BOX).save(OUT/'Shop_arm.jpg', quality=88)
 print([(p.name, p.stat().st_size) for p in sorted(OUT.glob('Shop_*'))])
+
+# The same cards, hours and boards with Chinese beside the English. Where each piece goes on the big picture: ZH, and the same table is in PalmShopDepth.cpp. Prices stay what they were.
+def over(x, y, w, h_, back, parts, size, gap=14, room=470):
+    """One line of several fonts, in the middle."""
+    f = [face(q, size*k*K) for _, q, k, _ in parts]; long = [a.getlength(t) for a, (t, *_) in zip(f, parts)]; k = min(1., room*K/(sum(long)+gap*K*(len(parts)-1)))
+    if back: box(x-w/2, y-h_/2, w, h_, back)
+    at = x*K-(sum(long)+gap*K*(len(parts)-1))*k/2
+    for (t, q, z, ink), l in zip(parts, long): D.text((at, y*K), t, fill=rgb(ink), font=face(q, size*z*k*K), anchor='lm'); at += (l+gap*K)*k
+for i, (t, zh, en) in enumerate((('$12', '今日价', 'TODAY'), ('$8', '每件', 'EACH'), ('$24', '岛上产', 'LOCAL'), ('$35', '手工做', 'HANDMADE'), ('$6', '每件', 'EACH'), ('$18', '新到', 'NEW IN'), ('$48', '店主选', 'OUR PICK'), ('$15', '每件', 'EACH'), ('$9', '每件', 'EACH'), ('$22', '岛上产', 'LOCAL'), ('$65', '限量', 'LIMITED'), ('$4', '今日价', 'TODAY'), ('$10', '两件', '2 FOR'), ('', '新到', 'NEW IN'), ('', '手工做', 'HANDMADE'), ('', '最后一件', 'LAST ONE'))):
+    x, y = 512+(i % 4)*64, 512+(i//4)*64; dark = i in (3, 6, 10, 13); a, b = ('23262a', 'fbf7ec') if dark else ('fbf7ec', '23262a'); box(x, y, 64, 64, a)
+    if t: text(x+32, y+13, zh, 14, b, 'zh', wide=56); text(x+32, y+34, t, 24, b, 'futb', wide=54); text(x+32, y+54, en, 9.5, b, 'futb', wide=54); box(x+12, y+46.4, 40, 1.4, 'c93a34')
+    else: text(x+32, y+24, zh, 22, b, 'zh', wide=54); box(x+12, y+38, 40, 1.4, 'c93a34'); text(x+32, y+50, en, 12, b, 'futb', wide=54)
+box(548, 1766, 440, 20, 'f0e8d6'); over(256, 1743, 440, 42, '1d4e55', (('咖啡', 'zh', 1, 'f2b33d'), ('COFFEE BAR', 'futb', .92, 'f2b33d')), 38); over(768, 1743, 440, 58, 'f0e8d6', (('冲浪 泳装', 'zh', .82, 'e8553d'), ('surf  &  swim', 'bru', 1, 'e8553d')), 50); over(1280, 1738, 470, 44, 'c65f47', (('海边礼品', 'zh', 1, 'fff1d6'), ('GIFTS FROM THE SHORE', 'fut', .86, 'fff1d6')), 32, room=450)
+over(1108, 1338, 312, 52, '2a1733', (('唱片', 'zh', 1, 'e58fa8'), ('CAY RECORDS', 'futb', .9, 'e58fa8')), 38, room=300); over(1536, 1350, 290, 54, 'f3f1e4', (('鲜花', 'zh', .95, '3f7d4e'), ('FLOWERS', 'futb', 1, '3f7d4e')), 42, room=286); over(1792, 1744, 440, 50, 'e9b44c', (('面包 蛋糕', 'zh', .95, '5a2a14'), ('BREAD  &  CAKES', 'futb', .9, '5a2a14')), 40); over(1792, 1975, 420, 58, '16233f', (('理发', 'zh', .9, 'e9b44c'), ('BARBER', 'cop', 1, 'e9b44c')), 52)
+for x in (256, 1280): box(x-235, 846, 470, 17, '20292b')          # tails of the letters under it
+over(256, 816, 470, 70, '20292b', (('咖啡', 'zh', .8, 'f2c66d'), ('Coffee', 'bru', 1, 'f2c66d')), 56); over(1280, 816, 470, 70, '20292b', (('柜里现有', 'zh', .74, 'f2c66d'), ('From the case', 'bru', 1, 'f2c66d')), 50)
+x, y = 1536, 768; box(x, y, 256, 384, 'fbf8f0'); D.rectangle(((x+9)*K, (y+9)*K, (x+247)*K, (y+375)*K), outline=rgb('1f6f78'), width=3*K); text(x+128, y+42, '营业时间', 40, '1f6f78', 'zh'); text(x+128, y+77, 'HOURS', 24, '1f6f78', 'futb'); box(x+60, y+94, 136, 3, 'e8553d')
+for k, (zh, a, b) in enumerate((('周一至周四', 'MON - THU', '7 - 9'), ('周五', 'FRIDAY', '7 - 11'), ('周六', 'SATURDAY', '8 - 11'), ('周日', 'SUNDAY', '8 - 8'))): text(x+26, y+116+k*46, zh, 20, '23262a', 'zh', 'lm'); text(x+26, y+136+k*46, a, 13, '6d5a48', 'fut', 'lm'); text(x+230, y+124+k*46, b, 24, '23262a', 'futb', 'rm')
+text(x+128, y+318, '欢迎光临', 28, 'e8553d', 'zh'); text(x+128, y+348, 'please come in', 24, 'e8553d', 'bru')
+x, y = 1792, 768; box(x, y, 256, 128, 'c93a34'); D.rectangle(((x+7)*K, (y+7)*K, (x+249)*K, (y+121)*K), outline=rgb('fbf7ec'), width=3*K); over(x+128, y+54, 0, 0, None, (('营业中', 'zh', .82, 'fbf7ec'), ('OPEN', 'futb', 1, 'fbf7ec')), 54, room=222); text(x+128, y+101, 'come on in', 26, 'f6d86b', 'bru')
+# x and y on the big picture, how wide and how high; x and y on this one. All by 16, so that no block of the JPEG has two neighbours in it.
+ZH = ((512, 512, 256, 256, 0, 0), (1792, 768, 256, 128, 0, 256), (1536, 768, 256, 384, 256, 0), (0, 1536, 512, 256, 512, 0), (512, 1536, 512, 256, 512, 256), (1024, 1536, 512, 256, 512, 512), (768, 1152, 512, 256, 0, 384), (1280, 1152, 512, 256, 0, 640), (1536, 1536, 512, 256, 512, 768), (1536, 1792, 512, 256, 0, 896),
+      (0, 768, 512, 96, 512, 1024), (1024, 768, 512, 96, 512, 1120))
+again = np.asarray(img.resize((S, S), Image.LANCZOS)); sheet = np.zeros((1216, 1024, 3), np.uint8)
+for x, y, w, h_, u, v in ZH: sheet[v:v+h_, u:u+w] = again[y:y+h_, x:x+w]
+if not BASE: Image.fromarray(sheet).save(OUT/'Shop_zh.jpg', quality=91, subsampling=0); print('Shop_zh.jpg', (OUT/'Shop_zh.jpg').stat().st_size)

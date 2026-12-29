@@ -34,6 +34,10 @@ namespace PalmWallArt
 constexpr int32 Side = 4096, Tall = 8192;       // the picture, across and down
 
 int32 Num(EPalmWall Kind);
+/** With bMurals there are twice as many tall paintings and two more long ones. They lie where the last six bills were, so of those there are fewer: the picture is full. */
+int32 Num(EPalmWall Kind, bool bMurals);
+/** Nothing is written on it, so it may look the other way. */
+bool CanTurn(EPalmWall Kind, int32 Index);
 /** Where it is on the picture, without the free strip round it. */
 FIntRect At(EPalmWall Kind, int32 Index);
 /** How large it is on a wall, in cm. */
@@ -43,8 +47,11 @@ TConstArrayView<const TCHAR*> Words();
 
 /** The picture is painted in so many parts, each of which touches cells of its own: every one may be given to another thread. */
 int32 Parts();
+/** bMurals: the large paintings are those of Mural17.png, which end where the paint ends, and what was sprayed leaves out the pores of the plaster. */
+void Paint(FPalmPicture& On, const FPalmLetters& Letters, int32 Part, bool bMurals);
 void Paint(FPalmPicture& On, const FPalmLetters& Letters, int32 Part);
 /** Creases, the edge of the paper and the strokes of the trowel, for a cell of the finished picture: which way the surface leans there, and how smooth it is.
     To: half as wide and half as high as the picture; red and green are the way, alpha how smooth. */
+void Relief(const FPalmPicture& From, FPalmPicture& To, int32 Part, bool bMurals);
 void Relief(const FPalmPicture& From, FPalmPicture& To, int32 Part);
 }

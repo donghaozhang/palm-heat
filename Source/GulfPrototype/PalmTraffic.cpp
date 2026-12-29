@@ -3531,7 +3531,19 @@ bool FPalmTrafficPort::Drive(APalmVehicle& V, float Dt)
             // Over first, then he stands: an even foot on the brake all the way.
             // He stays behind the line, over or not: one that rolled on until he was over far enough came to a stand out in the crossing.
             const bool bLineNear = Me.bPullsOver && Me.Crossing.J != INDEX_NONE && Me.Crossing.Room < 2600.f;
-            if (Me.bPullsOver) Follow = FMath::Min(Follow, Beside * 100.f > 40.f - Me.SirenAside && !(bLineNear && Me.Crossing.Room < 45.f) ? FMath::Max(260.f, V.Speed - 55.f) : V.Speed > 110.f ? V.Speed - 55.f : 0.f);
+            if (Me.bPullsOver)
+            {
+                const bool bCrossingLane = Beside * 100.f > 40.f - Me.SirenAside && !(bLineNear && Me.Crossing.Room < 45.f);
+                // A car steering toward a free shoulder still needs forward travel.
+                // Keep some rolling speed until the rear quarter clears the lane.
+                // Never raise an existing traffic, obstacle or braking speed limit.
+                const bool bCoastAside = Me.ConvoyUntil > Now && !bLineNear && !bBlocked && !bGiveWay &&
+                    !bKeepRoom && !Me.bHeld && !bCurb && !bShy && Me.SirenAside >= Me.ConvoySpace - 25.f;
+                const float RollLimit = bCoastAside ? FMath::Clamp(V.Speed,260.f,510.f) : 260.f;
+                const float PullOverLimit = bCrossingLane ? FMath::Max(RollLimit,V.Speed-55.f) :
+                    V.Speed>110.f ? V.Speed-55.f : 0.f;
+                Follow = FMath::Min(Follow,PullOverLimit);
+            }
             if (bLineNear && Me.Crossing.Room >= 45.f) Follow = FMath::Min(Follow, float(PalmManners::RollsUp(double(Me.Crossing.Room) - 40., double(Mood.Brake) * 1.5)));
             Follow = FMath::Min(Follow, Corner2);
             if (bHazards && Now < Me.Plan.GapeUntil) Follow = FMath::Min(Follow, Me.Plan.Gape);

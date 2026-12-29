@@ -4,7 +4,8 @@ namespace PalmDiscs
 {
 static void CompactDisc(FPalmModel& M, const V& Centre, int32 Title, bool bLabel)
 {
-    const FIntRect Cell = PalmShopArt::Cell(P::Cover,Title);
+    const FIntRect Mirror = PalmShopArt::DiscFace();
+    const FIntRect Cell = bLabel ? PalmShopArt::Cell(P::Cover,Title) : Mirror;
     const auto Map = [&](const V& Offset)
     {
         // Keep the title near the top of the disc and stay inside the gutter.
@@ -25,25 +26,29 @@ static void CompactDisc(FPalmModel& M, const V& Centre, int32 Title, bool bLabel
         const float Shine = float(.72 + Spoke*.52 + .09*FMath::Sin(A*6.));
         // Opposite fans of colour, silver substrate, and the clear moulding
         // around a 15 mm opening. The spindle underneath remains visible.
-        const I Spectral[] = {I::Sky,I::Aqua,I::Mint,I::Cream,I::Amber,I::Coral,I::Rose,I::Violet,I::Sky};
-        const I Prism = Spectral[J*18/N%9];
+        // Fine mould marks pressed into the otherwise clear resin.
+        const float Etch = (J*37+Title)%9 < 3 ? .69f : 1.08f;
         Band(.75,.91,I::Chrome,1.22f);
-        Band(.91,1.51,I::Steel,Shine);
+        Band(.91,1.24,I::Steel,Shine);
+        Band(1.24,1.32,I::Ash,Etch);
+        Band(1.32,1.51,I::Slate,Shine);
         Band(1.51,1.69,I::Chrome,1.12f);
         Band(1.69,1.90,I::Coal,1.f);
-        if (bLabel)
+        const double Inner = bLabel ? 1.90 : 2.33;
+        if (!bLabel)
         {
-            const V X = R*5.66, Y = S*5.66, Z = S*1.90, W = R*1.90;
+            Band(1.90,2.04,I::Slate,Shine);
+            Band(2.04,2.23,I::Steel,Etch);
+            Band(2.23,2.33,I::Chrome,1.f);
+        }
+        if (Cell.Width() > 0)
+        {
+            const V X = R*5.66, Y = S*5.66, Z = S*Inner, W = R*Inner;
             M.PrintQuad(Centre+X,Centre+Y,Centre+Z,Centre+W,Map(X),Map(Y),Map(Z),Map(W));
         }
-        else
-        {
-            const bool bGlint = Spoke > .31;
-            Band(1.90,2.24,I::Slate,Shine);
-            Band(2.24,2.33,I::Chrome,1.f);
-            Band(2.33,5.66,bGlint ? Prism : I::Chrome,Shine);
-        }
-        Band(5.66,5.83,bLabel ? I::Chrome : Prism,Shine);
+        else Band(Inner,5.66,I::Chrome,Shine);
+        Band(5.66,5.75,I::Chrome,Shine);
+        Band(5.75,5.83,I::Slate,1.21f);
         Band(5.83,6.,I::Steel,1.17f);
     }
     for (int32 J=0; J<10; ++J)
@@ -63,6 +68,16 @@ static void Jewel(FPalmModel& M, const V& At, int32 Title, bool bTray, bool bLab
     if (bTray)
     {
         M.Box(Front,V(6.37,6.12,.08),I::Black);
+        // Four retaining tabs and diagonal stiffeners on the tray.
+        for (double Side : {-1.,1.})
+            for (double Corner : {-1.,1.})
+            {
+                const V In = Front + V(Side*4.86,Corner*4.86,.115);
+                const V Tip = Front + V(Side*6.02,Corner*6.,.115);
+                M.Pipe(In,Tip,.048,I::Slate,1.1f,4);
+                M.Box(In,V(.26,.16,.04),I::Coal);
+                M.Box(In+V(0.,.1,.05),V(.18,.03,.01),I::Ash);
+            }
         CompactDisc(M,Front+V(0.,0.,.23),Title,bLabel);
     }
     else

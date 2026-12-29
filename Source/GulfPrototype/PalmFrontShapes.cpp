@@ -432,6 +432,9 @@ void Storey(const FWall& Wall, FMade& Made)
             Far.Slab(X0 - Trim - 5., X1 + Trim + 5., Y0 - 9., Y0, 0., Face + 7., Frame, 2.);
             if (!Wall.bStreet) Body(X0 - Trim - 5., X1 + Trim + 5., Y0 - 9., Y0, Face + 7.);
         }
+        // The frame is narrower than the rays are apart, and the ledge reaches past it: no paper is to hang under either. A door leaf no ray finds at all.
+        const double Past = bDoor ? 0. : 5.;
+        Made.Screwed.Emplace(FVector(Front, -(X1 + Trim + Past), bDoor ? Foot : Y0 - 9.), FVector(Face, -(X0 - Trim - Past), Y1 + Trim));
         const EPalmInk Sash = Look.Sash;
         const auto Casement = [&](double A, double B, double U0, double U1, int32 Uprights, double Rail, double W)
         {
@@ -620,6 +623,7 @@ void Storey(const FWall& Wall, FMade& Made)
                     Far.Slab(R, R + 44., Y0, Y1, 0., Front + 4.5, EPalmSkin::Slats, 1.2);
                     Far.Bar(R, R + 5., Y0, Y1, 0., Front + 5.4, Sash, .6); Far.Bar(R + 39., R + 44., Y0, Y1, 0., Front + 5.4, Sash, .6);
                     for (const double U : {Y0, (Y0 + Y1) * .5 - 3., Y1 - 6.}) Far.Bar(R + 5., R + 39., U, U + 6., 0., Front + 5.2, Sash, .6, Above | Below);
+                    Made.Screwed.Emplace(FVector(Front, -(R + 44.), Y0), FVector(Front + 5.4, -R, Y1));      // no ray finds them, and nothing is to be stuck across them
                     for (FBare& Each : Bares) { if (Each.A < R + 44. && Each.B > R + 44.) Each.A = R + 46.; else if (Each.A < R && Each.B > R) Each.B = R - 2.; }
                 }
         }

@@ -223,6 +223,48 @@ inline bool Lay(const FSoup& S, const FMet& Hit, unsigned Seed, int* Near, int N
     return Out.Faces * 5 >= Out.Wanted * 2;
 }
 
+/** How much higher a mark lies for those under it, cm: of two at one height, now this one shows and now that one, in crumbs. All: the marks on that piece, the oldest first.
+    Six heights are all there are; in a higher pile it is the later ones that lie apart. */
+inline float Rise(const FSheet* const* All, int Many, int Which)
+{
+    int Under = 0, Over = 0;
+    for (int I = 0; I < Many; ++I)
+    {
+        const V3 Off = All[I]->Middle - All[Which]->Middle; const float Near = .8f * (All[I]->Wide + All[Which]->Wide);
+        if (I != Which && Dot(Off, Off) < Near * Near) ++(I < Which ? Under : Over);
+    }
+    const int Level = (Under + Over < 5 ? Under + Over : 5) - Over;
+    return Level > 0 ? .03f * Level : 0.f;
+}
+
+/** Takes away the faces of an older mark that lie wholly under a later one, for those that Rise cannot keep apart. */
+inline void Cover(FSheet& Old, const FSheet& New)
+{
+    const V3 Gap = Old.Middle - New.Middle;
+    if (New.Faces < New.Wanted || Dot(Old.Out, New.Out) < .8f || Dot(Gap, Gap) > Old.Wide * New.Wide) return;          // one with holes hides nothing
+    const V3 Side = New.Along, Down = Cross(New.Out, Side);
+    float X[FSheet::Sides], Y[FSheet::Sides];
+    for (int I = 0; I < FSheet::Sides; ++I) { const V3 P = New.At[1 + (FSheet::Rings - 1) * FSheet::Sides + I] - New.Middle; X[I] = Dot(P, Side); Y[I] = Dot(P, Down); }
+    bool bUnder[FSheet::MostCorners];
+    for (int C = 0; C < Old.Corners; ++C)
+    {
+        const V3 P = Old.At[C] - New.Middle;
+        const float U = Dot(P, Side), V = Dot(P, Down);
+        bUnder[C] = false;
+        for (int I = 0, J = FSheet::Sides - 1; I < FSheet::Sides; J = I++)
+            if ((Y[I] > V) != (Y[J] > V) && U < (X[J] - X[I]) * (V - Y[I]) / (Y[J] - Y[I]) + X[I]) bUnder[C] = !bUnder[C];
+    }
+    int Kept = 0;
+    for (int F = 0; F < Old.Faces; ++F)
+    {
+        const unsigned short* const V = Old.Face + 3 * F;
+        if (bUnder[V[0]] && bUnder[V[1]] && bUnder[V[2]]) continue;
+        for (int I = 0; I < 3; ++I) Old.Face[3 * Kept + I] = V[I];
+        ++Kept;
+    }
+    Old.Faces = Kept;
+}
+
 // ---- What it looks like. Bare metal in the middle, pressed in by the bullet; the dark coat against rust; the grey primer; and the step up to the lacquer at the rim.
 
 struct FLook { float R, G, B, High, Metal, Open, Smooth; };

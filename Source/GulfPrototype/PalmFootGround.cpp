@@ -34,6 +34,7 @@ TAutoConsoleVariable<int32> CVarPalmStepView(TEXT("palm.StepView"), 1,
 
 constexpr float FootUp = 40.f, FootDown = 58.f;        // the lines start and end so far above and under the capsule: a step it can climb (38) and a little more, and down a stair the second tread before it
 constexpr float FootDrops = .5f;                        // seconds his capsule has to come down to where he was put
+constexpr float FootEases = 96.f;                       // cm/s the picture comes down beside the car that put him there: what a kerb of 17 cm makes of it
 constexpr float FootFresh = .55f, FootTold = .2f;       // seconds the pose he is handed over in may still be in what comes in here, and of those the last in which nothing is made of it any more
 constexpr float FootSole = .4f;                        // the soles of the outfits reach that far under the plane of the clips
 constexpr int32 FootCrowdLines = 8, FootCrowdLinesLate = 2, FootCrowdTurn = 3; // a frame for all the people together, and each of them has his turn every third one
@@ -67,6 +68,9 @@ constexpr float FootLies = .3f;                         // seconds in which a so
 constexpr float FootFreed = .35f;                       // seconds: a shoe that is let go is off the ground for as long, unless it comes down before
 uint64 GFootFrame = 0;
 int32 GFootLeft = 0;
+// The player as something put him down, and where.
+TWeakObjectPtr<const ACharacter> GFootPut;
+FVector GFootPutAt = FVector::ZeroVector;
 
 float FootEase(float Dt, float Seconds) { return 1.f - FMath::Exp(-Dt / Seconds); }
 
@@ -164,7 +168,11 @@ void FPalmFootGround::TakeInputs(const USkeletalMeshComponent* Mesh, const AChar
     const bool bWalks = Move->IsMovingOnGround();
     bPutDown &= bRests && bWalks;
     Fresh = bPutDown ? FootFresh : FMath::Max(0.f, Fresh - Dt);
-    if (bPutDown) Drops = FootDrops;
+    if (bPutDown)
+    {
+        Drops = FootDrops;
+        if (bPlayer) { GFootPut = Owner; GFootPutAt = Owner->GetActorLocation(); }
+    }
     else if (!bRests || Velocity.Z > 30. || (bWalks && (bNav || bFloor) && Dt > 0.f)) Drops = 0.f;
     else Drops = FMath::Max(0.f, Drops - Dt);
     bOn = bWalks ? bNav || bFloor || bPutDown || Drops > 0.f : Drops > 0.f && Move->IsFalling();        // the first picture after a car may come before he knows his floor
@@ -829,15 +837,26 @@ void FPalmStepView::Apply(const ACharacter& Hero, float Dt, FVector& Eye)
         Frame = GFrameCounter;
         const double Z = Hero.GetActorLocation().Z;
         const bool bNow = Move->IsMovingOnGround() && Move->CurrentFloor.IsWalkableFloor(), bSame = bNext && Whose.Get() == &Hero;
+        // Beside a car there may be a post under his capsule, higher than any kerb. Off that the picture goes no faster than it does off a kerb.
+        const float Was = bSame ? Left : 0.f;
+        double Sinks = 0.;
+        const bool bEases = bSame && bGround && bNow && GFootPut.Get() == &Hero;
         if (!bSame) Left = Rate = 0.f;
         else if (bGround && bNow && Dt < .2f)
         {
             const FVector V = Hero.GetVelocity(), N = Move->CurrentFloor.HitResult.ImpactNormal;
             const double Climb = N.Z > .3 ? -(V.X * N.X + V.Y * N.Y) / N.Z * Dt : 0., Jump = Z - LastZ;        // what a slope does is no step
+            if (FMath::Abs(Jump) < 45.) Sinks = Jump - Climb;
             if (FMath::Abs(Jump - Climb) > 2.5 && FMath::Abs(Jump) < 45.) Left = FMath::Clamp(Left - float(Jump), -45.f, 45.f);
         }
         FMath::CriticallyDampedSmoothing(Left, Rate, 0.f, 0.f, FMath::Clamp(Dt, 0.f, .1f), .13f);
+        if (bEases && Sinks + Left - Was < -FootEases * Dt)
+        {
+            Left = Was - float(Sinks) - FootEases * Dt;
+            Rate = FMath::Max(Rate, -FootEases);
+        }
         if (FMath::Abs(Left) < .02f && FMath::Abs(Rate) < .5f) Left = Rate = 0.f;
+        if (bEases && Left == 0.f && FVector::DistSquared2D(Hero.GetActorLocation(), GFootPutAt) > FMath::Square(200.)) GFootPut.Reset();
         Whose = &Hero;
         LastZ = Z;
         bGround = bNow;

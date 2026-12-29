@@ -25,6 +25,8 @@ public:
     static void Take(APalmVehicle& Car, const FPalmCarMetal& Metal, const UPalmDents::FBlow& Blow);
     /** What comes along there meets a pane before it meets metal. */
     static bool OnGlass(const APalmVehicle& Car, const FPalmCarMetal& Metal, const FVector& At, const FVector& Way);
+    /** The window of that door (1 left, 2 right) has fallen out. */
+    static bool Fallen(const APalmVehicle& Car, int32 Door);
     static void Mend(const APalmVehicle& Car);
 
     virtual bool DoesSupportWorldType(const EWorldType::Type Type) const override { return Type == EWorldType::Game || Type == EWorldType::PIE; }

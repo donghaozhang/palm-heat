@@ -992,12 +992,13 @@ void PaintPatch(FPalmPicture& On, const FIntRect& Cell, int32 I)
         });
 }
 
-void PaintGhost(FPalmPicture& On, const FIntRect& Cell, const FPalmLetters& L, int32 I)
+void PaintGhost(FPalmPicture& On, const FIntRect& Cell, const FPalmLetters& L, int32 I, bool bGone = false)
 {
     // The bill that once hung here, or what is left of it.
     FPalmPicture Was;
     Was.Start(Cell.Width(), Cell.Height());
-    const int32 Which[] = {4, 1, 16, 11};
+    // bGone: one that hangs nowhere any more, or the scraps would show the same again beside a whole one.
+    const int32 Which[] = {bGone ? 18 : 4, bGone ? 19 : 1, bGone ? 20 : 16, bGone ? 21 : 11};
     {
         FBill P(Was, FIntRect(0, 0, Was.Wide, Was.High), L);
         PaintBill(P, Which[I]);

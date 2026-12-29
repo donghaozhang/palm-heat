@@ -9,11 +9,14 @@ class UStaticMeshComponent;
 namespace PalmCalima
 {
 inline constexpr int32 Parts = 12;
+// The twelve ordinary pieces keep their original indices. One fastback
+// can also carry a retractable blade and its two linked swing arms.
+inline constexpr int32 BladePart = Parts, LinkPart = Parts+1, MaxParts = Parts+2;
 struct FPackage
 {
     // Body, two doors, four wheels, steering wheel, four stationary brake calipers.
-    UStaticMesh* Mesh[Parts]{};
-    FVector Hinge[Parts]{};
+    UStaticMesh* Mesh[MaxParts]{};
+    FVector Hinge[MaxParts]{};
 };
 
 inline constexpr const TCHAR* ElectricModels[] = {TEXT("Cybertruck"),TEXT("SU7"),TEXT("ModelS")};

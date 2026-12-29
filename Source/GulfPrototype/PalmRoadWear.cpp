@@ -31,6 +31,9 @@ TAutoConsoleVariable<int32> CVarSeams(TEXT("palm.RoadDetail.Seams"), 1,
 TAutoConsoleVariable<int32> CVarCovers(TEXT("palm.RoadDetail.Covers"), 1,
     TEXT("1 = every cover in the road has its own tread, size, turn and wear, and newer asphalt round it. 0 = the one picture for all of before."));
 
+TAutoConsoleVariable<int32> CVarBuried(TEXT("palm.RoadDetail.Buried"), 1,
+    TEXT("1 = in the rain the old cracks do not come through the newer asphalt of a patch or round a cover. 0 = they do. On a dry road it is the same."));
+
 // palm.RoadDetail 0 takes these with it.
 int32 Wanted()
 {
@@ -112,6 +115,7 @@ bool UPalmRoadWear::Begin(UWorld& World)
         return false;
     }
     Metal.Reset(); MetalLooks.Reset(); IronMaps.Reset();
+    Buried.Reset(); BuriedLooks.Reset(); BuriedMaps.Reset();
     Decals.Reset(); Decals.SetNum(Kept);
     Looks.Reset(); Looks.SetNum(Kept);
     Maps.Reset(); Maps.SetNum(Kept);
@@ -122,6 +126,7 @@ bool UPalmRoadWear::Begin(UWorld& World)
     CloseMaps.Reset(); CloseMaps.SetNum((Tiles + Covers) * Maps3);
     Pieces.Reset(); Pieces.SetNum(Kept);
     FindLines(World);
+    FindPaint(World);
     Driven.Init(false, PalmMapBeach::RoadRectCount);
     int32 Roads = 0, Bare = 0, Planned = 0;
     TArray<PalmWearPaint::FStreet> Streets;
@@ -172,12 +177,78 @@ void UPalmRoadWear::FindLines(UWorld& World)
     }
 }
 
+// The paint on the road is flat meshes, and what lies between road and stones would lie over them. Known by what they are made of first: the crossings have paint too, but are
+// road first, and no patch lies there.
+void UPalmRoadWear::FindPaint(UWorld& World)
+{
+    Paint.Reset();
+    Darker.Reset();
+    const auto Of = [](const UMaterialInterface* Look, const TCHAR* Word)
+    {
+        while (Look && !Look->GetName().Contains(Word))
+        {
+            const UMaterialInstance* const One = Cast<UMaterialInstance>(Look);
+            Look = One ? One->Parent.Get() : nullptr;
+        }
+        return Look != nullptr;
+    };
+    for (TObjectIterator<UStaticMeshComponent> It; It; ++It)
+    {
+        const UStaticMesh* const Mesh = It->GetStaticMesh();
+        if (!Mesh || It->GetWorld() != &World || It->GetNumMaterials() == 0) continue;
+        const bool bPaint = Of(It->GetMaterial(0), TEXT("RoadMarkings"));
+        bool bDarker = false;
+        for (int32 K = 0; K < It->GetNumMaterials() && !bPaint && !bDarker; ++K) bDarker = Of(It->GetMaterial(K), TEXT("MI_RoadAsphalt_Light_WT"));
+        if (!bPaint && !bDarker) continue;
+        const FBox Box = Mesh->GetBoundingBox();
+        const auto Note = [&](const FTransform& To)
+        {
+            const FVector Half = Box.GetExtent() * To.GetScale3D().GetAbs();
+            (bPaint ? Paint : Darker).Add({FVector2D(To.TransformPosition(Box.GetCenter())), FVector2D(Half), To.Rotator().Yaw});
+        };
+        const UInstancedStaticMeshComponent* const Many = Cast<UInstancedStaticMeshComponent>(*It);
+        FTransform Each;
+        if (!Many) Note(It->GetComponentTransform());
+        else for (int32 I = 0; I < Many->GetInstanceCount(); ++I) if (Many->GetInstanceTransform(I, Each, true)) Note(Each);
+    }
+}
+
+TArray<FVector4f> UPalmRoadWear::Beside(int32 Road, const TArray<FVector4f>& Mends) const
+{
+    constexpr float Clear = 1.f, Least = 3.f;       // between it and the paint; and what is narrower than this is left out
+    const PalmMapBeach::FRoadRect& R = PalmMapBeach::RoadRects[Road];
+    TArray<FVector4f> Now = Mends;
+    for (const FFlat& Line : Paint)
+    {
+        if (Now.IsEmpty()) break;
+        const FVector2D At = (Line.At - FVector2D(R.X, R.Y)).GetRotated(-R.yawDeg);
+        const double Turn = FMath::DegreesToRadians(Line.Yaw - R.yawDeg), C = FMath::Abs(FMath::Cos(Turn)), S = FMath::Abs(FMath::Sin(Turn));
+        const float L0 = float(At.X - Line.Half.X * C - Line.Half.Y * S) - Clear, L1 = float(At.X + Line.Half.X * C + Line.Half.Y * S) + Clear;
+        const float W0 = float(At.Y - Line.Half.X * S - Line.Half.Y * C) - Clear, W1 = float(At.Y + Line.Half.X * S + Line.Half.Y * C) + Clear;
+        TArray<FVector4f> Next;
+        for (const FVector4f& M : Now)
+        {
+            const float A0 = M.X - M.Z, A1 = M.X + M.Z, B0 = M.Y - M.W, B1 = M.Y + M.W;
+            if (L0 >= A1 || L1 <= A0 || W0 >= B1 || W1 <= B0) { Next.Add(M); continue; }
+            const auto Keep = [&Next](float From, float To, float Left, float Right) { if (To - From > Least && Right - Left > Least) Next.Emplace(.5f * (From + To), .5f * (Left + Right), .5f * (To - From), .5f * (Right - Left)); };
+            const float M0 = FMath::Max(A0, L0), M1 = FMath::Min(A1, L1);
+            Keep(A0, M0, B0, B1);
+            Keep(M1, A1, B0, B1);
+            Keep(M0, M1, B0, FMath::Max(B0, W0));
+            Keep(M0, M1, FMath::Min(B1, W1), B1);
+        }
+        Now = MoveTemp(Next);
+    }
+    return Now;
+}
+
 // From this frame on nothing of it is drawn. What is painted is kept: switched on again it is there at once, and not one street after the other.
 void UPalmRoadWear::Clear(const TCHAR* Why)
 {
     if (!bOn) return;
     bOn = false;
     for (UDecalComponent* Part : Metal) if (IsValid(Part)) Part->SetVisibility(false);
+    for (UDecalComponent* const Part : Buried) if (IsValid(Part)) Part->SetVisibility(false);
     for (UDecalComponent* const Decal : Decals) if (IsValid(Decal)) Decal->SetVisibility(false);
     for (UDecalComponent* const Decal : CloseDecals) if (IsValid(Decal)) Decal->SetVisibility(false);
     UE_LOG(LogTemp, Display, TEXT("PALM_ROADWEAR off: %s, hung=%d"), Why, Hung);
@@ -279,6 +350,7 @@ void UPalmRoadWear::Collect()
     Decals[Slot]->SetWorldLocationAndRotation(FVector(R.X, R.Y, double(PalmMapBeach::RoadSurfaceZCm) - Under), FRotator(-90., R.yawDeg, 0.));
     Decals[Slot]->SetRelativeScale3D(FVector(Across / 10., R.halfWidth / 100., R.halfLength / 100.));
     Pieces[Slot].Iron = MoveTemp(Job->IronAt);
+    Pieces[Slot].Mends = Beside(Job->Road, Job->Mends);
     Pieces[Slot].Seams = Job->Seams;
     Pieces[Slot].Metres = Job->Metres;
     if (Job->bNeedIron)
@@ -425,6 +497,7 @@ void UPalmRoadWear::Afresh(int32 Which)
     for (UDecalComponent* const Decal : Decals) if (IsValid(Decal)) Decal->SetVisibility(false);
     for (UDecalComponent* const Decal : CloseDecals) if (IsValid(Decal)) Decal->SetVisibility(false);
     for (UDecalComponent* const Part : Metal) if (IsValid(Part)) Part->SetVisibility(false);
+    for (UDecalComponent* const Part : Buried) if (IsValid(Part)) Part->SetVisibility(false);
 }
 
 FString UPalmRoadWear::NextCover() const
@@ -520,6 +593,110 @@ void UPalmRoadWear::Detail(const FVector& Camera)
     }
 }
 
+// The newer asphalt covers two thirds of what is under it. Dry, a third of an old crack is a faint line; wet, its slopes still mirror the sky, and the patch looked cracked
+// itself. So in the rain a plain even piece lies between the road and its stones, just as large as the patch. As light as the road is, so that nothing gets darker.
+void UPalmRoadWear::Bury(const FVector& Camera, float Wet)
+{
+    constexpr int32 Room = 16;         // eleven patches at the most lie so near by, and one with a line on it is in two or more
+    constexpr float NearBy = 2400.f, Gone = 3800.f;
+    const float Much = CVarBuried.GetValueOnGameThread() != 0 && Shown > 0 ? FMath::SmoothStep(.05f, .45f, Wet) : 0.f;
+    struct FWish { FVector At; float Yaw, HalfLong, HalfWide, Away, Fade, Light; int32 Round; };
+    TArray<FWish, TInlineAllocator<32>> Wishes;
+    for (const FPiece& Piece : Pieces)
+    {
+        if (Much <= 0.f) break;
+        if (!Piece.bPainted || Piece.Show <= 0.f || Piece.Away > Gone) continue;
+        const PalmMapBeach::FRoadRect& R = PalmMapBeach::RoadRects[Piece.Road];
+        const FRotator Turn(0., R.yawDeg, 0.);
+        const FVector Middle(R.X, R.Y, double(PalmMapBeach::RoadSurfaceZCm)), Here = Turn.UnrotateVector(Camera - Middle);
+        const auto Wish = [&](float L, float W, float HalfLong, float HalfWide, float Lean, bool bRound)
+        {
+            const double Dl = FMath::Max(FMath::Abs(Here.X - L) - HalfLong, 0.), Dw = FMath::Max(FMath::Abs(Here.Y - W) - HalfWide, 0.);
+            const float Away = float(FMath::Sqrt(Dl * Dl + Dw * Dw + Here.Z * Here.Z));
+            if (Away >= Gone) return;
+            // Not brighter by day as the paint is: the road beside it is not either. One kind of road gets darker by itself when it is wet.
+            const FVector At = Middle + Turn.RotateVector(FVector(L, W, -Under));
+            const bool bDarker = Darker.ContainsByPredicate([&At](const FFlat& Road)
+            {
+                const FVector2D In = (FVector2D(At) - Road.At).GetRotated(-Road.Yaw);
+                return FMath::Abs(In.X) < Road.Half.X && FMath::Abs(In.Y) < Road.Half.Y;
+            });
+            Wishes.Add({At, R.yawDeg + FMath::RadiansToDegrees(Lean), HalfLong, HalfWide, Away,
+                Much * FMath::SmoothStep(0.f, 1.f, Piece.Show) * (1.f - FMath::SmoothStep(NearBy, Gone, Away)), bDarker ? FMath::Lerp(1.f, .62f, Wet) : 1.f, bRound ? 1 : 0});
+        };
+        for (const FVector4f& Mend : Piece.Mends) Wish(Mend.X, Mend.Y, Mend.Z, Mend.W, 0.f, false);
+        if (Shown & 4) for (const PalmWearPaint::FLid& Lid : Lids[Piece.Road]) Wish(Lid.L, Lid.W, Lid.Skirt, Lid.Skirt, Lid.Lean, !Lid.bSquare);
+    }
+    Wishes.Sort([](const FWish& A, const FWish& B) { return A.Away < B.Away; });
+    if (Wishes.Num() > Room) Wishes.SetNum(Room);
+    for (int32 Round = BuriedMaps.Num(); Round < 2 && Wishes.Num() > 0; ++Round)
+    {
+        constexpr int32 N = 64;
+        TArray<FVector4f> Ink;
+        Ink.SetNumUninitialized(N * N);
+        for (int32 I = 0; I < N * N; ++I)
+        {
+            const float Out = FMath::Sqrt(FMath::Square(I % N + .5f - N / 2) + FMath::Square(I / N + .5f - N / 2)) - N / 2;
+            const float A = .96f * (Round ? FMath::Clamp(.5f - Out, 0.f, 1.f) : 1.f);
+            Ink[I] = FVector4f(.050f * A, .050f * A, .052f * A, A);
+        }
+        TArray<TArray<uint8>> Mips;
+        PalmWearPaint::Pack(FIntPoint(N, N), MoveTemp(Ink), Mips, true);
+        BuriedMaps.Add(PalmWaterPaint::Hang(Mips, FIntPoint(N, N), PF_DXT5, true));
+    }
+    while (Buried.Num() < Wishes.Num())
+    {
+        UDecalComponent* const Part = NewObject<UDecalComponent>(Holder, NAME_None, RF_Transient);
+        Part->SetMobility(EComponentMobility::Movable);
+        Part->SetupAttachment(Holder->GetRootComponent());
+        Part->DecalSize = FVector(10., 100., 100.);
+        Part->SetFadeScreenSize(0.f);
+        Part->SetSortOrder(-16);        // over the road of the map, under the stones in it, which have -15
+        Part->SetDecalMaterial(Base);
+        Part->SetVisibility(false);
+        Part->RegisterComponent();
+        Buried.Add(Part);
+        UMaterialInstanceDynamic* const Look = Part->CreateDynamicMaterialInstance();
+        BuriedLooks.Add(Look);
+        if (!Look) continue;
+        Look->SetScalarParameterValue(TEXT("Opacity"), -1.f);
+        Look->SetScalarParameterValue(TEXT("Normal Intensity"), 0.f);
+        Look->SetTextureParameterValue(TEXT("Normal"), Level);
+        Look->SetTextureParameterValue(TEXT("RMA"), Smooth);
+    }
+    for (int32 I = 0; I < Buried.Num(); ++I)
+    {
+        UMaterialInstanceDynamic* const Look = BuriedLooks[I];
+        if (I >= Wishes.Num() || !Look || !BuriedMaps[Wishes[I].Round]) { Buried[I]->SetVisibility(false); continue; }
+        const FWish& Wish = Wishes[I];
+        Buried[I]->SetWorldLocationAndRotation(Wish.At, FRotator(-90., Wish.Yaw, 0.));
+        Buried[I]->SetRelativeScale3D(FVector(Across / 10., Wish.HalfWide / 100., Wish.HalfLong / 100.));
+        Look->SetTextureParameterValue(TEXT("Base Color"), BuriedMaps[Wish.Round]);
+        Look->SetScalarParameterValue(TEXT("Roughness"), Rough(Wet));
+        Look->SetScalarParameterValue(TEXT("Opacity"), 2.f * Wish.Fade - 1.f);
+        Look->SetVectorParameterValue(TEXT("Albedo Color"), FLinearColor::White * Wish.Light);
+        Buried[I]->SetVisibility(Wish.Fade > 0.f);
+    }
+}
+
+int32 UPalmRoadWear::Newer(TArray<FNewer>& Out) const
+{
+    Out.Reset();
+    if (!bOn || Shown <= 0 || CVarBuried.GetValueOnGameThread() == 0) return INDEX_NONE;
+    for (const FPiece& Piece : Pieces)
+    {
+        if (!Piece.bPainted || !PalmMapBeach::RoadRectCount) continue;
+        const PalmMapBeach::FRoadRect& R = PalmMapBeach::RoadRects[Piece.Road];
+        const auto Add = [&Out, &R](float L, float W, float HalfLong, float HalfWide, float Lean, bool bRound)
+        {
+            Out.Add({FVector2D(R.X, R.Y) + FVector2D(L, W).GetRotated(R.yawDeg), R.yawDeg + FMath::RadiansToDegrees(Lean), HalfLong, HalfWide, bRound});
+        };
+        for (const FVector4f& Mend : Piece.Mends) Add(Mend.X, Mend.Y, Mend.Z, Mend.W, 0.f, false);
+        if (Shown & 4) for (const PalmWearPaint::FLid& Lid : Lids[Piece.Road]) Add(Lid.L, Lid.W, Lid.Skirt, Lid.Skirt, Lid.Lean, !Lid.bSquare);
+    }
+    return Hung;
+}
+
 void UPalmRoadWear::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
@@ -567,6 +744,7 @@ void UPalmRoadWear::Tick(float DeltaSeconds)
         if (FMath::Abs(Goal - Piece.Set) > .02f || (Goal != Piece.Set && FMath::Abs(Goal) >= 1.f)) { Piece.Set = Goal; Looks[I]->SetScalarParameterValue(TEXT("Opacity"), Goal); }
         Decals[I]->SetVisibility(Piece.Show > 0.f);
     }
+    Bury(PC->PlayerCameraManager->GetCameraLocation(), FMath::Clamp(PalmCity::Now(World).Wet, 0.f, 1.f));        // every frame: whoever drives fast is there in three
     for (int32 I = 0; I < Closes.Num(); ++I)
     {
         FClose& Close = Closes[I];

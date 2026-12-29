@@ -13,3 +13,6 @@
         {TEXT("ThresherGT"), FVector(69.8, -87.6684, 64.9063), FVector(69.8, 87.5612, 65.2513)},
         {TEXT("VantaGT"), FVector(90.8, -89.3633, 63.6891), FVector(90.8, 89.2654, 63.8024)},
         {TEXT("Vespera"), FVector(63.8, -86.0579, 60.8811), FVector(63.8, 86.4197, 60.8911)},
+        {TEXT("Cybertruck"), FVector(106.57, -100.56, 83.2766), FVector(106.57, 100.56, 83.2766)},
+        {TEXT("SU7"), FVector(87.57, -97.539, 70.5), FVector(87.57, 97.539, 70.5)},
+        {TEXT("ModelS"), FVector(89.57, -98.6453, 64), FVector(89.57, 98.6453, 64)},

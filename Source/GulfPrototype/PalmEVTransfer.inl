@@ -78,6 +78,14 @@ void Fit(UPoseableMeshComponent* Rider, FTransform& Root, float Side, float Phas
         const double T=Ramp(Phase,.535f,.66f)*(1.f-Ramp(Phase,.829f,.944f));
         Aim(TEXT("spine_01"),FMath::Lerp(FVector(.12,-.69,.55),FVector(Truck ? -.161 : -.235,Truck ? -.34 : -.281,Truck ? .448 : .493),double(Ramp(Phase,.697f,.82f))),T);
     }
+    // Fold at the waist while crossing the bolsters, then settle back
+    // once the knees are through. Do not displace either foot or the hips.
+    if (Cross)
+    {
+        const double Settle=Ramp(Phase,.837f,.881f)*(1.f-Ramp(Phase,.9f,.976f));
+        const FVector Straight=(At(TEXT("head"))-At(TEXT("spine_01"))).GetSafeNormal();
+        Aim(TEXT("spine_01"),Straight+FVector(0.062,.025,0.),Settle);
+    }
     for (int32 I=0; I<2; ++I)
     {
         const bool Left = I==0, Lead = Left == (Side>0.f);
@@ -92,10 +100,13 @@ void Fit(UPoseableMeshComponent* Rider, FTransform& Root, float Side, float Phas
             {.61,Cross ? Point(X0+42.,34.,Z0+1.) : Point(X0+59.,34.,Floor+13.1)},
             {.673,Cross ? Point(X0+8.,18.,Z0+17.) : Rest},
             {.741,Cross ? Point(X0+11.,-18.,Z0+18.) : Rest},
-            {.81,Cross ? Point(X0+46.,-49.,Floor+17.) : Rest}, {.911,Rest}
+            {.81,Cross ? Point(X0+46.,-49.,Floor+19.9) : Rest}, {.911,Rest}
         };
+        // The outer shoe must not dip to road height while its heel
+        // is still over a raised pavement. Door carries the actual stance.
+        const double ClearStep=Truck ? 33. : Cross ? FMath::Max(22.,Begin.Z+0.62) : 22.;
         const FMark Outside[] = {
-            {Truck ? .29 : .238,Begin}, {.37,Point(-19.,145.,Truck ? 33. : 22.)},
+            {Truck ? .29 : .238,Begin}, {.37,Point(-19.,145.,ClearStep)},
             {.48,Point(5.,125.,Floor+20.)}, {.569,Point(X0+34.,96.,Floor+24.)},
             {.658,Point(X0+42.,64.,Floor+18.)},
             {.714,Cross ? Point(X0+40.,42.,Z0+2.) : Point(X0+56.,54.,Floor+14.)},
@@ -107,12 +118,14 @@ void Fit(UPoseableMeshComponent* Rider, FTransform& Root, float Side, float Phas
         const FName Shoulder=Left ? TEXT("upperarm_l") : TEXT("upperarm_r");
         const FName Elbow=Left ? TEXT("lowerarm_l") : TEXT("lowerarm_r");
         const FName Palm=Left ? TEXT("hand_l") : TEXT("hand_r");
-        const FVector Wheel=Bone(Palm,true).GetLocation();
+        // Approach from behind the rim and close the last gap on contact.
+        const double Unheld=1.-Ramp(Phase,Cross ? .89f : .835f,Cross ? .952f : .954f);
+        const FVector Wheel=Bone(Palm,true).GetLocation()-FVector(3.3*(Cross ? .25 : 1.)*Unheld,0.,0.);
         const FMark Brace[] = {
             {0., Point(-47.,142.,107.)}, {.18,Point(-32.,Truck ? 136. : 130.,108.)},
             {.315,Point(9.,Truck ? 98.5 : 96.,Z0+47.)}, {.452,Point(X0+26.,58.,Z0+35.)},
             {.58,Point(X0+21.,22.,Z0+35.)}, {.68,Cross ? Point(X0+17.,7.,Z0+39.) : Wheel},
-            {.825,Cross ? Point(X0+23.,-53.,Z0+37.) : Wheel}, {.931,Wheel}
+            {.825,Cross ? Point(X0+23.,Truck ? -49.1 : -53.,Z0+37.) : Wheel}, {.931,Wheel}
         };
         const FMark Pull[] = {
             {0., Point(-48.,Truck ? 155. : 146.,105.)}, {.163,Point(-35.,166.,99.)},
@@ -123,7 +136,7 @@ void Fit(UPoseableMeshComponent* Rider, FTransform& Root, float Side, float Phas
         };
         const float Touch=Ramp(Phase,.0f,Lead ? .085f : .057f)*(1.f-Ramp(Phase,.927f,.99f));
         PlaceLimb(Rider,Shoulder,Elbow,Palm,Lead ? Follow(Brace,Phase) : Follow(Pull,Phase),
-            Point(-.72,Lead ? -.58 : .7,-.46),Touch);
+            Point(-.72,Lead ? -.58 + (Truck && Cross ? .163*Ramp(Phase,.767f,.851f)*(1.f-Ramp(Phase,.889f,.946f)) : 0.) : .7,-.46),Touch);
         const float Weight=Ramp(Phase,.008f,.101f)*(1.f-Ramp(Phase,.92f,.992f));
         if (Weight < .001f) continue;
         const float In=Lead ? Ramp(Phase,.13f,.484f) : Ramp(Phase,.285f,.673f);

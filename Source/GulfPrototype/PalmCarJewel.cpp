@@ -1,5 +1,6 @@
 #include "PalmCarJewel.h"
 
+#include "PalmCarPart.h"
 #include "PalmCarSignals.h"
 #include "PalmCityState.h"
 #include "PalmPicture.h"
@@ -453,7 +454,7 @@ void UPalmCarJewel::Hide(FCar& One, int32 Group, UStaticMeshComponent* Piece, co
 void UPalmCarJewel::Hang(FCar& One, int32 Group, UStaticMeshComponent* On, int32 Index, bool bShadow)
 {
     UStaticMesh* const Mesh = Shapes[Index];
-    UStaticMeshComponent* const Part = NewObject<UStaticMeshComponent>(On->GetOwner(), NAME_None, RF_Transient);
+    UStaticMeshComponent* const Part = NewObject<UPalmCarPart>(On->GetOwner(), NAME_None, RF_Transient);
     Part->SetMobility(EComponentMobility::Movable);
     Part->SetupAttachment(On);
     Part->SetRelativeLocation(Stock->Pieces[Index].Middle);

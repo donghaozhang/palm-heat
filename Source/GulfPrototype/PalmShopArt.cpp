@@ -747,6 +747,61 @@ void Inks(FPalmPicture& Into)
         }
 }
 
+FIntRect DiscFace()
+{
+    // Use the gap under the short pictures of the first row. Do not
+    // displace a single shop UV or make the atlas a pixel larger.
+    static const FIntRect Patch = []()
+    {
+        const FIntRect R(1264, 208, 1488, 432);
+        const FIntRect None(0, 0, 0, 0);
+        if (R.Max.X > Side || R.Max.Y > Side) return None;
+        for (const FIntRect& Other : Plan().At)
+            if (R.Min.X < Other.Max.X && R.Max.X > Other.Min.X &&
+                R.Min.Y < Other.Max.Y && R.Max.Y > Other.Min.Y) return None;
+        return R;
+    }();
+    return Patch;
+}
+
+static void Pressing(FPalmPicture& Into)
+{
+    const FIntRect R = DiscFace();
+    if (!R.Width()) return;
+    // The groove direction is tangential. Change the angular spread with
+    // radius to give the two fans a soft curved edge. The face is baked
+    // once with the rest of the shop and filtered through the same mips.
+    const auto Byte = [](float V)
+    {
+        return uint8(FMath::Clamp(FMath::RoundToInt(V * 255.f), 0, 255));
+    };
+    for (int32 J=0; J<R.Height(); ++J)
+    {
+        for (int32 I=0; I<R.Width(); ++I)
+        {
+            const float X = (I + .5f) * (2.f/R.Width()) - 1.f;
+            const float Y = (J + .5f) * (2.f/R.Height()) - 1.f;
+            const float D = FMath::Sqrt(X*X + Y*Y);
+            const float Angle = FMath::Atan2(Y,X);
+            const float Tilt = Angle + .85f - .175f*D;
+            const float U = FMath::Sin(Tilt), V = FMath::Cos(Tilt);
+            const float Hue = 17.f*U*V + (D-.6f)*2.3f;
+            const float Fan = .33f*FMath::Exp(-8.f*U*U) + .21f*FMath::Exp(-17.f*V*V);
+            const float Arc = FMath::Sin(Angle*2.f + .38f);
+            const float Flash = .35f*FMath::Exp(-135.f*Arc*Arc);
+            float Value = .486f + .16f*FMath::Cos(4.f*Tilt) + .085f*FMath::Sin(6.f*Angle+.6f)
+                + .072f*Y + .016f*FMath::Sin(360.f*D) + Flash;
+            if (D>.88f) Value *= FMath::Clamp(1.08f - 2.5f*(D-.88f),.65f,1.f);
+            if (D<.417f || (D>.921f && D<.933f)) Value *= .76f;
+            Into.Px[(R.Min.Y+J)*Into.Wide+R.Min.X+I] = FColor(
+                Byte(Value*.96f+Fan*FMath::Sin(Hue)),
+                Byte(Value+Fan*FMath::Sin(Hue+2.095f)),
+                Byte(Value*1.045f+Fan*FMath::Sin(Hue+4.189f)),255);
+        }
+    }
+    UE_LOG(LogTemp, Display, TEXT("PALM_SHOP_DISC size=%d"), R.Width());
+}
+
 void Paint(FPalmPicture& Into, const FPalmLetters& Letters)
 {
     Into.Start(Side, Side);
@@ -816,6 +871,7 @@ void Paint(FPalmPicture& Into, const FPalmLetters& Letters)
             }
             if (bFinish && Finish.Finish(Into,Slot,EPalmPic(K),I)) ++Coated;
         }
+    Pressing(Into);
     UE_LOG(LogTemp, Display, TEXT("PALM_SHOP_FINISH coated=%d expected=%d"),Coated,Walls+1);
     UE_LOG(LogTemp, Display, TEXT("PALM_SHOP_PRINT street=%d height=%d/%d"), Copies, Plan().High, Side);
 }

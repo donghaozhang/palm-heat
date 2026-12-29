@@ -384,8 +384,29 @@ void FPalmLoungeRest::Frame(const AGulfCharacter& Who, FMinimalViewInfo& View) c
     const float Down = FMath::SmoothStep(Align,Align+Lower,Time);
     const FVector Focus = Who.GetActorLocation()+FVector::UpVector*(21.-31.*Down);
     const double Side = Seat.GetRotation().Rotator().Yaw < -90.?1.:-1.;
-    const FRotator Back(12.+Tilt,Seat.Rotator().Yaw+Side*32.+Look,0.);
+    // The curtain beside the window seat stops no sweep. Until he is down the
+    // camera stays straight ahead of him, on the room's side of the linen.
+    const double Round = Side<0.?32.*Down:32.;
+    const FRotator Back(12.+Tilt,Seat.Rotator().Yaw+Side*Round+Look,0.);
     FVector Eye = Focus+Back.Vector()*(238.-33.*Down);
+    if (Side<0.)
+    {
+        // Turning the view can still take it behind the linen, whose face is
+        // 65 cm to the window's side of the chair and whose near edge is
+        // 248 cm in front of it. Beside the linen the camera keeps to the
+        // room. Past the edge it may go up to the glass again.
+        const FVector Place = Seat.GetLocation();
+        const double Past = FMath::SmoothStep(-244.,-184.,Eye.Y-Place.Y);
+        Eye.X = FMath::Max(Eye.X,Place.X-53.-45.*Past);
+        // Straight ahead stands the table. A low view grazed its edge, and the
+        // lens leapt from one side of it to the other. Over the cup it is free.
+        Eye.Z = FMath::Max(Eye.Z,Place.Z+72.);
+        // The kick wall under the window did the same to a lens below its top.
+        Eye.X = FMath::Max(Eye.X,Place.X-69.-15.5*FMath::SmoothStep(112.,126.,Eye.Z-Place.Z));
+    }
+    // The other chair: low views caught the edge of the table on one side and
+    // his own armrest on the other. The same height clears both.
+    else Eye.Z = FMath::Max(Eye.Z,Seat.GetLocation().Z+72.);
     FCollisionQueryParams Check(SCENE_QUERY_STAT(PalmSeatCamera),false,&Who);
     FHitResult Hit;
     if (Who.GetWorld()->SweepSingleByChannel(Hit,Focus,Eye,FQuat::Identity,ECC_Camera,FCollisionShape::MakeSphere(8.f),Check))
@@ -393,4 +414,55 @@ void FPalmLoungeRest::Frame(const AGulfCharacter& Who, FMinimalViewInfo& View) c
     View.Location = Eye;
     View.Rotation = (Focus-Eye).Rotation();
     View.FOV = 68.f;
+}
+
+void FPalmLoungeRest::KeepIn(const AGulfCharacter& Who, FVector& Lens)
+{
+    // The grille stops the arm 13 cm inside the glass, so with his back to the
+    // window the lens ends up between it and the linen. Same line as for the
+    // seat: 50 cm in from the front of the shop. X runs out to the street.
+    constexpr double Line = -50., Face = -38.4, Most = 34.9;
+    if (KeptFrame != GFrameCounter)
+    {
+        bKept = KeptFrame+1 == GFrameCounter;
+        KeptFrame = GFrameCounter;
+        FreeWas = FreeNow;
+        InWas = InNow;
+    }
+    const FVector Free = Lens;
+    FreeNow = Free;
+    InNow = 0.;
+    const FPalmArmory* Shop = FPalmArmory::Find(Who.GetWorld());
+    const FVector At = Who.GetActorLocation();
+    if (!Shop || !Shop->InShowroom(At)) return;
+    const FVector Body = Shop->Frame.InverseTransformPosition(At), Eye = Shop->Frame.InverseTransformPosition(Free);
+    double In = 0.;
+    if (Body.X <= Line-1. && Eye.X > Line && Eye.X <= 0.)
+    {
+        // Where the sight of his nearer arm has passed the linen's front.
+        const double T = FMath::Clamp((Eye.X-Face)/FMath::Max(Eye.X-Body.X-22.,1.e-9),0.,1.);
+        const double Through = FMath::Lerp(Eye.Y,Body.Y,T);
+        const double Low = FMath::Min(Eye.Y,Through), High = FMath::Max(Eye.Y,Through);
+        for (const FVector2D& Linen : {FVector2D(-687.,-628.),FVector2D(-352.,-295.)})
+            In = FMath::Max(In,(Eye.X-Line)*(1.-FMath::SmoothStep(12.,92.,FMath::Max3(Linen.X-High,Low-Linen.Y,0.))));
+    }
+    const FVector Inward = Shop->Frame.TransformVectorNoScale(FVector(-1.,0.,0.));
+    if (bKept)
+    {
+        // What the arm itself moved this frame counts. The rest waits for the next.
+        const FVector Step = Free-FreeWas;
+        if (Step.SizeSquared() <= 35.*35.)
+        {
+            const double Along = Step | Inward;
+            const double Left = FMath::Sqrt(FMath::Max(0.,Most*Most-(Step.SizeSquared()-Along*Along)));
+            In = FMath::Clamp(In,InWas-Along-Left,InWas-Along+Left);
+        }
+    }
+    if (In <= 0.) return;
+    Lens = Free+Inward*In;
+    FCollisionQueryParams Check(SCENE_QUERY_STAT(PalmLinenCamera),false,&Who);
+    FHitResult Hit;
+    if (Who.GetWorld()->SweepSingleByChannel(Hit,Free,Lens,FQuat::Identity,ECC_Camera,FCollisionShape::MakeSphere(8.f),Check))
+        Lens = Hit.bStartPenetrating ? Free : Hit.Location;
+    InNow = (Lens-Free) | Inward;
 }

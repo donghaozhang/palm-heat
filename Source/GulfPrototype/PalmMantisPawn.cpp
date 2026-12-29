@@ -58,6 +58,7 @@ bool APalmMantisPawn::Board(AGulfCharacter& Player, const TSharedPtr<FPalmRiftTa
         return false;
     }
 
+    Unit->Parking = MakeShared<FPalmMantisPark>();
     Unit->Driver = &Player;
     Unit->BoardingController = PC;
     Unit->ExitCapsule = Player.GetActorLocation();
@@ -218,6 +219,15 @@ bool APalmMantisPawn::TryExit()
     if (AGulfCharacter* Hero = Cast<AGulfCharacter>(Player)) Hero->OnVehicleExit();
     PC->SetControlRotation(Face);
     PC->SetViewTarget(Player);
+    // No receipt on a blocked exit, a forced dismount, or EndPlay's
+    // emergency restoration. Record the real parking and landing locations.
+    if (Parking && PC->GetPawn() == Player && Player->GetActorEnableCollision() && !Player->IsHidden()
+        && !Player->GetAttachParentActor() && FVector::Dist(Player->GetActorLocation(), Exit) < 2.)
+    {
+        Parking->ParkedAt = Foot;
+        Parking->LandedAt = Exit;
+        Parking->OnFoot = Player;
+    }
     UPalmSound::Play(Player,TEXT("weapon_switch"),Exit,.55f,.72f);
     UE_LOG(LogTemp, Display, TEXT("PALM_MANTIS drive=0 exit=%s foot=%s yaw=%.2f metres=%.2f bumps=%d restored=%d t=%.2f"),
         *Exit.ToCompactString(),*Foot.ToCompactString(),Heading,Driven*.01,Impacts,

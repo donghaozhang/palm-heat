@@ -329,6 +329,8 @@ void AGulfHUD::DrawHUD()
     if(auto* Vehicle=Cast<APalmVehicle>(PC->GetPawn())){
         Label(FString::Printf(TEXT("%s  ·  %.0f km/h"),*Vehicle->GetDisplayName(),Vehicle->GetSpeedKmh()),W*.5f,H-80*S,1.25f*S,Cream,true);
 
+        const FString Pilot=Vehicle->PilotHint(PalmText::Chinese());
+        if(!Pilot.IsEmpty()) Label(Pilot,W*.5f,H-55*S,S,Mint,true);
         if(Hint.IsEmpty()||!(PalmMap::Of(GetWorld()).bOursPeople||PalmMap::Of(GetWorld()).bOursHero))Hint=TEXT("F  ·  Exit");
 
     }

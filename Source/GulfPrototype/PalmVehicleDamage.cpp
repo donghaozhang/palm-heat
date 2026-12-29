@@ -2,9 +2,11 @@
 #include "PalmClips.h"
 #include "PalmCrashFx.h"
 #include "PalmDent.h"
+#include "PalmDoorShot.h"
 #include "PalmImpactFeedback.h"
 #include "PalmPaintScar.h"
 #include "PalmReact.h"
+#include "PalmSolanoCabin.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/DamageEvents.h"
 #include "Engine/World.h"
@@ -22,6 +24,7 @@ FVector ContactVelocity(const FPalmRoadDynamics& Road, const FVector& Offset)
 constexpr int32 Front = 0, Rear = 1, Left = 2, Right = 3;
 bool bBlastNow = false;             // what DeformAt is told of comes from a blast and not from a bullet
 FVector ShotNow = FVector::ZeroVector;          // and which way the bullet went
+int32 LeafNow = 0;                  // and in which door, if that stands open: 1 left, 2 right
 
 int32 GCarSkin = 1;
 FAutoConsoleVariableRef CVarCarSkin(TEXT("palm.CarSkin"), GCarSkin,
@@ -278,8 +281,17 @@ bool APalmVehicle::DeformAt(const FVector& WorldPoint, const FVector& Inward, fl
     FVector Direction = Model.InverseTransformVectorNoScale(Inward).GetSafeNormal2D();
     if (Direction.IsNearlyZero()) Direction = (-Point).GetSafeNormal2D();
     if (Direction.IsNearlyZero()) Direction = -FVector::ForwardVector;
-    const int32 Index = FMath::Abs(Direction.X) > FMath::Abs(Direction.Y)
+    int32 Index = FMath::Abs(Direction.X) > FMath::Abs(Direction.Y)
         ? (Direction.X < 0 ? Front : Rear) : (Direction.Y > 0 ? Left : Right);
+    if (const UStaticMeshComponent* const Leaf = !bPointDamage || !LeafNow ? nullptr : LeafNow == 1 ? LeftDoor.Get() : RightDoor.Get())
+    {
+        // A bullet in a door that stands open is damage to that side, at the place where it is with the door shut, whichever way the door looks now. There is no engine in it.
+        const FVector At = Leaf->GetComponentTransform().InverseTransformPosition(WorldPoint);
+        Point = Leaf->GetRelativeLocation() + FVector(-At.X, -At.Y, At.Z);
+        Point.Y = FMath::Clamp(Point.Y, -.5*Dimensions.Y, .5*Dimensions.Y);         // the one that lifts has gone outwards first
+        Index = LeafNow == 1 ? Left : Right;
+        Direction = FVector(0., Index == Left ? 1. : -1., 0.);
+    }
     FDamageZone& Zone = DamageZones[Index];
     const double Now = GetWorld()->GetTimeSeconds();
     if (!bPointDamage && Zone.LastObstacle == Obstacle && Now - Zone.LastContact < .32) return false;
@@ -359,7 +371,9 @@ float APalmVehicle::TakeDamage(float Amount, const FDamageEvent& Event, AControl
     bBlastNow = Event.IsOfType(FRadialDamageEvent::ClassID);
     ShotNow = bBlastNow ? FVector::ZeroVector : FVector(static_cast<const FPointDamageEvent&>(Event).ShotDirection);
     if (!bBlastNow) UPalmPaintScar::Struck(*this, Hit.ImpactPoint, ShotNow.IsNearlyZero() ? Inward : ShotNow);          // UPalmDents does not tell of shots
+    LeafNow = bBlastNow ? 0 : FPalmDoorShot::Leaf(Hit);
     DeformAt(Hit.ImpactPoint, Inward, Force, 0.f, Causer, Glass, true);
+    LeafNow = 0;
     bBlastNow = false;
     ShotNow = FVector::ZeroVector;
     if (Caught <= .04f) return Applied;
@@ -435,6 +449,7 @@ void APalmVehicle::UpdateDamageMaterials()
     for (UStaticMeshComponent* Piece : Pieces)
     {
         if (!Piece) continue;
+        if (bInstall && Piece == Body) PalmSolanoCabin::Yield(*Piece);
 
         const FTransform Bind(FRotator(0,180,0), Piece->GetRelativeLocation());
         FPalmDish Dishes[4];

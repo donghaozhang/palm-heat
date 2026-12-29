@@ -568,9 +568,20 @@ inline void Shade(FShape& On, const FSpot& Is, const FCasing& How, double Deep, 
 {
     constexpr double Least = .97;
     const double Hw = How.W * .5, S = How.Size;
-    const auto Panel = [&](const FVec& Looks, const FVec& A, double Va, const FVec& B, double Vb, const FVec& C, double Vc, const FVec& D, double Vd)
+    // Align the wash with the sill above it. The casing uses this distance from its left edge along the strip.
+    const double SillStart = How.Past + 150. + Hw + (How.bLeft ? 12.3 * S + 3. : 0.);
+    const auto Panel = [&](const FVec& Looks, const FVec& A, double Va, const FVec& B, double Vb, const FVec& C, double Vc, const FVec& D, double Vd, bool bWash = false)
     {
-        const auto Corner = [&](const FVec& P, double V) { FShape::FCorner K; K.P = Is.To(P.X, P.Y, P.Z); K.N = Is.Right * Looks.X + Up * Looks.Y + Is.Out * Looks.Z; K.T = Is.Right; K.U = (P.X + P.Y) / Sheet; K.V = V; return K; };
+        const auto Corner = [&](const FVec& P, double V)
+        {
+            FShape::FCorner K;
+            K.P = Is.To(P.X, P.Y, P.Z);
+            K.N = Is.Right * Looks.X + Up * Looks.Y + Is.Out * Looks.Z;
+            K.T = Is.Right;
+            K.U = (P.X + (bWash ? SillStart : P.Y + How.Past)) / Sheet;
+            K.V = V;
+            return K;
+        };
         On.Quad(Corner(A, Va), Corner(B, Vb), Corner(C, Vc), Corner(D, Vd));
     };
     // To the right, up, out.
@@ -596,9 +607,9 @@ inline void Shade(FShape& On, const FSpot& Is, const FCasing& How, double Deep, 
     {
         const double L = -(How.bLeft ? Hw + Band + 3. : Hw), R = How.bRight ? Hw + Band + 3. : Hw, A = -7.8, B = -25.;
         const double Vl = How.bLeft ? Least : .56, Vr = How.bRight ? Least : .56;
-        Panel({0., 0., 1.}, {L + 9., A, .7}, .56, {R - 9., A, .7}, .56, {R - 13., B, .7}, Least, {L + 13., B, .7}, Least);
-        Panel({0., 0., 1.}, {L, A, .7}, Vl, {L + 9., A, .7}, .56, {L + 13., B, .7}, Least, {L, B, .7}, Least);
-        Panel({0., 0., 1.}, {R, A, .7}, Vr, {R - 9., A, .7}, .56, {R - 13., B, .7}, Least, {R, B, .7}, Least);
+        Panel({0., 0., 1.}, {L + 9., A, .7}, .56, {R - 9., A, .7}, .56, {R - 13., B, .7}, Least, {L + 13., B, .7}, Least, true);
+        Panel({0., 0., 1.}, {L, A, .7}, Vl, {L + 9., A, .7}, .56, {L + 13., B, .7}, Least, {L, B, .7}, Least, true);
+        Panel({0., 0., 1.}, {R, A, .7}, Vr, {R - 9., A, .7}, .56, {R - 13., B, .7}, Least, {R, B, .7}, Least, true);
     }
 }
 

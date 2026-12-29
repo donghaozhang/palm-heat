@@ -1,7 +1,7 @@
 """Folded stainless shell and black trim for the pickup."""
 import numpy as np
-from volt_form import xyz,samples
-from volt_mesh import (X,Y,Z,norm,lerp,FLOCK,WINDOW,METAL,SEAT,CARPET,
+from volt_form import xyz,samples,mirror_frame
+from volt_mesh import (X,Y,Z,norm,lerp,FLOCK,WINDOW,PRIVACY,METAL,SEAT,CARPET,
                        TREAD,BRIGHT,GRAPHITE,INSERT,SCREEN,PIANO,PAINT,LIGHT,BRAKE,DRL,
                        SIGNAL,CALIPER,DISC,BLACK,PIPING,HUD,ALLOY,ASSIST)
 
@@ -48,7 +48,7 @@ def glass(t,s):
         h=np.minimum(np.where(v<7.64,v,7.64)+f*np.maximum(0.,v-7.64),z)
         return t.edge(x,s,h/np.maximum(z,.0001))
     for a,b,mat,part in [(t.back,t.rearwindow,PAINT,0),(t.rearwindow,-108.,PAINT,0),
-                         (-108.,t.post-4.,WINDOW,0),(t.post-4.,t.post+.31,PIANO,0),
+                         (-108.,t.post-4.,PRIVACY,0),(t.post-4.,t.post+.31,PIANO,0),
                          (t.post+.31,t.hinge,WINDOW,1 if s<0 else 2),
                          (t.hinge,197.,WINDOW,0),(197.,t.nose,PAINT,0)]:
         t.part=part
@@ -68,7 +68,7 @@ def glass(t,s):
             t.strip(FLOCK,base-e*1.8,lower-e*1.8,-e)
             t.tube(PIANO,lower+e*.3,.71,6)
             t.tube(PIANO,upper+e*.32,.82,6)
-            if mat==WINDOW:
+            if mat in (WINDOW,PRIVACY):
                 for j in [0,-1]:
                     t.rod(PIANO,lower[j]+e*.2,upper[j]+e*.2,.72 if part else 1.12,6)
             if a==t.hinge:
@@ -76,17 +76,23 @@ def glass(t,s):
         if part:
             m=pane(t.hinge-5.,0.)
             # Angular mirror, trim and camera move with the door.
-            c=m+e*18.3-X*6.3+Z*6.1
-            t.rod(BLACK,m-e*1.,c-e*8.-Z*2.1,2.54)
-            t.rod(PIANO,m-e*2.-Z*4.7,c-e*6.-Z*3.1,1.88)
-            rim=np.array([c+e*12.4-Z*5.,c-e*12.4-Z*5.2,c-e*11.3+Z*10.4,c-e*5.8+Z*9.1,c+e*12.4+Z*.1])
-            front=(rim-c)*.83+c+X*7.8
+            c=m+e*18.3-X*8.7+Z*7.8
+            n,b,h=mirror_frame(t,c,s)
+            # The door leg terminates in the forward shell, behind the
+            # reflective insert even when the passenger unit toes in.
+            t.rod(BLACK,m-e*1.-Z*1.92,c-n*5.79-b*9.-h*3.57,2.46,9)
+            t.rod(PIANO,m-e*2.-Z*4.7,c-n*6.43-b*6.-h*3.88,1.83,9)
+            t.rod(GRAPHITE,c-n*5.79-b*8.81-h*3.58,c-n*5.77-b*8.83-h*6.76,2.59,10)
+            rim=np.array([c+b*12.84-h*6.11,c-b*12.4-h*6.2,c-b*11.7+h*12.1,c-b*8.95+h*12.22,c+b*12.84+h*.27])
+            front=(rim-c)*.925+c-n*10.39
             for j in range(len(rim)):
                 f=norm((rim[j]+rim[j-1])*.5-c)
                 t.quad(BLACK,rim[j],rim[j-1],front[j-1],front[j],X*.6+f)
-            t.panel(PIANO,front,X);t.panel(PIANO,rim,-X)
-            t.panel(METAL,c+(rim-c)*[1,.91,.835]-X*.31,-X)
-            t.tube(BLACK,rim,.71,5,loop=True)
+            t.panel(GRAPHITE,front,-n);t.panel(PIANO,rim,n)
+            silver=c+(rim-c)*.872+n*.246
+            t.panel(BRIGHT,silver,n)
+            t.tube(FLOCK,silver,.286,5,loop=True,axis=n,lod=1)
+            t.tube(BLACK,rim,.71,5,loop=True,axis=n)
     t.part=0
     for x in [t.post,-108.]:
         offset=-X*3.24 if x==t.post else 0.
@@ -118,7 +124,7 @@ def tonneau(t):
         for v,m,r in ((.873,PIANO,.94),(.907,PAINT,1.24)):
             t.tube(m,t.deck(xx,s*v)+Z*.66,r,6)
     t.box(BLACK,(-116.,0,134.),(2.75,79.,18.5))
-    t.strip(WINDOW,t.deck(-115.,vv)-Z*1.1,t.deck(-115.,vv)-Z*28.,X)
+    t.strip(PRIVACY,t.deck(-115.,vv)-Z*1.1,t.deck(-115.,vv)-Z*28.,X)
     # Single full-length windshield wiper, located on the driver's A pillar.
     w=t.deck(samples(38.,195.,20),np.linspace(-.91,-.889,21))+Z*1.5
     t.tube(BLACK,w,1.39,7)
@@ -159,7 +165,7 @@ def trim(t):
             # The ends of the long running light sweep back into the wings.
             cross(PIANO,104.51,112.84,93.9,94.,.35,.42)
             edge=samples(-1.,1.,32)
-            ridge=xyz(x+1.18+2.87*(1.-np.abs(edge)**1.31),edge*93.97,106.73-.85*(1.-edge*edge))
+            ridge=xyz(x+1.18+4.18*(1.-np.abs(edge)**1.63),edge*93.97,106.73-.85*(1.-edge*edge))
             t.strip(DRL,ridge,ridge+Z*5.64,axis,reduce=(2,1))
             t.strip(PIANO,ridge,ridge-X*4.-Z*.22,-Z)
             t.strip(WINDOW,ridge+X*.42,ridge+X*.42+Z*5.76,axis,reduce=(2,1))
@@ -169,9 +175,10 @@ def trim(t):
             # thin highlight instead of a perfectly flat grey rectangle.
             eta=samples(-1.,1.,30)[:,None]
             f=np.array([[0.,.035,.12,.48,.83,.973,1.]])
-            steel=xyz(x+.51+3.22*(1.-abs(eta)**1.34)+.59*np.sin(f*np.pi)+f*.12,
+            steel=xyz(x+.51+4.44*(1.-abs(eta)**1.68)+.69*np.sin(f*np.pi)+f*.12,
                       eta*(92.51+f*1.15),66.1+40.16*f-.83*(1.-eta*eta)*f)
             t.grid(PAINT,steel,axis,reduce=(2,1))
+            t.strip(GRAPHITE,steel[:,-1],steel[:,-1]+Z*.74-X*.82,axis,lod=1)
             t.tube(METAL,steel[:,0],.38,5,lod=1)
             for i in (0,-1):t.tube(GRAPHITE,steel[i],.33,5,lod=1)
             t.strip(BLACK,steel[:,0],steel[:,0]-X*4.31,-Z)
@@ -235,6 +242,9 @@ def trim(t):
                      edge*(91.+f),59.+57.*f)
             t.grid(PAINT,gate,axis,reduce=(2,1))
             t.tube(METAL,gate[:,0],.48,6,lod=1)
+            for s in (-1.,1.):
+                t.box(PIANO,(x-1.79,s*77.,123.6),(.28,.43,6.38),lod=1)
+                t.box(GRAPHITE,(x-1.57,s*86.,117.12),(.39,6.85,.46),lod=1)
             for end in (0,-1):
                 t.tube(BLACK,gate[end]-X*.11,.45,6)
             t.box(PIANO,(x-1.77,0.,62.14),(.44,7.45,1.49),rounding=.39,lod=1)
@@ -245,7 +255,11 @@ def trim(t):
             cross(PIANO,47.5,59.,90.,91.,1.,1.)
             cross(BLACK,24.,40.,69.,84.,2.,4.)
             cross(GRAPHITE,36.,46.,81.,89.,6.,6.)
-            t.box(PIANO,(x-.96,0,125.),(1.,6.,2.81),rounding=.72)
+            # Recess the tailgate release into the dark upper band.
+            t.box(PIANO,(x-1.62,0,120.15),(.16,3.49,1.98),rounding=.142)
+            t.tube(GRAPHITE,[(x-1.87,-2.1,118.57),(x-1.87,0.,121.67),
+                              (x-1.87,2.1,118.57)],.215,6,lod=1)
+            t.rod(METAL,(x-1.81,0.,119.54),(x-1.93,0.,119.54),.464,9,lod=1)
             t.box(BLACK,(x-3.,0,50.),(1.11,16.,6.7),rounding=.81)
             t.box(BRIGHT,(x-4.2,0,50.),(.21,15.4,6.18))
             from volt_fittings import letters
@@ -270,10 +284,13 @@ def trim(t):
                 t.quad(BLACK,tip,a,c,tail,side)
                 t.quad(BLACK,tip,tail,tail-side*29.,tip-side*29.,-Z)
                 t.panel(GRAPHITE,[c,tail,np.array([inner+5.4,s*96.9,31.])],side)
-                t.box(GRAPHITE,(x+2.16,s*81.,63.96),(1.39,11.,2.46))
-                t.box(LIGHT,(x+3.71,s*80.,64.56),(.23,9.41,.51))
+                t.box(PIANO,(x+2.16,s*71.56,64.07),(1.39,20.81,2.19))
+                for u in np.linspace(56.1,88.7,9):
+                    t.box(METAL,(x+3.62,s*u,64.34),(.14,1.57,1.19),lod=1)
+                    t.box(WINDOW,(x+3.83,s*u,64.26),(.12,1.74,1.39),lod=1)
+                t.box(LIGHT,(x+4.13,s*80.,64.56),(.19,9.41,.47))
                 for j in range(4):
-                    t.box(PIANO,(x+3.99,s*(74.+j*3.9),64.56),(.08,.146,.76),lod=1)
+                    t.box(PIANO,(x+4.39,s*(74.+j*3.9),64.56),(.08,.146,.76),lod=1)
                 t.box(SIGNAL,(x+3.69,s*90.22,64.38),(.21,.8,.83))
             else:
                 t.box(PIANO,(x-1.78,s*85.8,122.52),(.44,7.66,5.57),rounding=.35)
@@ -288,9 +305,14 @@ def trim(t):
                 t.quad(GRAPHITE,(x-6.1,s*25.,53.8),(x-6.1,s*25.,38.7),
                        (x-2.07,s*17.3,43.97),(x-2.07,s*17.3,55.83),-X-side)
                 t.box(BLACK,(x-5.66,s*57.,38.59),(.42,31.82,.52),lod=1)
-                t.box(GRAPHITE,(x-3.5,s*56.,30.9),(2.34,13.94,6.81),rounding=.6)
-                for j in range(3):
-                    t.box(PIANO,(x-4.71,s*56.,26.4+2.09*j),(1.19,13.74,.4),lod=1)
+                # Open rear step with a tread and slanted end returns.
+                t.quad(GRAPHITE,(x-1.33,s*17.,37.7),(x-1.33,s*68.3,37.7),
+                       (x-2.16,s*66.4,24.71),(x-2.16,s*16.83,24.71),-X)
+                t.box(GRAPHITE,(x-4.13,s*41.78,24.83),(2.83,24.77,.79),rounding=.41)
+                for q in [17.2,66.1]:
+                    t.quad(BLACK,(x-6.87,s*q,25.),(x-.91,s*q,25.),
+                           (x-.91,s*q,39.),(x-6.38,s*q,39.),Y*s*(1. if q>50. else -1.))
+                t.box(PIANO,(x-5.92,s*41.7,25.73),(.65,24.31,.16),lod=1)
                 if s>0:
                     t.box(BLACK,(x-4.14,0,27.47),(1.36,8.,4.78),rounding=.49)
                     t.box(PIANO,(x-5.56,0,27.47),(.093,5.74,3.51),lod=1)

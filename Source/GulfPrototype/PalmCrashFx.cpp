@@ -640,7 +640,7 @@ void UPalmCrashFx::Press(APalmVehicle& Car, USceneComponent* Model, const FVecto
     FHurt* H = Folds() && Deep > 1.f && Near(Car.GetActorLocation()) > .02f && !UPalmCarWreck::Reshaped(Car) ? Of(&Car, Model, Size) : nullptr;
     if (!H) return;
     UE_LOG(LogTemp, Display, TEXT("PALM_CRASH_FX lean car=%s cm=%.0f"), *Car.GetName(), Deep);
-    H->PressWay = Way; H->PressAt = Car.GetActorLocation();
+    Turn(*H, Way, FMath::Min(Deep, 75.f)); H->PressAt = Car.GetActorLocation();
     H->Deep = FMath::Min(Deep, 75.f);
 }
 
@@ -780,7 +780,7 @@ UPalmCrashFx::FHurt* UPalmCrashFx::Of(AActor* Car, USceneComponent* Model, const
         if (HurtList.Num() >= 14)
         {
             // One that leans on what it has hit would be seen to jump back.
-            const auto Worth = [](const FHurt& Each) { return Each.Age - (Each.Pressed > 1.f ? 1.e4f : 0.f); };
+            const auto Worth = [](const FHurt& Each) { return Each.Age - (Each.Pressed > 1.f || Each.bKept ? 1.e4f : 0.f); };
             int32 Oldest = 0;
             for (int32 I = 1; I < HurtList.Num(); ++I) if (Worth(HurtList[I]) > Worth(HurtList[Oldest])) Oldest = I;
             Drop(Oldest);
@@ -886,10 +886,12 @@ void UPalmCrashFx::Blasted(AActor* Car, USceneComponent* Model, const FVector& S
     if (!H) return;
     const FVector Middle = Model->GetComponentTransform().TransformPosition(FVector(0., 0., .5 * Size.Z));
     const FVector Away = (Middle - From).GetSafeNormal2D();
-    H->HopV = FMath::Max(H->HopV, 60.f + 240.f * Share);
+    // Not from under somebody who has one foot in it: everything else of the blast it gets all the same.
+    const bool bThrown = !Boards(*H);
+    if (bThrown) H->HopV = FMath::Max(H->HopV, 60.f + 240.f * Share);
     const FVector Local = Model->GetComponentTransform().InverseTransformVectorNoScale(Away).GetSafeNormal2D();
-    H->TipAbout = FVector::CrossProduct(FVector::UpVector, Local.IsNearlyZero() ? FVector::RightVector : Local);
-    H->TipV = FMath::Max(H->TipV, 20.f + 88.f * Share);
+    if (bThrown) H->TipAbout = FVector::CrossProduct(FVector::UpVector, Local.IsNearlyZero() ? FVector::RightVector : Local);
+    if (bThrown) H->TipV = FMath::Max(H->TipV, 20.f + 88.f * Share);
     if (Share > .8f && bEmpty) H->Burn = FMath::Max(H->Burn, 20.f + 10.f * Share);
     H->Age = 0.f;
 
@@ -1185,7 +1187,7 @@ bool UPalmCrashFx::Flank(FSlide& S, float Dt)
     // It leans over to what it rubs on: there is no daylight between them, or nobody would believe the sparks.
     if (FHurt* const H = Folds() ? Of(Car, S.Model.Get(), Metal.Size) : nullptr; H && (H->Deep <= .1f || FMath::Abs(H->PressWay.Y) > .8))
     {
-        H->PressWay = FVector(0., Side, 0.); H->PressAt = Here;
+        Turn(*H, FVector(0., Side, 0.), FMath::Clamp(float(Least), .2f, 14.f)); H->PressAt = Here;
         H->Deep = FMath::Clamp(float(Least), .2f, 14.f);
     }
     Dents->Rub(*Car, Side > 0. ? 3 : 2, float(Place(Last)) - 16.f, float(Place(First)) + 16.f, float(Slip.Size()));
@@ -1576,9 +1578,73 @@ void UPalmCrashFx::PutBack(const AActor& Car)
     if (USceneComponent* Model = H->Model.Get()) Model->SetRelativeTransform(H->Base);
 }
 
+bool UPalmCrashFx::Boards(const FHurt& H) { const APalmVehicle* const Car = Cast<APalmVehicle>(H.Car.Get()); return Car && Car->IsBoarding(); }
+
+/** How far the body is drawn into its dent: as far as it is pressed, but for somebody who is or was just at its door. */
+FVector UPalmCrashFx::Shift(const FHurt& H)
+{
+    const FVector Now = H.PressWay * double(H.Pressed);
+    return H.bKept ? FMath::Lerp(H.Kept, Now, double(H.KeptEase > 0.f ? FMath::SmoothStep(0.f, H.KeptEase, H.KeptFor) : 0.f)) : Now;
+}
+
+void UPalmCrashFx::Keep(FHurt& H)
+{
+    if (H.bKept && H.KeptEase <= 0.f) return;
+    H.Kept = Shift(H);
+    H.KeptFor = H.KeptEase = 0.f;
+    H.bKept = true;
+}
+
+/** It is pressed another way from now on. While he is at the door that waits, and one that is still easing over begins anew from where it is drawn. */
+void UPalmCrashFx::Turn(FHurt& H, const FVector& Way, float Deep)
+{
+    if (Boards(H) || (H.bKept && (FMath::Abs(Deep - H.Deep) > 3.f || !Way.Equals(H.PressWay, .01)))) Keep(H);
+    H.PressWay = Way;
+}
+
+bool UPalmCrashFx::InAir(const AActor& Car)
+{
+    const UPalmCrashFx* const Fx = Car.GetWorld() ? Car.GetWorld()->GetSubsystem<UPalmCrashFx>() : nullptr;
+    const FHurt* const H = Fx ? Fx->HurtList.FindByPredicate([&Car](const FHurt& Each) { return Each.Car.Get() == &Car; }) : nullptr;
+    return H && (H->Hop > 1.f || H->HopV > 60.f || FMath::Abs(H->Tip) > .5f || FMath::Abs(H->TipV) > 6.f);
+}
+
+bool UPalmCrashFx::Leans(const FHurt& H) { return H.bKept || H.Hop > .05f || FMath::Abs(H.HopV) > 1.f || FMath::Abs(H.Tip) > .05f || FMath::Abs(H.TipV) > .5f || H.Pressed > .1f; }
+
+FTransform UPalmCrashFx::Leant(const FHurt& H, const FTransform& From)
+{
+    return FTransform(From.GetRotation() * FQuat(H.TipAbout, FMath::DegreesToRadians(H.Tip)), From.GetLocation() + (H.bKept ? From.GetRotation().RotateVector(Shift(H)) : From.GetRotation().RotateVector(H.PressWay) * double(H.Pressed)) + FVector(0., 0., H.Hop), From.GetScale3D());
+}
+
+void UPalmCrashFx::Lean(FHurt& H, USceneComponent& Model)
+{
+    if (!H.bLaid) { H.Base = Model.GetRelativeTransform(); H.bLaid = true; ++Lifted; }
+    Model.SetRelativeTransform(Leant(H, H.Base));
+}
+
+void UPalmCrashFx::LayNow(const AActor& Car)
+{
+    UPalmCrashFx* Self = Car.GetWorld() ? Car.GetWorld()->GetSubsystem<UPalmCrashFx>() : nullptr;
+    FHurt* H = Self ? Self->HurtList.FindByPredicate([&Car](const FHurt& Each) { return Each.Car.Get() == &Car; }) : nullptr;
+    if (!H || H->bLaid || !Leans(*H)) return;
+    if (USceneComponent* Model = H->Model.Get()) Lean(*H, *Model);
+}
+
+FTransform UPalmCrashFx::Owed(const AActor& Car)
+{
+    const UPalmCrashFx* Self = Car.GetWorld() ? Car.GetWorld()->GetSubsystem<UPalmCrashFx>() : nullptr;
+    const FHurt* H = Self ? Self->HurtList.FindByPredicate([&Car](const FHurt& Each) { return Each.Car.Get() == &Car; }) : nullptr;
+    const USceneComponent* Model = H ? H->Model.Get() : nullptr;
+    if (!Model || H->bLaid || !Leans(*H)) return FTransform::Identity;
+    const FTransform Has = Model->GetComponentTransform(), Is = Model->GetRelativeTransform();
+    return Has.Inverse() * (Leant(*H, Is) * (Is.Inverse() * Has));
+}
+
 /** The blast throws the body up from its wheels, tips it away from itself and lets it fall into its springs. A crash moves it on into its own dent. */
 void UPalmCrashFx::Hop(FHurt& H, USceneComponent& Model, float Dt)
 {
+    const bool bBoards = Boards(H);
+    if (bBoards && (H.bKept || H.Deep > 0.f)) Keep(H);
     if (H.Deep > 0.f)
     {
         // Once the car gets away from there, the body finds back to its hull on the first two metres.
@@ -1586,14 +1652,21 @@ void UPalmCrashFx::Hop(FHurt& H, USceneComponent& Model, float Dt)
         H.Pressed = FMath::FInterpTo(H.Pressed, Want, Dt, Want > H.Pressed ? 26.f : 9.f);
         if (Want <= .1f && H.Pressed < .2f) H.Deep = H.Pressed = 0.f;
     }
-    if (H.Hop > .05f || FMath::Abs(H.HopV) > 1.f || FMath::Abs(H.Tip) > .05f || FMath::Abs(H.TipV) > .5f || H.Pressed > .1f)
+    if (H.bKept && !bBoards)
+    {
+        // He is done. No quicker than some 75 cm a second, and not at all if nothing has happened to it meanwhile.
+        if (H.KeptEase <= 0.f) H.KeptEase = FMath::Max3(.5f, float(FVector::Dist(H.Kept, H.PressWay * double(H.Pressed))) / 50.f, float(FVector::Dist(H.Kept, H.PressWay * double(H.Deep))) / 50.f);
+        H.KeptFor += Dt;
+        if (H.KeptFor >= H.KeptEase) { H.bKept = false; H.KeptFor = H.KeptEase = 0.f; }
+    }
+    if (Leans(H))
     {
         if (!H.bLaid) { H.Base = Model.GetRelativeTransform(); H.bLaid = true; ++Lifted; }
         H.HopV -= 980.f * Dt; H.Hop += H.HopV * Dt;
         if (H.Hop < 0.f) { H.Hop = 0.f; H.HopV = H.HopV < -60.f ? -.26f * H.HopV : 0.f; }
         const int32 Steps = FMath::Clamp(FMath::CeilToInt32(Dt / .017f), 1, 8);
         for (int32 I = 0; I < Steps; ++I) { H.TipV += (-120.f * H.Tip - 7.f * H.TipV) * Dt / Steps; H.Tip += H.TipV * Dt / Steps; }
-        Model.SetRelativeTransform(FTransform(H.Base.GetRotation() * FQuat(H.TipAbout, FMath::DegreesToRadians(H.Tip)), H.Base.GetLocation() + H.Base.GetRotation().RotateVector(H.PressWay) * double(H.Pressed) + FVector(0., 0., H.Hop), H.Base.GetScale3D()));
+        Lean(H, Model);
     }
     else if (H.bLaid)
     {
@@ -1637,7 +1710,7 @@ void UPalmCrashFx::Cars(float Dt)
         H.Was = Here;
 
         if (!bLaid) Hop(H, *Model, Dt);
-        if (H.Age > 150.f && H.Burn <= 0.f && H.Pressed <= .1f) { Drop(I); continue; }
+        if (H.Age > 150.f && H.Burn <= 0.f && H.Pressed <= .1f && !H.bKept) { Drop(I); continue; }
         if (Car->IsHidden()) continue;
         H.Burn = FMath::Max(0.f, H.Burn - Dt);
         const double Away = Cam ? FVector::Dist(Here, Cam->GetCameraLocation()) : 1.e6;

@@ -50,6 +50,8 @@ public:
 
     UFUNCTION(BlueprintPure, Category="Palm Heat|Vehicles")
     FString GetBodyKey() const;
+    /** Empty in vehicles without cockpit assistance, or while walking to a seat. */
+    FString PilotHint(bool Chinese) const;
 
     UFUNCTION(BlueprintPure, Category="Palm Heat|Vehicles")
     bool IsBoarding() const { return BoardingPhase != EBoardingPhase::None; }
@@ -116,6 +118,11 @@ private:
 
     friend struct FPalmBeachCar;
     TSharedPtr<struct FPalmBeachCarState> BeachCar;
+
+    friend struct FPalmPilot;
+    TSharedPtr<struct FPalmPilot> Pilot;
+    void TogglePilot();
+    void NextPilotRoute();
 
     friend struct FPalmRide;
     TSharedPtr<struct FPalmRideState> Ride;

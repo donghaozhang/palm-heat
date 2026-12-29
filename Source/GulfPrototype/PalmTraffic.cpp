@@ -270,6 +270,7 @@ struct FPalmTrafficCar
     float SleepsUntil = 0.f;        // the light is green, and he has not noticed yet
     float SirenUntil = 0.f, SirenAside = 0.f;       // so long he keeps to the right for a police car, and by so many cm
     bool bSirenBehind = false;
+    float ConvoyUntil = -1.f, ConvoySpace = 0.f;
     float LawFor = 0.f;             // seconds he has had one before him
     int32 LawBacks = 0;
     double LeavesKerb = -1.;        // so long he signals to the left: he pulls out again
@@ -327,6 +328,7 @@ struct FPalmTrafficCar
     void Forgets()
     {
         Crossing = PalmManners::FCrossing(); Pass = PalmManners::FPass();
+        ConvoyUntil = -1.f; ConvoySpace = 0.f;
         Gawk = EGawk::No;
         LetsBy = NearTill = CornerTill = HurtTill = -1.f; RightRoom = NextRight = StartsAt = FullFor = HardFor = 0.f; BehindId = 0; WasIn = INDEX_NONE;
         bPullsOver = bWasOver = bFelt = false; YieldsIn = -1.f; YieldsFor = 0.f;
@@ -406,6 +408,7 @@ struct FPalmTrafficState
     TArray<FCar> Cars;
     TArray<FOther> Foreign;
     TArray<FPerson> People;
+    TWeakObjectPtr<APalmVehicle> Pursued;
     TArray<const APalmVehicle*, TInlineAllocator<4>> Law;       // police cars on a call, of this frame
     pt::PlayerInfo Player;
 
@@ -2158,7 +2161,7 @@ bool FPalmTrafficPort::Drive(APalmVehicle& V, float Dt)
         T.Clock += FMath::Min(World->GetDeltaSeconds(), .2f);
         T.WorldTime = World->GetTimeSeconds();
         PalmLights::bShortAmber = GPalmTrafficAhead != 0;
-        T.Cars.Reset(); T.Foreign.Reset(); T.People.Reset(); T.Law.Reset();
+        T.Cars.Reset(); T.Foreign.Reset(); T.People.Reset(); T.Law.Reset(); T.Pursued.Reset();
         const ACharacter* Seated = nullptr;
         bool bSeatedInCar = false, bOtherOrder = false;
         for (const TWeakObjectPtr<APalmVehicle>& Each : UPalmRoster::Cars(World))
@@ -2188,6 +2191,8 @@ bool FPalmTrafficPort::Drive(APalmVehicle& V, float Dt)
                 if (!T.Order.IsValidIndex(Port.CarIndex)) T.Order.Add(0);
                 if (T.Order[Port.CarIndex] != Port.Id) { T.Order[Port.CarIndex] = Port.Id; bOtherOrder = true; }
                 if (X.IsResponding() && !X.Driver) T.Law.Add(&X);
+                if (const AGulfCharacter* Driver=Cast<AGulfCharacter>(X.Driver); Driver && Driver->GetWantedLevel()>0)
+                    T.Pursued=&X;
             }
             else if (X.Kind == EPalmVehicleKind::Bike || X.Kind == EPalmVehicleKind::Helicopter)
             {
@@ -2509,8 +2514,10 @@ bool FPalmTrafficPort::Drive(APalmVehicle& V, float Dt)
         const bool bBerths = bAhead && !bPasses && Me.Phase == 0 && Now < Me.Plan.ShyUntil && Me.Plan.bTracks && Me.Plan.bFits;     // and it is a crawler, with room for both
         // Round something he steers shorter than along the street: from a standstill he has seven metres to get out.
         const double RoomToIt = bPasses ? FVector2D::DotProduct(Me.Plan.Near - FVector2D(At), FVector2D(Dir)) - V.Dimensions.X * .5 : 0.;
+        const bool bYielding = Now < Me.ConvoyUntil && Me.Phase==0 && Me.WayJunction==INDEX_NONE;
         const double Farther = bPasses ? FMath::Clamp(FMath::Min(double(V.Speed) * .7 + 230., RoomToIt > 0. ? RoomToIt * .7 + 200. : 700.), 400., 700.) : bBerths ? (GPalmTrafficBerthGoesIn != 0 ? FPalmTrackBerth::Aim(double(V.Speed), double(Me.HeldRoom)) : FPalmTrackBerth::Aim(double(V.Speed))) : bDodges ? FMath::Clamp(double(V.Speed) * .5 + 200., 380., 700.)
             : Me.Gawk >= FPalmTrafficCar::EGawk::Stops ? FMath::Clamp(double(V.Speed) * .6 + 170., 320., 700.)
+            : bYielding ? FMath::Clamp(double(V.Speed)*.44+172.,375.,606.)
             : Me.Pass.Step == PalmManners::EPass::Beside ? FMath::Clamp(double(V.Speed) * .7 + 200., 420., 700.) : 700.;
         const FVector Aim = Behind + Dir * FMath::Clamp(Along + Farther, 0., Length) + Left * double(Me.Aside);
         Delta = Aim - At; Delta.Z = 0;
@@ -3163,6 +3170,60 @@ bool FPalmTrafficPort::Drive(APalmVehicle& V, float Dt)
             }
         }
 
+        // The first fast car reaches the queue before the sirens do. A driver
+        // with the pursuit visible in the mirror uses the available shoulder
+        // early, instead of moving into the gap between the two cars.
+        const bool bMayYield = bAhead && GPalmTrafficSiren && GPalmTrafficPullOver &&
+            !T.Law.IsEmpty() && Me.Phase==0 && !bPasses && !bDodges && T.WorldTime>=V.CurbUntil &&
+            Me.WayJunction==INDEX_NONE && (Dir|Nose)>.85 && FMath::Abs(Beside)<4.5f;
+        if (const APalmVehicle* Lead=T.Pursued.Get(); Lead && Lead!=&V && bMayYield)
+        {
+            const FVector Rel=At-Lead->GetActorLocation();
+            const double Long=Rel|Dir, Pace=Lead->Road.Velocity|Dir;
+            const double Cross=FMath::Abs((Rel|Left)-Beside*100.);
+            const double Closing=Pace-(V.Road.Velocity|Dir);
+            const double Reach=FMath::Clamp(2100.+Pace*2.7,3900.,9300.);
+            if (Long>0. && Long<Reach && FMath::Abs(Rel.Z)<225. && Cross<470. &&
+                Pace>470. && Closing>-145. && (Lead->GetActorForwardVector()|Dir)>.77)
+            {
+                const bool bHears=T.Law.ContainsByPredicate([Lead](const APalmVehicle* Unit)
+                {
+                    return !Unit->bCrewOut && FVector::DistSquared2D(Lead->GetActorLocation(),Unit->GetActorLocation())<FMath::Square(9500.);
+                });
+                if (bHears)
+                {
+                    const double LineRoom=Me.Crossing.J==INDEX_NONE ? 1.e6 : Me.Crossing.Room;
+                    const double Clear=.5*(V.Dimensions.Y+Lead->Dimensions.Y)+26.;
+                    const double Need=FMath::Square(double(V.Speed))/(2.*FMath::Max(200.,double(Mood.Brake)))+315.;
+                    if (bYielding || (LineRoom>Need && Long>760. && V.Speed>125.f))
+                    {
+                        const double Room=FPalmTrafficCar::RoomRight(Me,V,T,At,Dir,Beside*100.,314.,
+                            FMath::Clamp(Need+500.,1080.,2330.));
+                        if (Room>=Clear)
+                        {
+                            if (!bYielding)
+                                UE_LOG(LogTemp,Display,TEXT("PALM_TRAFFIC_CONVOY car=%s id=%u range=%.0f closing=%.0f room=%.0f line=%.0f t=%.2f"),
+                                       *Me.Name,Me.Id,Long,Closing,Room,LineRoom,Now);
+                            Me.ConvoyUntil=Now+1.72f;
+                            Me.ConvoySpace=float(FMath::Min(Room,Clear+55.));
+                        }
+                        else if (Room<Clear-10.) Me.ConvoyUntil=-1.f;
+                    }
+                }
+            }
+        }
+        if (!bMayYield || !T.Pursued.IsValid()) Me.ConvoyUntil=-1.f;
+        if (Me.ConvoyUntil>Now)
+        {
+            // A pedestrian, parked car or tighter bend can take the space
+            // away from him, even while the pursuit is alongside.
+            const double Room=FPalmTrafficCar::RoomRight(Me,V,T,At,Dir,Beside*100.,Me.ConvoySpace,890.);
+            Me.SirenUntil=FMath::Max(Me.SirenUntil,Me.ConvoyUntil);
+            Me.SirenAside=float(Room);
+            Me.bPullsOver=Room>=Me.ConvoySpace-25.f || Beside<-2.2f;
+            Me.bMadeWay=Me.bWasOver=true;
+            Me.bSirenBehind=false;
+        }
         // Before he pulls out again he looks who comes up in the lane.
         if (!Me.bPullsOver) Me.KerbWait = 0.f;
         else if (Now >= Me.SirenUntil && Me.Aside < -60.f && Me.KerbWait < 10.f && FPalmTrafficCar::LaneTaken(Me, V, T, At, Dir, double(Beside) * 100.)) { Me.SirenUntil = Now + .2f; Me.KerbWait += .2f; }
@@ -3315,7 +3376,7 @@ bool FPalmTrafficPort::Drive(APalmVehicle& V, float Dt)
             // Out round something: as briskly as the room before it asks for.
             const float Brisk = !bPasses ? (bAhead && (Me.Plan.Step == PalmAhead::EStep::Returns || Me.Gawk >= EGawk::Stops) ? FMath::Clamp(V.Speed * .32f, 160.f, 300.f) : bBerths ? float(GPalmTrafficBerthGoesIn != 0 ? FPalmTrackBerth::Rate(double(V.Speed), double(Me.AsideTarget - Me.Aside), double(Me.HeldRoom)) : FPalmTrackBerth::Rate(double(V.Speed))) : bDodges ? FMath::Clamp(Me.Plan.Shy * 2.f, 160.f, 420.f) : 160.f) : float(FMath::Clamp(FMath::Abs(double(Me.AsideTarget - Me.Aside)) / FMath::Max(.35, (RoomToIt - 350.) / FMath::Max(200., double(V.Speed))), V.Speed < 350.f ? 330. : 160., 420.));
             const bool bCalmly = bAhead && !bPasses && !bShy && Me.Phase == 0 && (Me.Pass.Step != PalmManners::EPass::None || Now < Me.LetsBy);
-            Me.Aside = FMath::FInterpConstantTo(Me.Aside, Me.AsideTarget, Dt, !bCalmly ? Brisk : Me.Pass.Step == PalmManners::EPass::Beside ? 210.f : 120.f);
+            Me.Aside = FMath::FInterpConstantTo(Me.Aside, Me.AsideTarget, Dt, Me.ConvoyUntil>Now ? 260.f : !bCalmly ? Brisk : Me.Pass.Step == PalmManners::EPass::Beside ? 210.f : 120.f);
 
             FVector ToCorner = V.Route[V.NextStop] - At; ToCorner.Z = 0;
             const float Pace = Me.Phase == 2 ? .7f : !bForesees && (ToCorner.SizeSquared2D() < FMath::Square(TurnEntry + 500.f)) ? .5f : 1.f;
@@ -3530,6 +3591,11 @@ bool FPalmTrafficPort::Drive(APalmVehicle& V, float Dt)
                     }
                 }
             }
+            if (GPalmTrafficLog && T.Pursued.IsValid() && !T.Law.IsEmpty() &&
+                FVector::DistSquared2D(At,T.Pursued->GetActorLocation())<FMath::Square(5500.) && (Me.Id+GFrameCounter)%10==0)
+                UE_LOG(LogTemp,Display,TEXT("PALM_TRAFFIC_MIRROR id=%u xy=%.0f,%.0f side=%.0f aim=%.0f speed=%.0f want=%.0f line=%.0f waiting=%d yield=%d clear=%d obstacle=%d t=%.2f"),
+                    Me.Id,At.X,At.Y,100.*Beside,Me.Aside,V.Speed,TargetSpeed,Me.Crossing.Room,int32(Me.bHeld),
+                    int32(Me.bPullsOver),int32(Me.ConvoyUntil>Now),int32(bBlocked),Now);
             if (GPalmTrafficBerthLog != 0 && Me.Plan.bTracks && Now < Me.Plan.ShyUntil && GFrameCounter % 3 == 0)
                 UE_LOG(LogTemp, Display, TEXT("PALM_TRAFFIC_BERTH_ROLLS number=%u beside=%.0f aside=%.0f to=%.0f turn=%.1f speed=%.0f wants=%.0f shy_pace=%.0f berths=%d held=%d line=%.0f clear=%.0f blocked=%d gives=%d keeps=%d law=%d halt=%d before=%s at_cm=%.0f t=%.2f y=%.0f"),
                     Me.Id, FVector2D::DotProduct(FVector2D(At - Behind), FVector2D(Left)), Me.Aside, Me.AsideTarget, Turn, V.Speed, TargetSpeed, Me.Plan.ShyPace, int32(bBerths), int32(Me.bHeld), Me.HeldRoom, Me.Plan.TracksClear, int32(bBlocked), int32(bGiveWay), int32(bKeepRoom), int32(bLaw),

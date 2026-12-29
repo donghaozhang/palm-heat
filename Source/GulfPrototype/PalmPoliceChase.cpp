@@ -17,6 +17,7 @@
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
 #include "HAL/IConsoleManager.h"
+#include "Misc/CommandLine.h"
 
 #include "PalmMapBeach_Lanes.inl"
 
@@ -104,17 +105,22 @@ struct FPalmPoliceNear::FChase
     void Step(UWorld& World);
     void Block(UWorld& World, double Ahead);
     void Tail(UWorld& World, double Behind);
+#if !UE_BUILD_SHIPPING
+    static void Bump(UWorld& World, double Gap, double Pace);
+#endif
     static double Behind(const APalmVehicle& V, double Most);
 };
 
 namespace { FPalmPoliceNear::FChase GPalmPoliceChase; }
 
 #if !UE_BUILD_SHIPPING
-static FAutoConsoleCommandWithWorldAndArgs CmdPalmChaseTry(TEXT("palm.Police.Chase.Try"), TEXT("palm.Police.Chase.Try block M: two police cars stand across his road, M metres ahead of him, at once and in plain sight. palm.Police.Chase.Try tail M: one is M metres behind him, as fast as he is"),
+static FAutoConsoleCommandWithWorldAndArgs CmdPalmChaseTry(TEXT("palm.Police.Chase.Try"), TEXT("Only while a script tests the game (-PalmPlaytest=). palm.Police.Chase.Try block M: two police cars stand across his road, M metres ahead of him, at once and in plain sight. palm.Police.Chase.Try tail M: one is M metres behind him, as fast as he is. palm.Police.Chase.Try bump M KMH: while he gets in or out, the nearest empty car runs into the back of his from M metres off"),
     FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
     {
-        if (World && Args.Num() > 0 && Args[0] == TEXT("block")) GPalmPoliceChase.Block(*World, Args.Num() > 1 ? FCString::Atod(*Args[1]) * 100. : 10000.);
-        if (World && Args.Num() > 0 && Args[0] == TEXT("tail")) GPalmPoliceChase.Tail(*World, Args.Num() > 1 ? FCString::Atod(*Args[1]) * 100. : 1500.);
+        if (!World || Args.Num() == 0 || !FCString::Strifind(FCommandLine::Get(), TEXT("-PalmPlaytest="))) return;
+        if (Args[0] == TEXT("block")) GPalmPoliceChase.Block(*World, Args.Num() > 1 ? FCString::Atod(*Args[1]) * 100. : 10000.);
+        if (Args[0] == TEXT("bump")) GPalmPoliceChase.Bump(*World, Args.Num() > 1 ? FCString::Atod(*Args[1]) * 100. : 100., Args.Num() > 2 ? FCString::Atod(*Args[2]) / .036 : 1250.);
+        if (Args[0] == TEXT("tail")) GPalmPoliceChase.Tail(*World, Args.Num() > 1 ? FCString::Atod(*Args[1]) * 100. : 1500.);
     }));
 #endif
 
@@ -801,6 +807,49 @@ void FPalmPoliceNear::FChase::Block(UWorld& World, double Ahead)
         UE_LOG(LogTemp, Display, TEXT("PALM_CHASE try block id=%d at=(%.0f,%.0f) yaw=%.0f ahead=%.0f t=%.2f"), U.Id, Place.X, Place.Y, V.GetActorRotation().Yaw, Ahead, Now);
     }
 }
+
+#if !UE_BUILD_SHIPPING
+/** For tests only: what no traffic can be relied on to do in the two seconds that he is at the door. From there on it is a crash like any other. */
+void FPalmPoliceNear::FChase::Bump(UWorld& World, double Gap, double Pace)
+{
+    const APlayerController* const PC = World.GetFirstPlayerController();
+    const APawn* const Him = PC ? PC->GetPawn() : nullptr;
+    APalmVehicle* His = nullptr;
+    APalmVehicle* By = nullptr;
+    for (const TWeakObjectPtr<APalmVehicle>& Each : UPalmRoster::Cars(&World))
+        if (APalmVehicle* const V = Each.Get(); V && Him && V->IsBoarding() && (V == Him || V->Driver == Him)) His = V;
+    if (His)
+        for (const TWeakObjectPtr<APalmVehicle>& Each : UPalmRoster::Cars(&World))
+        {
+            APalmVehicle* const V = Each.Get();
+            if (!V || V == His || V->Kind != EPalmVehicleKind::Car || V->Driver || V->IsBoarding() || V->IsHidden() || V->Walker.IsValid() || V->IsInTraffic() || V->bPatrolUnit) continue;
+            if (!By || FVector::DistSquared2D(V->GetActorLocation(), His->GetActorLocation()) < FVector::DistSquared2D(By->GetActorLocation(), His->GetActorLocation())) By = V;
+        }
+    FHitResult Floor;
+    FVector At = FVector::ZeroVector;
+    if (By)
+    {
+        At = His->GetActorLocation() - His->GetActorForwardVector().GetSafeNormal2D() * (.5 * (His->Dimensions.X + By->Dimensions.X) + Gap);
+        At.Z -= double(His->GroundOffset);
+    }
+    if (!By || !By->Surface(At, Floor) || FMath::Abs(Floor.ImpactPoint.Z - At.Z) > 60.)
+    {
+        UE_LOG(LogTemp, Display, TEXT("PALM_CHASE try bump: not now boards=%d by=%s t=%.2f"), His ? 1 : 0, By ? *By->GetName() : TEXT("-"), World.GetTimeSeconds());
+        return;
+    }
+    At.Z = Floor.ImpactPoint.Z + double(By->GroundOffset) + 2.;
+    const FRotator Facing(0., His->GetActorRotation().Yaw, 0.);
+    By->SetActorLocationAndRotation(At, Facing, false, nullptr, ETeleportType::TeleportPhysics);
+    By->Road.ResetMotion();
+    By->Road.Velocity = Facing.Vector() * Pace;
+    By->Speed = float(Pace);
+    By->VerticalSpeed = By->Throttle = By->Steering = 0.f;
+    By->bBrake = false;
+    By->SetActorTickInterval(0.f);
+    By->SetActorTickEnabled(true);
+    UE_LOG(LogTemp, Display, TEXT("PALM_CHASE try bump car=%s by=%s out=%d into=%.2f gap=%.0f pace=%.0f t=%.2f"), *His->GetName(), *By->GetName(), His->BoardingPhase == APalmVehicle::EBoardingPhase::Exit ? 1 : 0, His->GetBoardingProgress(), Gap, Pace, World.GetTimeSeconds());
+}
+#endif
 
 void FPalmPoliceNear::FChase::Tail(UWorld& World, double Behind)
 {

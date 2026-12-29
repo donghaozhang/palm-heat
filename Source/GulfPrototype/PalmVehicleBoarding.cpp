@@ -2279,7 +2279,8 @@ bool APalmVehicle::BeginCarExit(APlayerController* PC)
         }
         if (Falls > 25.)
         {
-            const float Seated = BoardingDuration * (1.f - ApproachFraction), Down = .32f + float(Falls) / 260.f;
+            const float Seated = PackRow && bHangs ? 1.43f : BoardingDuration * (1.f - ApproachFraction);
+            const float Down = .32f + float(Falls) / 260.f;
             BoardingDuration = Seated + Down;
             ApproachFraction = Down / BoardingDuration;
         }
@@ -2304,6 +2305,8 @@ bool APalmVehicle::BeginCarExit(APlayerController* PC)
         DoorSide = Side;
         ExitCapsule = Place;
         GExit = FExitAlwaysState();
+        GExit.Car = this;
+        GExit.bHangs = bHangs;
         LayOut();
         const TArray<FTransform> Bones = Rider->BoneSpaceTransforms;
         const FTransform Sits = Rider->GetRelativeTransform();
@@ -2547,6 +2550,65 @@ bool APalmVehicle::BeginCarExit(APlayerController* PC)
         }
     }
     if (!bDoor && !((bLift || bHangs) && bOwnFeet)) bDoor = SelectDoor(Driver, OwnSide, ExitCapsule, DoorSide);
+    // A capsule just grazing a raised kerb can be clear with one shoe still
+    // over the street. Use the stance he actually hands over to the walk.
+    if (bDoor && bOwnFeet && !bLift && !bHangs && !bAskew && !PackRow && LowCockpit(ModelId)
+        && FPalmBoardNewB::StepsOverKerb() && Rider && Rider->GetSkinnedAsset()
+        && StandingBones.Num() == Rider->GetSkinnedAsset()->GetRefSkeleton().GetNum())
+    {
+        const FReferenceSkeleton& Ref = Rider->GetSkinnedAsset()->GetRefSkeleton();
+        const FVector Outward = FRotator(0., Yaw, 0.).RotateVector(FVector(0., DoorSide, 0.));
+        const double FromZ = ExitCapsule.Z - Probe.Half - 4.;
+        const auto IsSupported = [&](const FVector& Center)
+        {
+            const double Z = Center.Z - Probe.Half - 4.;
+            FHitResult Under;
+            if (!Surface(FVector(Center.X, Center.Y, Z), Under) || Under.ImpactNormal.Z < .72 ||
+                FMath::Abs(Under.ImpactPoint.Z - Z) > 3.) return false;
+            const FTransform Stand = StandingOnActor * FTransform(FRotator(0., Yaw, 0.), Center);
+            for (const TCHAR* Bone : {TEXT("foot_l"), TEXT("ball_l"), TEXT("foot_r"), TEXT("ball_r")})
+            {
+                const FVector At = Stand.TransformPosition(CalimaTransfer::Held(Ref, StandingBones, Bone).GetLocation());
+                for (double Offset : {-4., 4.})
+                {
+                    FHitResult Sole;
+                    if (!Surface(FVector(At.X, At.Y, Z) + Outward * Offset, Sole) || Sole.ImpactNormal.Z < .72 ||
+                        FMath::Abs(FVector::DotProduct(Sole.ImpactPoint - Under.ImpactPoint, Under.ImpactNormal)) > 2.5) return false;
+                }
+            }
+            return true;
+        };
+        if (!IsSupported(ExitCapsule))
+        {
+            FCollisionQueryParams StepQuery(SCENE_QUERY_STAT(PalmKerbExit), false, this);
+            StepQuery.AddIgnoredActor(Driver);
+            StepQuery.IgnoreMask = Lets;
+            const FCollisionShape StepShape = FCollisionShape::MakeCapsule(Probe.Radius, Probe.Half);
+            for (int32 Step = 1; Step <= 8; ++Step)
+            {
+                const FVector There = ExitCapsule + Outward * (5. * Step);
+                FHitResult Pad;
+                if (!GroundAt(FVector(There.X, There.Y, FromZ), Pad) || Pad.ImpactNormal.Z < .72 ||
+                    FMath::Abs(Pad.ImpactPoint.Z - FromZ) > 24.) continue;
+                const FVector StepEnd(There.X, There.Y, Pad.ImpactPoint.Z + Probe.Half + 4.);
+                if (!DoorIsClear(Driver, StepEnd) || !IsSupported(StepEnd) ||
+                    StandsOnPost(Probe, Lets, Pad.ImpactPoint, false, [this](const FVector& At, FHitResult& Hit) { return Surface(At, Hit); })) continue;
+                // Keep the whole step and the last turn clear of a post, a
+                // passing vehicle or a bystander, even over a change in height.
+                const double SweepZ = FMath::Max(StepEnd.Z, ExitCapsule.Z);
+                const FVector A(ExitCapsule.X, ExitCapsule.Y, SweepZ), B(StepEnd.X, StepEnd.Y, SweepZ);
+                const auto Blocked = [&](const FVector& From, const FVector& To)
+                {
+                    return !From.Equals(To, .01) && GetWorld()->SweepTestByChannel(From, To, FQuat::Identity, ECC_Pawn, StepShape, StepQuery);
+                };
+                if (Blocked(ExitCapsule, A) || Blocked(A, B) || Blocked(B, StepEnd)) continue;
+                UE_LOG(LogTemp, Display, TEXT("PALM_KERB_EXIT id=%s side=%s step_cm=%d rise_cm=%.1f"), *ModelId,
+                    DoorSide < 0 ? TEXT("L") : TEXT("R"), Step * 5, StepEnd.Z - ExitCapsule.Z);
+                ExitCapsule = StepEnd;
+                break;
+            }
+        }
+    }
     if (!bDoor)
     {
         if (!ExitAlwaysOn()) return bOwnFeet ? Refuse() : false;
@@ -2871,11 +2933,34 @@ void APalmVehicle::PoseBoarding(float IntoSeat)
     const float Approach = Ramp(IntoSeat, 0.f, ApproachFraction);
     const float SeatPhase = FMath::Clamp((IntoSeat - ApproachFraction) / (1.f - ApproachFraction), 0.f, 1.f);
     const bool Steps = Lift && SeatPhase<=0.f && ApproachFraction>0.f && ApproachLength<=80.f;
-    float Opening=BoardingDoorFraction(IntoSeat);
+    // When the chassis is resting on another vehicle the last part is a
+    // short drop outside the door. The collision rehearsal takes this path too.
+    const bool bDrop = PackRow && GExit.bHangs && GExit.Car.Get() == this && ApproachLength > 25.f &&
+        (CalimaTransfer::Rehearses || BoardingPhase != EBoardingPhase::Enter);
+    float Opening = bDrop ? Ramp(IntoSeat, .02f, ApproachFraction * .78f) *
+        (1.f - Ramp(SeatPhase, .64f, .99f)) : BoardingDoorFraction(IntoSeat);
     if (Lift && BoardingPhase==EBoardingPhase::Exit) Opening=FMath::Min(Opening,GExit.DoorMax);
     SetDoorOpening(DoorSide,Opening);
     FTransform Root = Mix(BoardingStart, BoardingDoor, Approach);
-    if (IntoSeat < ApproachFraction)
+    if (bDrop)
+    {
+        // Clear the rear edge of the open panel before straightening. Lead
+        // with the outside leg and keep the pelvis under the roof rail.
+        const float Through = Ramp(SeatPhase, .09f, .87f);
+        const float Braced = Ramp(SeatPhase, .015f, .3f) * (1.f - Ramp(SeatPhase, .68f, .94f));
+        Root = Mix(BoardingDoor, BoardingSeat, Through);
+        Root.AddToTranslation(FVector(-23.f * Braced, 0., -10.f * Braced));
+        if (IntoSeat < ApproachFraction)
+        {
+            // Accelerate under gravity, then bend the knees as the shoes
+            // take the weight. The final transform stays on the checked pad.
+            const float T = 1.f - IntoSeat / ApproachFraction;
+            const float Fall = FMath::Min(1.f, T / .71f);
+            Root = Mix(BoardingDoor, BoardingStart, Ramp(T, .03f, 1.f));
+            Root.SetLocation(FMath::Lerp(BoardingDoor.GetLocation(), BoardingStart.GetLocation(), Fall * Fall));
+        }
+    }
+    else if (IntoSeat < ApproachFraction)
     {
         double Remaining = ApproachLength * Approach;
         for (int32 Index = 1; Index < ApproachPoints.Num(); ++Index)
@@ -3015,7 +3100,34 @@ void APalmVehicle::PoseBoarding(float IntoSeat)
         PlaceLimb(Rider, bEntryOnLeft ? TEXT("upperarm_l") : TEXT("upperarm_r"), bEntryOnLeft ? TEXT("lowerarm_l") : TEXT("lowerarm_r"),
             Hand, FMath::Lerp(HandNow, Handle, Reach), FVector(-.5f, DoorSide, -.18f));
     }
-    if (Steps) CalimaTransfer::Shuffle(Rider.Get(),Root,BoardingStart,BoardingDoor,DoorSide,IntoSeat/ApproachFraction);
+    if (bDrop && SeatPhase > 0.f)
+    {
+        FPalmBoardNewB::Guest(*Rider, BoardingDoor, StandingBones, BoardingSeat, SeatedBones, SeatPhase);
+    }
+    else if (bDrop && IntoSeat > 0.f)
+    {
+        const float T = 1.f - IntoSeat / ApproachFraction;
+        const float Bend = Ramp(T, .54f, .75f) * (1.f - Ramp(T, .75f, 1.f));
+        if (Bend > .001f)
+        {
+            FTransform Shoes[2];
+            for (int32 I = 0; I < 2; ++I)
+                Shoes[I] = Rider->GetBoneTransformByName(I ? TEXT("foot_r") : TEXT("foot_l"), EBoneSpaces::ComponentSpace) * Root;
+            Root.AddToTranslation(ModelRoot->GetComponentTransform().InverseTransformVectorNoScale(FVector(0., 0., -10. * Bend)));
+            Rider->SetRelativeTransform(Root);
+            Twist(TEXT("spine_01"), FVector::XAxisVector, -11.f * Bend);
+            for (int32 I = 0; I < 2; ++I)
+            {
+                const FName Shoe = I ? TEXT("foot_r") : TEXT("foot_l");
+                PlaceLimb(Rider, I ? TEXT("thigh_r") : TEXT("thigh_l"), I ? TEXT("calf_r") : TEXT("calf_l"),
+                    Shoe, Shoes[I].GetLocation(), Root.TransformVectorNoScale(FVector::YAxisVector));
+                FTransform Ankle = Rider->GetBoneTransformByName(Shoe, EBoneSpaces::ComponentSpace);
+                Ankle.SetRotation(Root.GetRotation().Inverse() * Shoes[I].GetRotation());
+                Rider->SetBoneTransformByName(Shoe, Ankle, EBoneSpaces::ComponentSpace);
+            }
+        }
+    }
+    else if (Steps) CalimaTransfer::Shuffle(Rider.Get(),Root,BoardingStart,BoardingDoor,DoorSide,IntoSeat/ApproachFraction);
     else if (Lift)
     {
         const double Curb=BoardingDoor.GetLocation().Z-CalimaTransfer::Tread+

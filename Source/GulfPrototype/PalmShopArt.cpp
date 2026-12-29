@@ -1,6 +1,7 @@
 #include "PalmShopArt.h"
 #include "PalmShopPrints.inl"
 #include "PalmShopFinish.inl"
+#include "PalmShopClose.inl"
 
 namespace PalmShopArt
 {
@@ -14,8 +15,11 @@ constexpr FGroup Groups[] = {
 constexpr int32 Kinds = UE_ARRAY_COUNT(Groups);
 static_assert(Kinds == int32(EPalmPic::Kinds), "one row for each kind of picture");
 
+const FIntRect FoilArea(1264,208,1488,432);
+
 struct FPlan
 {
+    bool bClose = false;
     TArray<FIntRect> At;
     int32 First[Kinds] = {};
     int32 High = 0;
@@ -34,6 +38,7 @@ struct FPlan
             }
         }
         High = Y + Row;
+        bClose = PalmShopClose::Arrange(At,First,FoilArea);
     }
 };
 const FPlan& Plan()
@@ -705,7 +710,15 @@ void Paper(FPalmBrush& B, const FPalmLetters& L, int32 I)
 FIntRect Cell(EPalmPic Kind, int32 Index)
 {
     const int32 K = FMath::Clamp(int32(Kind), 0, Kinds - 1), Of = Groups[K].Many;
-    return Plan().At[Plan().First[K] + (Index % Of + Of) % Of];
+    const int32 I = (Index % Of + Of) % Of;
+    const FIntRect& R = Plan().At[Plan().First[K] + I];
+    PalmShopClose::FCrop Detail;
+    if (Plan().bClose && PalmShopClose::Crop(EPalmPic(K), I, Detail))
+    {
+        // Keep UVs inside a two-pixel border, also at grazing angles.
+        return FIntRect(R.Min.X+2,R.Min.Y+2,R.Max.X-2,R.Max.Y-2);
+    }
+    return R;
 }
 
 int32 Many(EPalmPic Kind) { return Groups[FMath::Clamp(int32(Kind), 0, Kinds - 1)].Many; }
@@ -753,7 +766,7 @@ FIntRect DiscFace()
     // displace a single shop UV or make the atlas a pixel larger.
     static const FIntRect Patch = []()
     {
-        const FIntRect R(1264, 208, 1488, 432);
+        const FIntRect& R = FoilArea;
         const FIntRect None(0, 0, 0, 0);
         if (R.Max.X > Side || R.Max.Y > Side) return None;
         for (const FIntRect& Other : Plan().At)
@@ -808,6 +821,9 @@ void Paint(FPalmPicture& Into, const FPalmLetters& Letters)
     Inks(Into);
     PalmShopPrints::FSheet Sheet;
     const bool bReady = Sheet.Open();
+    PalmShopClose::FPage ClosePage;
+    if (bReady && Plan().bClose) ClosePage.Open();
+    int32 Detailed = 0;
     PalmShopFinish::FFacing Finish;
     const bool bFinish = Finish.Read();
     int32 Coated=0;
@@ -834,7 +850,15 @@ void Paint(FPalmPicture& Into, const FPalmLetters& Letters)
     for (int32 K = 1; K < Kinds; ++K)
         for (int32 I = 0; I < Groups[K].Many; ++I)
         {
-            const FIntRect Slot = Cell(EPalmPic(K), I);
+            const FIntRect& Slot = Plan().At[Plan().First[K]+I];
+            PalmShopClose::FCrop Detail;
+            if (bReady && Plan().bClose && PalmShopClose::Crop(EPalmPic(K),I,Detail))
+            {
+                ClosePage.Copy(Into,Sheet,Detail);
+                if (ClosePage.bLoaded) ++Detailed;
+                ++Copies;
+                continue;
+            }
             if (bReady && Printed(EPalmPic(K), I, Slot)) { ++Copies; continue; }
             FPalmBrush B(Into, Slot);
             switch (EPalmPic(K))
@@ -872,6 +896,7 @@ void Paint(FPalmPicture& Into, const FPalmLetters& Letters)
             if (bFinish && Finish.Finish(Into,Slot,EPalmPic(K),I)) ++Coated;
         }
     Pressing(Into);
+    UE_LOG(LogTemp, Display, TEXT("PALM_SHOP_CLOSE placed=%d expected=26 layout=%d"),Detailed,int32(Plan().bClose));
     UE_LOG(LogTemp, Display, TEXT("PALM_SHOP_FINISH coated=%d expected=%d"),Coated,Walls+1);
     UE_LOG(LogTemp, Display, TEXT("PALM_SHOP_PRINT street=%d height=%d/%d"), Copies, Plan().High, Side);
 }

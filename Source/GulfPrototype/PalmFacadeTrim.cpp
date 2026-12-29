@@ -136,6 +136,13 @@ float Drops(float U, float V, int32 Round, uint32 Seed, float Many)
     return Best;
 }
 
+// Water gathers in a few breaks along each ledge. These two tileable maps share their U coordinate,
+// so a weathered strip on the exposed lip can continue onto the wall in the shade below it.
+float SillRun(float U)
+{
+    return Noise(U, .5f, 90, 51) * .6f + Noise(U, .7f, 37, 53) * .4f;
+}
+
 struct FSheet { PalmPicture::FSizes Colour, Normal, Mask, Dust; bool bIs = false; };
 
 // What gathers where a wall meets the ground. It only darkens what is behind it, and white is nothing: the upper half goes from nothing to the wall, the lower half from dark back to nothing.
@@ -168,7 +175,13 @@ void PaintDust(FSheet& Into)
         else
         {
             const float T = FMath::Clamp((V - .53f) / .44f, 0.f, 1.f), Dark = FMath::Square(1.f - T);
-            Is = FMath::Lerp(FVector3f(1.f), FVector3f(.5f, .49f, .5f), Dark);
+            // Deep contact at the moulding gives way to sparse, warmer mineral trails.
+            // Both terms reach zero before the transparent border and disappear together in the mips.
+            const float Water = FMath::SmoothStep(.54f, .83f, SillRun(U));
+            const float Wash = Water * (1.f - FMath::SmoothStep(.12f, .43f + .46f * Water, T));
+            const float Contact = Dark * (.83f + .17f * Noise(U, .3f, 13, 117));
+            Is = FMath::Lerp(FVector3f(1.f), FVector3f(.42f, .41f, .43f), Contact);
+            Is *= FMath::Lerp(FVector3f(1.f), FVector3f(.86f, .82f, .76f), Wash);
         }
         const FColor Out = FLinearColor(Is.X, Is.Y, Is.Z).ToFColor(true);
         C[Y * W + X] = FColor(Out.R, Out.G, Out.B, 255);
@@ -218,9 +231,16 @@ void PaintSheet(FSheet& Into)
         }
         else if (V >= SillTop - .012f)
         {
-            const float Run = Noise(U, .5f, 90, 51) * .6f + Noise(U, .7f, 37, 53) * .4f;
+            const float Run = SillRun(U);
             Is *= 1.f - .3f * FMath::SmoothStep(.56f, .9f, Run + .2f * (Noise(U, V, 13, 59) - .5f)) * FMath::SmoothStep(.34f, .68f, Cloud(U, V, 12, 55));
             Is *= .95f - .12f * FMath::SmoothStep(.62f, .8f, Cloud(U, V, 8, 57));
+            // Paint at the exposed nose comes off in islands. The bare plaster is coarse, the wet runs smoother.
+            const float Face = FMath::SmoothStep(.84f, .87f, V) * (1.f - FMath::SmoothStep(.91f, .946f, V));
+            const float Wear = Face * FMath::SmoothStep(.645f, .775f, .55f * Run + .45f * Noise(U, V, 74, 101) + .22f * (1.f - Grain));
+            const float WetRun = Face * FMath::SmoothStep(.55f, .82f, Run) * (1.f - Wear);
+            Is = FMath::Lerp(Is, FVector3f(.67f, .64f, .575f) * Grain, Wear);
+            Lost[I] = .65f * Wear;
+            Rough += .105f * Wear - .16f * WetRun;
             Shade = .72f + .28f * FMath::SmoothStep(SillTop, SillTop + .06f, V);
         }
         else

@@ -1,4 +1,5 @@
 #include "PalmVehicle.h"
+#include "PalmCrashFx.h"
 #include "PalmVehicleCabin.h"
 #include "PalmVehicleBoardingNewB.h"
 #include "PalmDriverFit.h"
@@ -6,7 +7,7 @@
 #include "GulfCharacter.h"
 #include "PalmHotelLobby.h"
 #include "PalmMotion.h"
-#include "Camera/PlayerCameraManager.h"
+#include "PalmText.h"
 #include "Components/BoxComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/PoseableMeshComponent.h"
@@ -16,6 +17,7 @@
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
+#include "Kismet/GameplayStatics.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "Engine/StaticMesh.h"
 #include "HAL/IConsoleManager.h"
@@ -26,7 +28,6 @@
 #include "Misc/CommandLine.h"
 #include "Misc/DelayedAutoRegister.h"
 #include "Misc/Parse.h"
-#include "TimerManager.h"
 
 static float GPalmBoardViewDeg = 54.f;
 static FAutoConsoleVariableRef CVarPalmBoardViewDeg(TEXT("palm.Board.ViewDeg"), GPalmBoardViewDeg,
@@ -88,6 +89,9 @@ static FDelayedAutoRegisterHelper GPalmRideEndStart(EDelayedRegisterRunPhase::En
 });
 
 static int32 GPalmBoardAbort = 1;
+static float GPalmBoardDie = 0.f;
+static FAutoConsoleVariableRef CVarPalmBoardDie(TEXT("palm.Board.Die"), GPalmBoardDie,
+    TEXT("For a test: he is killed once, when this share of the next way into or out of a car is behind him; 2: at the wheel. 0: never."));
 static FAutoConsoleVariableRef CVarPalmBoardAbort(TEXT("palm.BoardAbort"), GPalmBoardAbort,
     TEXT("1: a respawn, an arrest or a death ends a boarding or exit sequence in progress at once (he stays where the game put him, on foot). 0: as before, the sequence runs on and seats him. Start switch -PalmBoardAbort=0."));
 static FDelayedAutoRegisterHelper GPalmBoardAbortStart(EDelayedRegisterRunPhase::EndOfEngineInit, []
@@ -165,9 +169,131 @@ bool LowCockpit(const FString& Id)
 {
     return Id == TEXT("Scythe") || Id == TEXT("Meteora") || Id == TEXT("Vespera") || Id == TEXT("Calima");
 }
+// The left panel of the coupe in its own space, cut out of the mesh: from and to, in millimetres. The right one is its mirror image.
+constexpr int16 LiftPanel[][6] =
+{
+    {83,-11,-345,94,7,-295}, {58,-53,-295,94,8,-206}, {35,-80,-205,94,8,-115}, {3,-108,-115,94,7,65}, {28,-85,65,184,-2,155},
+    {75,-43,155,93,-25,191}, {113,-143,-565,184,-5,-475}, {100,-141,-475,184,3,-385}, {93,-189,-385,184,7,-296}, {93,-244,-295,364,14,65},
+    {93,-111,155,183,-26,245}, {141,-127,245,183,-85,266}, {183,-244,-564,274,10,-295}, {185,-233,65,454,8,155}, {183,-228,155,1695,-13,245},
+    {183,-212,245,274,-90,305}, {273,-248,-562,364,10,-385}, {273,-251,-385,454,16,-295}, {273,-211,245,454,-86,335}, {352,-193,335,361,-186,341},
+    {364,-244,-555,634,-11,-475}, {364,-254,-475,724,11,-384}, {363,-260,-294,454,17,-25}, {363,-222,-25,544,10,65}, {364,-216,335,454,-108,395},
+    {453,-278,-385,544,19,-25}, {454,-274,65,724,10,155}, {453,-207,245,544,-48,335}, {453,-236,335,544,-41,425}, {496,-148,425,544,-79,447},
+    {543,-263,-385,1084,19,-295}, {543,-283,-295,724,21,66}, {543,-205,245,634,12,335}, {543,-238,335,634,21,425}, {543,-254,425,634,-14,458},
+    {633,-241,-542,904,-22,-475}, {633,-202,245,814,58,335}, {633,-229,335,814,76,425}, {633,-272,425,724,35,489}, {723,-254,-475,1174,-6,-384},
+    {724,-281,-295,1084,21,-25}, {723,-218,-25,1173,7,65}, {723,-232,65,1354,8,155}, {723,-287,425,814,35,515}, {810,-286,515,812,-284,516},
+    {813,-200,245,1354,-52,336}, {813,-217,335,1084,-146,425}, {813,-284,425,1264,-205,515}, {826,-301,515,903,-281,538}, {903,-239,-530,1174,-24,-474},
+    {904,-315,515,994,-276,561}, {994,-331,515,1174,-272,584}, {1083,-256,-385,1354,2,-295}, {1083,-270,-295,1174,17,-25}, {1083,-209,335,1444,-122,425},
+    {1173,-199,-518,1444,-27,-475}, {1174,-257,-475,1618,-24,-384}, {1173,-251,-295,1354,17,-25}, {1173,-236,-25,1714,3,65}, {1173,-335,515,1593,-260,591},
+    {1263,-266,425,1618,-196,515}, {1354,-262,-385,1623,-4,-295}, {1353,-261,-295,1714,18,-115}, {1354,-247,-115,1714,9,-25}, {1353,-227,65,1714,-10,155},
+    {1353,-221,245,1623,-47,335}, {1443,-191,-506,1533,-33,-475}, {1444,-208,335,1624,-116,425}, {1534,-48,-489,1547,-39,-475}, {1624,-186,-382,1688,-10,-295},
+    {1623,-172,245,1673,-44,335}, {1623,-197,335,1649,-111,405}, {1713,-178,-262,1760,14,-205}, {1713,-179,-203,1784,18,-115}, {1714,-175,-115,1769,-1,-33},
+    {1713,-110,-23,1745,-5,60}, {1714,-19,66,1720,-13,79}
+};
+
+// Which boxes of the panel lie together: where nothing touches the lot of them, they are not looked at one by one.
+constexpr int32 LiftLots = 12;
+constexpr uint8 LiftLot[] = {
+    0, 0, 0, 0, 0, 3, 1, 1, 0, 1, 3, 3, 1, 3, 6, 3, 1, 1, 4, 3, 2, 2, 2, 2, 4, 2, 5, 4, 4, 4,
+    6, 2, 4, 5, 5, 2, 5, 5, 5, 6, 6, 6, 7, 5, 6, 8, 8, 8, 6, 7, 8, 8, 7, 7, 8, 7, 9, 7, 10, 8,
+    11, 9, 10, 10, 11, 11, 9, 11, 9, 9, 11, 11, 9, 10, 10, 10, 11
+};
+// While he looks for his way out the panel is asked after several times, and nothing moves in between.
+struct FLiftKnown { bool bOn = false, bHas[2] = {false, false}; float Open[2] = {0.f, 0.f}; FString Met[2]; } GLiftKnown;
+
+// How far the panel of the coupe can rise before it meets something that does
+// not step aside, 0 to 1: its own swing (PalmCalimaLift::Swing) in small steps.
+float LiftRisesNow(const APalmVehicle& Car, const ACharacter* Person, const FTransform& Model, float Side, FString* Met)
+{
+    FCollisionQueryParams Q(SCENE_QUERY_STAT(PalmLiftRises),false,&Car);
+    Q.AddIgnoredActor(Person);
+    Q.IgnoreMask=UPalmHotelLobby::Lets(Car);
+    for (TActorIterator<APalmPed> It(Car.GetWorld()); It; ++It) Q.AddIgnoredActor(*It);
+    const FVector Pin(80.92,Side*102.88,73.32), Middle(89.4,Side*13.,1.3), Extent(89.1,20.8,57.9);
+    constexpr int32 Steps=40, Stride=5;
+    static const TArray<FBox> Lots=[]
+    {
+        TArray<FBox> Out;
+        Out.Init(FBox(ForceInit),LiftLots);
+        for (int32 I=0; I<int32(UE_ARRAY_COUNT(LiftPanel)); ++I)
+        {
+            const int16 (&B)[6]=LiftPanel[I];
+            Out[LiftLot[I]]+=FVector(B[0],B[1],B[2])*.1;
+            Out[LiftLot[I]]+=FVector(B[3],B[4],B[5])*.1;
+        }
+        return Out;
+    }();
+    const auto LiesAt=[&](int32 I)
+    {
+        const float Opening=float(I)/Steps;
+        const auto Ease=[Opening](float From,float To) { return double(FMath::SmoothStep(From,To,Opening)); };
+        const double Yaw=-Side*4.1*Ease(0.f,.043f)*(1.-Ease(.103f,.259f));
+        const FVector Travel(0.,Side*(2.6*Ease(0.f,.102f)+19.*Ease(.083f,.335f)),.8*Ease(0.f,.076f));
+        const FQuat Turn=FQuat(FVector::YAxisVector,FMath::DegreesToRadians(77.*Ease(.286f,1.f)))*FQuat(FVector::ZAxisVector,FMath::DegreesToRadians(Yaw+180.));
+        return FTransform(Turn,Pin+Travel);
+    };
+    FBox Swept(ForceInit);
+    bool bNear=true;
+    for (int32 I=1; I<=Steps; ++I)
+    {
+        if ((I-1)%Stride==0)
+        {
+            // First the whole of it over the next few steps.
+            Swept=FBox(ForceInit);
+            for (int32 K=I; K<I+Stride && K<=Steps; ++K)
+                for (int32 Corner=0; Corner<8; ++Corner)
+                    Swept+=LiesAt(K).TransformPosition(Middle+Extent*FVector(Corner&1 ? 1. : -1.,Corner&2 ? 1. : -1.,Corner&4 ? 1. : -1.));
+            bNear=Car.GetWorld()->OverlapBlockingTestByChannel(Model.TransformPosition(Swept.GetCenter()),Model.GetRotation(),ECC_Pawn,FCollisionShape::MakeBox(Swept.GetExtent()+FVector(.2)),Q);
+        }
+        if (!bNear) continue;
+        const FTransform At=LiesAt(I);
+        const FQuat Turn=At.GetRotation(), Lies=Model.GetRotation()*Turn;
+        const auto Meets=[&](const FVector& Center, const FVector& Size)
+        {
+            TArray<FOverlapResult> Found;
+            Car.GetWorld()->OverlapMultiByChannel(Found,Model.TransformPosition(At.GetLocation()+Turn.RotateVector(Center)),Lies,ECC_Pawn,FCollisionShape::MakeBox(Size),Q);
+            for (const FOverlapResult& One : Found)
+            {
+                if (!One.bBlockingHit) continue;
+                if (Met) *Met=GetNameSafe(One.GetActor());
+                return true;
+            }
+            return false;
+        };
+        if (!Meets(Middle,Extent)) continue;
+        int8 Has[LiftLots];
+        for (int8& One : Has) One=-1;
+        for (int32 Part=0; Part<int32(UE_ARRAY_COUNT(LiftPanel)); ++Part)
+        {
+            const int16 (&B)[6]=LiftPanel[Part];
+            int8& Lot=Has[LiftLot[Part]];
+            if (Lot<0)
+            {
+                const FVector Mid=Lots[LiftLot[Part]].GetCenter();
+                Lot=Car.GetWorld()->OverlapBlockingTestByChannel(Model.TransformPosition(At.GetLocation()+Turn.RotateVector(FVector(Mid.X,-Side*Mid.Y,Mid.Z))),Lies,ECC_Pawn,
+                    FCollisionShape::MakeBox(Lots[LiftLot[Part]].GetExtent()+FVector(.4)),Q);
+            }
+            if (Lot==0) continue;
+            if (Meets(FVector(B[0]+B[3],-Side*(B[1]+B[4]),B[2]+B[5])*.05,FVector(FMath::Max(.3,(B[3]-B[0])*.05),FMath::Max(.3,(B[4]-B[1])*.05),FMath::Max(.3,(B[5]-B[2])*.05)))) return float(I-1)/Steps;
+        }
+    }
+    return 1.f;
+}
+float LiftRises(const APalmVehicle& Car, const ACharacter* Person, const FTransform& Model, float Side, FString* Met = nullptr)
+{
+    if (!GLiftKnown.bOn) return LiftRisesNow(Car,Person,Model,Side,Met);
+    const int32 I=Side<0.f ? 0 : 1;
+    if (!GLiftKnown.bHas[I])
+    {
+        GLiftKnown.Met[I]=FString();
+        GLiftKnown.Open[I]=LiftRisesNow(Car,Person,Model,Side,&GLiftKnown.Met[I]);
+        GLiftKnown.bHas[I]=true;
+    }
+    if (Met && !GLiftKnown.Met[I].IsEmpty()) *Met=GLiftKnown.Met[I];
+    return GLiftKnown.Open[I];
+}
 // Reserve the raised panel's volume when choosing doors. A low awning
 // over the left sill may still leave a usable way in through the right.
-// The lower box starts above an ordinary kerb: the panel clears that.
+// The lower box starts at the height of an ordinary kerb: the panel clears that, but not one 2 cm higher.
 bool LiftRoom(const APalmVehicle& Car, const ACharacter* Person, const FTransform& Model, float Side)
 {
     FCollisionQueryParams Q(SCENE_QUERY_STAT(PalmLiftRoom),false,&Car);
@@ -178,7 +304,16 @@ bool LiftRoom(const APalmVehicle& Car, const ACharacter* Person, const FTransfor
         return !Car.GetWorld()->OverlapBlockingTestByChannel(Model.TransformPosition(Spot),Model.GetRotation(),
             ECC_Pawn,FCollisionShape::MakeBox(Extent),Q);
     };
-    return Open({22.,Side*102.,202.},{125.,34.,70.}) && Open({-7.,Side*122.,78.},{95.,14.,58.});
+    if (Open({22.,Side*102.,202.},{125.,34.,70.}) && Open({-7.,Side*122.,76.5},{95.,14.,59.5})) return true;
+    // Something is in those boxes. It may still be out of the way of the panel
+    // itself; nobody on foot may be. Short of the top there is no way out under
+    // the edge: at 85 % his head, at 90 % his shin would touch it.
+    for (TActorIterator<APalmPed> It(Car.GetWorld()); It; ++It)
+    {
+        const FVector At=Model.InverseTransformPosition(It->GetActorLocation());
+        if (It->GetActorEnableCollision() && FMath::Abs(At.X-10.)<165. && Side*At.Y>40. && Side*At.Y<176. && FMath::Abs(At.Z-100.)<230.) return false;
+    }
+    return LiftRises(Car,Person,Model,Side)>=1.f;
 }
 
 float DoorAngleFraction(float IntoSeat, float ApproachFraction)
@@ -226,8 +361,79 @@ void PlaceLimb(UPoseableMeshComponent* Rider, FName Upper, FName Lower, FName Ti
         Rider->MarkRefreshTransformDirty();
     }
 }
+// The plain blend between standing and sitting takes the feet through the road on the way: each shoe is held just above whatever is under it, the knee giving way.
+// A kerb is felt a step ahead, so the shoe goes up and down it gradually.
+void KeepSolesUp(UPoseableMeshComponent* Rider, double Floor, float Weight, const FCollisionQueryParams& Query)
+{
+    const USkinnedAsset* const Mesh = Rider ? Rider->GetSkinnedAsset() : nullptr;
+    UWorld* const World = Rider ? Rider->GetWorld() : nullptr;
+    if (!Mesh || !World || Weight <= 0.f) return;
+    constexpr double Ball = 12., Shoe = 15., Ahead = 62.;
+    const FReferenceSkeleton& Ref = Mesh->GetRefSkeleton();
+    const auto Rest = [&Ref](int32 Bone)
+    {
+        FTransform Out = FTransform::Identity;
+        for (; Bone != INDEX_NONE; Bone = Ref.GetParentIndex(Bone)) Out = Out * Ref.GetRefBonePose()[Bone];
+        return Out;
+    };
+    const auto Ground = [&](double X, double Y, double& Z, FVector& Up)
+    {
+        FHitResult Hit;
+        if (!World->SweepSingleByObjectType(Hit, FVector(X, Y, Floor + 60.), FVector(X, Y, Floor - 60.), FQuat::Identity, FCollisionObjectQueryParams(ECC_WorldStatic), FCollisionShape::MakeSphere(Ball), Query)
+            || Hit.bStartPenetrating || Hit.ImpactNormal.Z < .65f) return false;
+        Up = Hit.ImpactNormal;
+        Z = Hit.Location.Z - Ball / Up.Z;
+        return FMath::Abs(Z - Floor) < 45.;
+    };
+    const FName Names[2][4] = {{TEXT("thigh_l"), TEXT("calf_l"), TEXT("foot_l"), TEXT("ball_l")}, {TEXT("thigh_r"), TEXT("calf_r"), TEXT("foot_r"), TEXT("ball_r")}};
+    for (const auto& N : Names)
+    {
+        const int32 Foot = Ref.FindBoneIndex(N[2]), Toe = Ref.FindBoneIndex(N[3]);
+        if (Foot == INDEX_NONE || Toe == INDEX_NONE) continue;
+        const FTransform Bones[2] = {Rest(Foot), Rest(Toe)}, Body = Rider->GetComponentTransform();
+        const FVector Front = (Bones[1].GetLocation() - Bones[0].GetLocation()).GetSafeNormal2D(), Out(-Front.Y, Front.X, 0.);
+        FVector Sole[8], Mid = FVector::ZeroVector;
+        double Low = 1.e9;
+        for (int32 I = 0; I < 8; ++I)
+        {
+            const FTransform& Bone = Bones[I / 4];
+            const FVector At = FVector(Bone.GetLocation().X, Bone.GetLocation().Y, 0.) + Front * (I < 4 ? (I & 2 ? 6. : -7.) : (I & 2 ? 7. : 0.)) + Out * (I & 1 ? 4. : -4.);
+            Sole[I] = (Rider->GetBoneTransformByName(N[2 + I / 4], EBoneSpaces::ComponentSpace) * Body).TransformPosition(Bone.InverseTransformPosition(At));
+            Low = FMath::Min(Low, Sole[I].Z);
+            if (I == 0 || I == 1 || I == 6 || I == 7) Mid += Sole[I] * .25;
+        }
+        double Z = 0., Rise = 0.;
+        FVector Up = FVector::UpVector;
+        if (Low > Floor + 48. || !Ground(Mid.X, Mid.Y, Z, Up)) continue;
+        const auto Slope = [&](double X, double Y) { return Z - (Up.X * (X - Mid.X) + Up.Y * (Y - Mid.Y)) / Up.Z; };
+        for (int32 I = 0; I < 24; ++I)
+        {
+            const double Far = Shoe * (1 + I / 8), Turn = UE_DOUBLE_PI * (I + .5 * (I / 8)) / 4., X = Mid.X + FMath::Cos(Turn) * Far, Y = Mid.Y + FMath::Sin(Turn) * Far;
+            double There = 0.;
+            FVector Tilt = Up;
+            if (Ground(X, Y, There, Tilt)) Rise = FMath::Max(Rise, (There - Slope(X, Y)) * (Ahead - Far) / (Ahead - Shoe));
+        }
+        double Need = 0.;
+        for (const FVector& At : Sole) Need = FMath::Max(Need, Slope(At.X, At.Y) + Rise - At.Z - .4);
+        if (Need <= 0.) continue;
+        const double Lift = (Need + 3. * Ramp(float(Need), 4.f, 14.f)) * Weight;
+        const FTransform Local = Rider->GetRelativeTransform(), Was = Rider->GetBoneTransformByName(N[2], EBoneSpaces::ComponentSpace);
+        const auto At = [&](int32 Bone) { return Local.TransformPosition(Rider->GetBoneLocationByName(N[Bone], EBoneSpaces::ComponentSpace)); };
+        const FVector Goal = Local.TransformPosition(Body.InverseTransformPosition(Body.TransformPosition(Was.GetLocation()) + FVector(0., 0., Lift)));
+        PlaceLimb(Rider, N[0], N[1], N[2], Goal, At(1) - (At(0) + At(2)) * .5 + Local.TransformVectorNoScale(FVector::YAxisVector) * FMath::Min(Lift, 10.));
+        FTransform Set = Rider->GetBoneTransformByName(N[2], EBoneSpaces::ComponentSpace);
+        Set.SetRotation(Was.GetRotation());
+        Rider->SetBoneTransformByName(N[2], Set, EBoneSpaces::ComponentSpace);
+    }
+    Rider->RefreshBoneTransforms();
+}
 #include "PalmCalimaTransfer.inl"
 
+/** Which way a knee bends. With the feet ahead of him and higher than the hips it goes up, or his shins would lie down sideways in the console. */
+FVector KneeWay(const FVector& Foot, double HipZ, double Aside)
+{
+    return Foot.Z > HipZ ? FVector(0, Aside < 0. ? -.6 : .6, 1) : FVector(1, Aside, .14);
+}
 /** The looks of somebody as a body of its own in a car, with the hip on that place and the trunk as far back as the seat leans. */
 UPoseableMeshComponent* SitDown(AActor& Car, USceneComponent& Root, USkeletalMeshComponent& Source, const FVector& Pelvis, float Lean, const TCHAR* Name)
 {
@@ -285,6 +491,7 @@ struct FExitAlwaysState
     float FreeInto = 1.f;
     FTransform CutRoot, FreeRoot;
     bool bHaveFree = false;
+    bool bHangs = false;
     bool bFarPlace = false;
     float BlendTime = 0.f, BlendSeconds = 0.f;
     int32 Asked = 0;
@@ -314,10 +521,6 @@ struct FBoardHold
 };
 FBoardHold GBoardHold;
 
-TWeakObjectPtr<UBoxComponent> GExitPlate;
-TWeakObjectPtr<ACharacter> GExitPlateHero;
-FTimerHandle GExitPlateTimer;
-
 const TCHAR* ExitWhereName(int32 Where)
 {
     return Where == 1 ? TEXT("rubble") : Where == 2 ? TEXT("roof") : Where == 3 ? TEXT("hood") : Where == 4 ? TEXT("trunk") : TEXT("ground");
@@ -341,7 +544,25 @@ struct FExitProbe
     float TopZ = 0.f;
     float RoofZ = 0.f;
     float RoofX = 0.f;
+    FTransform Own;                                 // his own car and its box
+    FVector Box = FVector::ZeroVector;
 };
+
+// The box his own car drives with. A slanting crash draws the body up to half a metre to one side of it, and with the body the place at the door;
+// no query tells, as they all leave his own car out.
+constexpr double ExitOffBox = 2.;
+bool InOwnBox(const FTransform& Car, const FVector& Box, float Radius, const FVector& Point)
+{
+    const FVector In = Car.InverseTransformPosition(Point);
+    return FMath::Abs(In.Y) < Box.Y + Radius + ExitOffBox - .01 && FMath::Abs(In.X) < Box.X + Radius + ExitOffBox - .01;
+}
+FVector OffOwnBox(const FTransform& Car, const FVector& Box, float Radius, const FVector& Point)
+{
+    if (!InOwnBox(Car, Box, Radius, Point)) return Point;
+    FVector In = Car.InverseTransformPosition(Point);
+    In.Y = (In.Y < 0. ? -1. : 1.) * (Box.Y + Radius + ExitOffBox);
+    return Car.TransformPosition(In);
+}
 
 FCollisionQueryParams ExitSolidQuery(const FExitProbe& P)
 {
@@ -351,10 +572,44 @@ FCollisionQueryParams ExitSolidQuery(const FExitProbe& P)
     return Query;
 }
 
-template <typename TFloor>
-bool FindExitPlace(const FExitProbe& P, TFloor&& Floor, float Side, const FVector2D& Door, FVector& OutPlace, float& OutMoved, int32& OutGroup)
+// Set while he asks for the place at the door whatever he would stand on there: there is no other.
+static bool GExitAnyStand = false;
+
+// The movement looks for his floor with a box as wide as his capsule. Whatever reaches into that and is no higher than a step is what he would stand on,
+// wherever his shoes are. A pavement may carry him so, with one shoe up there. The top of a post may not: he would be up on it from one picture to the next.
+template <typename TLook>
+bool StandsOnPost(const FExitProbe& P, uint8 Mask, const FVector& Ground, bool bUnderOnly, TLook&& Look)
 {
-    struct FCandidate { FVector2D At; double Way; int32 Group; };
+    // How much of the ground around it is as high as this place.
+    const auto Level = [&](const FVector& At, double Ring)
+    {
+        int32 Same = 0;
+        for (int32 I = 0; I < 8; ++I)
+        {
+            const double X = Ring * FMath::Cos(I * UE_DOUBLE_PI / 4.), Y = Ring * FMath::Sin(I * UE_DOUBLE_PI / 4.);
+            FHitResult Near;
+            if (!Look(FVector(At.X + X, At.Y + Y, Ground.Z), Near) || Near.ImpactNormal.Z < .65f) continue;
+            Same += FMath::Abs(Near.ImpactPoint.Z - At.Z + (Near.ImpactNormal.X * X + Near.ImpactNormal.Y * Y) / Near.ImpactNormal.Z) < 5.;
+        }
+        return Same;
+    };
+    // Making do: room for a shoe at least, and a post beside him that lifts his capsule no more than a kerb does.
+    if (bUnderOnly ? Level(Ground, 20.) < 3 : Level(Ground, 30.) < 2) return true;
+    FCollisionQueryParams Solid = ExitSolidQuery(P);
+    Solid.IgnoreMask = Mask;
+    const double Wide = P.Radius * .707;
+    // As the movement does it: turned by an eighth.
+    FHitResult Hit;
+    return P.World->SweepSingleByChannel(Hit, Ground + FVector(0., 0., 52.), Ground + FVector(0., 0., 5.), FQuat(FVector::UpVector, UE_DOUBLE_PI * .25), ECC_Pawn, FCollisionShape::MakeBox(FVector(Wide, Wide, 1.)), Solid)
+        && !Hit.bStartPenetrating && Hit.GetComponent() && Hit.GetComponent()->GetCollisionObjectType() == ECC_WorldStatic
+        && Hit.ImpactPoint.Z > Ground.Z + (bUnderOnly ? 17.5 : 0.) && (Level(Hit.ImpactPoint, 30.) < 2 || Level(Hit.ImpactPoint, 20.) < 3);
+}
+
+// Goes: whether he gets there and may stand there. One place that will not do is no reason to give up the next.
+template <typename TFloor, typename TGoes>
+bool FindExitPlace(const FExitProbe& P, TFloor&& Floor, float Side, const FVector2D& Door, FVector& OutPlace, float& OutMoved, int32& OutGroup, float Within, TGoes&& Goes)
+{
+    struct FCandidate { FVector2D At; double Way; int32 Group; bool bFine = false; };
     TArray<FCandidate> Candidates;
     const float R = P.Radius;
     for (const float Off : {R + 2.f, R + 10.f, R + 18.f, R + 45.f, R + 80.f, R + 120.f, R + 165.f, ExitReach})
@@ -371,6 +626,11 @@ bool FindExitPlace(const FExitProbe& P, TFloor&& Floor, float Side, const FVecto
             Candidates.Add({FVector2D(X, B), 0., 1});
         }
     }
+    // At the door itself those rows are too far apart: a post is no wider than a hand.
+    if (Within >= 0.f && Within <= 25.f)
+        for (const double Off : {7., 14., 21.})
+            for (int32 I = 0; I < 8; ++I)
+                Candidates.Add({FVector2D(Door.X + Off * FMath::Cos(I * UE_DOUBLE_PI / 4.), Door.Y + Side * Off * FMath::Sin(I * UE_DOUBLE_PI / 4.)), 0., 0, true});
     for (FCandidate& C : Candidates) C.Way = FVector2D::Distance(C.At, Door);
     Candidates.Sort([](const FCandidate& A, const FCandidate& B) { return A.Group != B.Group ? A.Group < B.Group : A.Way < B.Way; });
 
@@ -383,7 +643,10 @@ bool FindExitPlace(const FExitProbe& P, TFloor&& Floor, float Side, const FVecto
     const float TestHalf = FMath::Max(R * .85f, P.Half - ExitStepHeight * .5f);
     for (const FCandidate& C : Candidates)
     {
+        // They lie in order: all that follow are on another side of the car or further off than he goes on his own feet.
+        if (Within >= 0.f && (C.Group != 0 || float(C.Way) > Within)) break;
         FVector Place = P.Model.TransformPosition(FVector(C.At.X, C.At.Y, 0));
+        if (InOwnBox(P.Own, P.Box, R, Place)) continue;
         FHitResult Ground;
         if (!Floor(Place, Ground) || Ground.ImpactNormal.Z < .65f || FMath::Abs(Ground.ImpactPoint.Z - Place.Z) > 75.f) continue;
         if (bUnder && FMath::Abs(Ground.ImpactPoint.Z - Under.ImpactPoint.Z) > 50.f) continue;
@@ -395,6 +658,7 @@ bool FindExitPlace(const FExitProbe& P, TFloor&& Floor, float Side, const FVecto
         From.Z = To.Z = Ground.ImpactPoint.Z + ExitStepHeight + TestHalf;
         FHitResult Wall;
         if (P.World->SweepSingleByChannel(Wall, From, To, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeCapsule(R * .85f, TestHalf), Solid)) continue;
+        if (!Goes(Place, Ground, C.bFine)) continue;
         OutPlace = Place;
         OutMoved = float(C.Way);
         OutGroup = C.Group;
@@ -646,6 +910,139 @@ void FindLeastBadPlace(const FExitProbe& P, const TCHAR* Id, const TCHAR* When, 
 }
 
 TWeakObjectPtr<const AActor> GRideEndRefused;
+void ExitBlockers(const FExitProbe& P, const FVector& Point, int32& OutWalkers, int32& OutSolid);
+int32 AskWalkersAside(const FExitProbe& P, const FVector& Point, TMap<TWeakObjectPtr<const AActor>, FVector>& Steps);
+
+// The dead and those the game has already put elsewhere leave the car at once,
+// wherever that is. Everybody else gets out on his own feet or stays in his seat.
+bool GExitForced = false;
+constexpr float ExitBeside = 25.f;          // a place this near to the one at the door is still at the door
+constexpr float ExitWaits = 2.5f;           // so long he waits for somebody to step aside
+
+TWeakObjectPtr<const AActor> GExitAsks;     // the car whose driver waits in his seat for them,
+double GExitAsksUntil = -1.;                // and until when
+TMap<TWeakObjectPtr<const AActor>, FVector> GExitAskSteps;
+TArray<FVector> GExitAskAt;               // where he asks them away from, and when he last looked whether the way is free: that is not looked at in every frame
+double GExitLooked = -1.;
+
+// The last of his way beside the car: the whole of him, over whatever he can step over.
+bool LastStepIsFree(const FExitProbe& P, uint8 Mask, float Side, const FVector& Place, FString* Met = nullptr)
+{
+    FCollisionQueryParams Solid = ExitSolidQuery(P);
+    Solid.IgnoreMask = Mask;
+    const float Tall = FMath::Max(P.Radius * .85f, P.Half - ExitStepHeight * .5f);
+    const FVector At = P.Model.InverseTransformPosition(Place);
+    FVector From = P.Model.TransformPosition(FVector(At.X, Side * FMath::Min(Side * At.Y, P.Body.Y + P.Radius * .85), At.Z)), To = Place;
+    From.Z = To.Z = Place.Z - P.Half - 4. + ExitStepHeight + Tall;
+    FHitResult Hit;
+    if (!P.World->SweepSingleByChannel(Hit, From, To, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeCapsule(P.Radius * .85f, Tall), Solid)) return true;
+    if (Met) *Met = GetNameSafe(Hit.GetActor());
+    return false;
+}
+
+// Where he is between two pictures of the way out, joint by joint. Low: a shoe or a shin, which steps over a kerb.
+struct FExitMark { FVector At; float Radius; bool bLow; uint8 Lot; };      // Lot: 0 trunk, 1 2 thighs, 3 4 arms, 5 6 shins and shoes, 7 8 soles, and those only against other cars
+constexpr int32 ExitLots = 9;
+void MarkBody(UPoseableMeshComponent& Man, const FTransform& Model, TArray<FExitMark>& Out)
+{
+    Out.Reset();
+    const FTransform Root = Man.GetRelativeTransform() * Model;
+    const auto Bone = [&](FName Name) { return Root.TransformPosition(Man.GetBoneLocationByName(Name, EBoneSpaces::ComponentSpace)); };
+    uint8 Lot = 0;
+    const auto Add = [&Out, &Lot](const FVector& At, float Radius, bool bLow = false) { Out.Add(FExitMark{At, Radius, bLow, uint8(bLow ? Lot + 4 : Lot)}); };       // the upper marks and the shin are 8 mm wider than he is: he bends and swerves between them
+    Add(Bone(TEXT("head")) + FVector(0., 0., 7.), 11.f);
+    Add(Bone(TEXT("neck_01")), 8.f);
+    Add(Bone(TEXT("spine_04")), 13.f);
+    Add(Bone(TEXT("spine_02")), 13.f);
+    Add(Bone(TEXT("pelvis")), 13.f);
+    for (const bool bLeft : {true, false})
+    {
+        const auto Of = [&](const TCHAR* L, const TCHAR* R) { return Bone(bLeft ? L : R); };
+        const FVector Thigh = Of(TEXT("thigh_l"), TEXT("thigh_r")), Knee = Of(TEXT("calf_l"), TEXT("calf_r")), Ankle = Of(TEXT("foot_l"), TEXT("foot_r")), Ball = Of(TEXT("ball_l"), TEXT("ball_r"));
+        Lot = bLeft ? 1 : 2;
+        Add(Thigh * .7 + Knee * .3, 9.3f);
+        Add(Thigh * .35 + Knee * .65, 9.3f);
+        Add(Knee, 8.3f);
+        Add(Knee * .75 + Ankle * .25, 7.8f, true);
+        Add(Knee * .63 + Ankle * .37, 7.1f, true);             // these two: so that no thin post fits between
+        Add((Knee + Ankle) * .5, 7.3f, true);
+        Add(Knee * .37 + Ankle * .63, 6.3f, true);
+        Add(Knee * .25 + Ankle * .75, 6.f, true);
+        Add(Knee * .13 + Ankle * .87, 5.1f, true);
+        Add(Ankle, 5.1f, true);
+        Add((Ankle + Ball) * .5, 4.4f, true);
+        Add(Ball + FVector(0., 0., 3.5), 5.f, true);        // as wide as the shoe; flat on the ground it clears it by 2 mm
+        Add(Ball, 5.8f, true);                                  // over another car he clears it by what he swerves between two pictures; the street it only treads on
+        Out.Last().Lot += 2;
+        Add(Ball + (Ball - Ankle).GetSafeNormal2D() * 6. + FVector(0., 0., 3.), 3.5f, true);
+        const FVector Shoulder = Of(TEXT("upperarm_l"), TEXT("upperarm_r")), Elbow = Of(TEXT("lowerarm_l"), TEXT("lowerarm_r")), Wrist = Of(TEXT("hand_l"), TEXT("hand_r"));
+        Lot = bLeft ? 3 : 4;
+        Add(Shoulder, 6.8f);
+        Add((Shoulder + Elbow) * .5, 6.3f);
+        Add(Elbow, 5.8f);
+        Add((Elbow * 2. + Wrist) * (1. / 3.), 5.8f);
+        Add((Elbow + Wrist * 2.) * (1. / 3.), 5.3f);
+        Add(Wrist, 6.8f);
+        Add(Wrist + (Wrist - Elbow).GetSafeNormal() * 9., 3.f);
+    }
+}
+
+struct FExitSide
+{
+    const TCHAR* Why = TEXT("-");
+    float Door = -1.f, Head = 400.f, Room = ExitReach;
+    FVector Point = FVector::ZeroVector;
+    FString Met;
+    bool bWalkers = false;
+};
+
+// Why he does not get out on that side, and how much room there is.
+template <typename TFloor, typename TWay>
+FExitSide LookAtExitSide(const APalmVehicle& Car, const ACharacter* Hero, const FExitProbe& P, TFloor&& Floor, TWay&& WayIsFree, float Side, float DoorX, float Width, bool bLift, bool bHangs)
+{
+    FExitSide Out;
+    const uint8 Mask = UPalmHotelLobby::Lets(Car);
+    FCollisionQueryParams Solid = ExitSolidQuery(P);
+    Solid.IgnoreMask = Mask;
+    Out.Point = OffOwnBox(P.Own, P.Box, P.Radius, P.Model.TransformPosition(FVector(DoorX, Side * Width, 0.)));
+    FHitResult Ground, Hit;
+    const bool bFloor = Floor(Out.Point, Ground) && Ground.ImpactNormal.Z >= .65f && FMath::Abs(Ground.ImpactPoint.Z - Out.Point.Z) <= 75.f;
+    const double GroundZ = bFloor ? Ground.ImpactPoint.Z : Out.Point.Z;
+    Out.Point.Z = GroundZ + P.Half + 4.;
+    const FVector Low(Out.Point.X, Out.Point.Y, GroundZ + 45.);
+    if (P.World->LineTraceSingleByChannel(Hit, Low, Low + FVector(0., 0., 355.), ECC_Pawn, Solid)) Out.Head = Hit.bStartPenetrating ? 0.f : float(Hit.ImpactPoint.Z - GroundZ);
+    const FVector Edge = P.Model.TransformPosition(FVector(DoorX, Side * (P.Body.Y - 12.), 0.)), Far = P.Model.TransformPosition(FVector(DoorX, Side * (P.Body.Y + ExitReach), 0.));
+    if (P.World->SweepSingleByChannel(Hit, FVector(Edge.X, Edge.Y, Out.Point.Z), FVector(Far.X, Far.Y, Out.Point.Z), FQuat::Identity, ECC_Pawn, FCollisionShape::MakeSphere(12.f), Solid))
+        Out.Room = FMath::Clamp(Hit.Distance, 0.f, ExitReach);
+    int32 Walkers = 0, Blocks = 0;
+    ExitBlockers(P, Out.Point, Walkers, Blocks);
+    if (bLift) Out.Door = LiftRises(Car, Hero, P.Model, Side, &Out.Met);
+    if (bLift && Out.Door < 1.f) Out.Why = TEXT("door");
+    else if (!bFloor) Out.Why = TEXT("floor");
+    else if ((bLift || bHangs) && !WayIsFree(Side, Out.Point, &Out.Met)) Out.Why = TEXT("path");
+    else if (Blocks > 0) Out.Why = TEXT("landing");
+    else
+    {
+        Out.bWalkers = Walkers > 0 || !Out.Met.IsEmpty() || (bLift && !LiftRoom(Car, Hero, P.Model, Side));
+        Out.Why = Out.bWalkers ? TEXT("walkers") : TEXT("landing");
+    }
+    return Out;
+}
+
+// One line for whoever reads the log, and one for the player.
+void TellExitRefused(const APalmVehicle& Car, const TCHAR* Id, const TCHAR* At, bool bLift, const FExitSide& Left, const FExitSide& Right, ACharacter* Hero, bool bHangs)
+{
+    const auto Name = [](const FExitSide& S) { return S.Met.IsEmpty() ? FString(TEXT("-")) : S.Met; };
+    const FVector Here = Car.GetActorLocation();
+    UE_LOG(LogTemp, Display, TEXT("%s id=%s at=%s left=%s right=%s door=%.2f,%.2f head_cm=%.0f,%.0f side_cm=%.0f,%.0f hit=%s,%s speed_kmh=%.1f t=%.3f car=%.1f,%.1f,%.1f yaw=%.1f hangs=%d"),
+        bLift ? TEXT("PALM_LIFT_REFUSED") : TEXT("PALM_EXIT_REFUSED"), Id, At, Left.Why, Right.Why, Left.Door, Right.Door, Left.Head, Right.Head, Left.Room, Right.Room,
+        *Name(Left), *Name(Right), Car.GetSpeedKmh(), Car.GetWorld()->GetTimeSeconds(), Here.X, Here.Y, Here.Z, Car.GetActorRotation().Yaw, bHangs ? 1 : 0);
+    if (auto* Man = Cast<AGulfCharacter>(Hero))
+        Man->Feedback(Left.bWalkers || Right.bWalkers ? (PalmText::Chinese() ? TEXT("有人挡着门，请再按一次 F") : TEXT("Someone is in the way. Press F again"))
+            : bHangs && FCString::Strcmp(Left.Why, TEXT("floor")) == 0 && FCString::Strcmp(Right.Why, TEXT("floor")) == 0
+            ? (PalmText::Chinese() ? TEXT("车架得太高，请踩油门或倒车，先把车开下来") : TEXT("Too high to get out. Drive or back the car down first"))
+            : (PalmText::Chinese() ? TEXT("这里下不了车，请往前开一点") : TEXT("No room to get out. Drive on a little")), 2.2f);
+}
 
 float ExitWayRound(const FVector& A, const FVector& B, const FVector2D& Half, float Side, bool bOnTop, TArray<FVector>& Out)
 {
@@ -832,6 +1229,9 @@ void APalmVehicle::PrepareSeatedLeg(int32 Leg, const FVector& Pedal)
     PoseBoardingLeg(Leg,Shoe,Forward,1.f);
 }
 
+// How he came up to the coupe as the key was pressed, in the space of the car.
+static FVector GCalimaPace = FVector::ZeroVector;
+
 void APalmVehicle::PoseBoardingLeg(int32 Leg, const FTransform& Shoe, const FVector& KneeForward, float Weight)
 {
     const auto& Rig=BoardingLegs[Leg];
@@ -911,8 +1311,8 @@ void APalmVehicle::SeatRider(ACharacter* Character)
     }
     if (!HasBoardingLegs())
     {
-        PlaceLimb(Rider,TEXT("thigh_l"),TEXT("calf_l"),TEXT("foot_l"),Anchors->LeftFoot,FVector(1,-Apart,.14));
-        PlaceLimb(Rider,TEXT("thigh_r"),TEXT("calf_r"),TEXT("foot_r"),Anchors->RightFoot,FVector(1,Apart,.14));
+        PlaceLimb(Rider,TEXT("thigh_l"),TEXT("calf_l"),TEXT("foot_l"),Anchors->LeftFoot,KneeWay(Anchors->LeftFoot,Anchors->Pelvis.Z,-Apart));
+        PlaceLimb(Rider,TEXT("thigh_r"),TEXT("calf_r"),TEXT("foot_r"),Anchors->RightFoot,KneeWay(Anchors->RightFoot,Anchors->Pelvis.Z,Apart));
     }
     if (bFits) return FPalmDriverFit::Steer(*Rider,GetBodyKey(),0.f);
     PlaceLimb(Rider,TEXT("upperarm_l"),TEXT("lowerarm_l"),TEXT("hand_l"),Anchors->LeftHand,FVector(-.4,-1,-.25));
@@ -934,8 +1334,8 @@ bool FPalmGuest::Make(AActor& Car, USceneComponent& Root, const FString& Model, 
     const FPalmPackRow* const Pack = PalmVehicleCabin::FindPackRow(Model);
     double Apart = .32;         // the knees
     const bool bFits = Pack && FPalmDriverFit::Seat(*Sitting, Pack->Body, Apart);       // both front seats of a car are alike
-    PlaceLimb(Sitting, TEXT("thigh_l"), TEXT("calf_l"), TEXT("foot_l"), bAtWheel ? Anchors->LeftFoot : Other(Anchors->RightFoot), FVector(1, -Apart, .14));
-    PlaceLimb(Sitting, TEXT("thigh_r"), TEXT("calf_r"), TEXT("foot_r"), bAtWheel ? Anchors->RightFoot : Other(Anchors->LeftFoot), FVector(1, Apart, .14));
+    PlaceLimb(Sitting, TEXT("thigh_l"), TEXT("calf_l"), TEXT("foot_l"), bAtWheel ? Anchors->LeftFoot : Other(Anchors->RightFoot), KneeWay(Anchors->LeftFoot, Anchors->Pelvis.Z, -Apart));
+    PlaceLimb(Sitting, TEXT("thigh_r"), TEXT("calf_r"), TEXT("foot_r"), bAtWheel ? Anchors->RightFoot : Other(Anchors->LeftFoot), KneeWay(Anchors->RightFoot, Anchors->Pelvis.Z, Apart));
     if (bAtWheel)       // there are several of them, behind dark glass
     {
         Sitting->SetCastShadow(false);
@@ -1032,26 +1432,67 @@ bool APalmVehicle::DoorIsClear(ACharacter* Character, const FVector& Center) con
         FCollisionShape::MakeCapsule(Capsule->GetScaledCapsuleRadius(), Capsule->GetScaledCapsuleHalfHeight()), Query);
 }
 
+// The body as it is drawn, nose up and right side down, how far its root is off its usual height, and which wheels have ground: front left, front right, rear left, rear right.
+template <typename TWheels>
+static FString StandsHow(const FTransform& Drawn, const FTransform& Box, float Offset, const TWheels& Wheels)
+{
+    const FRotator Turned = Drawn.Rotator();
+    const FVector Here = Box.GetLocation();
+    FString Down;
+    for (const auto& Wheel : Wheels) Down += Wheel.SupportNormal.Z > .58f ? TEXT("1") : TEXT("0");
+    return FString::Printf(TEXT("tilt_deg=%.1f pitch_deg=%.1f roll_deg=%.1f root_cm=%.1f box_pitch=%.1f box_roll=%.1f wheels=%s at=%.0f,%.0f,%.0f"),
+        FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(float(Drawn.TransformVectorNoScale(FVector::UpVector).Z), -1.f, 1.f))), Turned.Pitch, Turned.Roll, Drawn.GetLocation().Z - Here.Z + Offset,
+        Box.Rotator().Pitch, Box.Rotator().Roll, *Down, Here.X, Here.Y, Here.Z);
+}
+
 bool APalmVehicle::SelectDoor(ACharacter* Character, float Preferred, FVector& OutCenter, float& OutSide) const
 {
+    // Why the player does not get this door. Those on foot ask all day, and nobody reads that.
+    const auto No = [&](float Side, const TCHAR* Why, float Gap)
+    {
+        static TWeakObjectPtr<const AActor> Car;
+        static FString Told[2];
+        static double Until[2] = {-1., -1.};
+        if (CalimaTransfer::Rehearses || !Cast<AGulfCharacter>(Character)) return;
+        const int32 I = Side < 0.f ? 0 : 1;
+        const double Now = GetWorld()->GetTimeSeconds();
+        if (Car.Get() != this) { Car = this; Until[0] = Until[1] = -1.; }
+        if (Now < Until[I] && Now > Until[I] - 1.5 && Told[I] == Why) return;
+        Told[I] = Why;
+        Until[I] = Now + 1.;
+        UE_LOG(LogTemp, Display, TEXT("PALM_DOOR no car=%s side=%s why=%s floor_gap_cm=%.1f out=%d t=%.3f %s"), *ModelId, I == 0 ? TEXT("L") : TEXT("R"), Why, Gap, Driver ? 1 : 0, Now, *StandsHow(ModelRoot->GetComponentTransform(), GetActorTransform(), GroundOffset, RoadWheels));
+    };
     const FSeat* Seat = FindSeat(ModelId);
     if (!Seat) return false;
     const auto* Capsule = Character->GetCapsuleComponent();
+    // Out of the car he does not end up on a post beside the door: the other door, and from the coupe a place next to it.
+    const bool bOut = Driver && Driver == Character;
+    FExitProbe Probe;
+    Probe.World = GetWorld();
+    Probe.Car = this;
+    Probe.Hero = Character;
+    Probe.Radius = Capsule->GetScaledCapsuleRadius();
+    for (const bool bAny : {!bOut || GExitAnyStand, true})
+    {
+    if (bAny && bOut && !GExitAnyStand && ModelId == TEXT("Calima")) break;
     for (float Side : {Preferred, -Preferred})
     {
         const float Width = Dimensions.Y * .5f + Capsule->GetScaledCapsuleRadius() + (ModelId==TEXT("Calima") ? 27.f : 18.f);
 
         const float DoorX=Seat->bHasStand ? Seat->StandX : Road.bPalmettoPrototype ? 21.f : float(Seat->Pelvis.X)-12.f;
-        if (ModelId==TEXT("Calima") && !LiftRoom(*this,Character,ModelRoot->GetComponentTransform(),Side)) continue;
-        FVector Point = ModelRoot->GetComponentTransform().TransformPosition(FVector(DoorX, Side * Width, 0));
+        if (ModelId==TEXT("Calima") && !LiftRoom(*this,Character,ModelRoot->GetComponentTransform(),Side)) { No(Side, TEXT("lift"), 0.f); continue; }
+        FVector Point = OffOwnBox(Hull->GetComponentTransform(), Hull->GetScaledBoxExtent(), Capsule->GetScaledCapsuleRadius(), ModelRoot->GetComponentTransform().TransformPosition(FVector(DoorX, Side * Width, 0)));
         FHitResult Floor;
-        if (!Surface(Point, Floor) || Floor.ImpactNormal.Z < .65f ||
-            FMath::Abs(Floor.ImpactPoint.Z - Point.Z) > 75.f) continue;
+        if (!Surface(Point, Floor)) { No(Side, TEXT("no_floor"), 0.f); continue; }
+        const float Gap = float(Floor.ImpactPoint.Z - Point.Z);
+        if (Floor.ImpactNormal.Z < .65f) { No(Side, TEXT("steep"), Gap); continue; }
+        if (FMath::Abs(Gap) > 75.f) { No(Side, TEXT("height"), Gap); continue; }
+        if (!bAny && StandsOnPost(Probe, UPalmHotelLobby::Lets(*this), Floor.ImpactPoint, false, [this](const FVector& At, FHitResult& Hit) { return Surface(At, Hit); })) { No(Side, TEXT("post"), Gap); continue; }
         Point.Z = Floor.ImpactPoint.Z + Capsule->GetScaledCapsuleHalfHeight() + 4.f;
         if (!DoorIsClear(Character, Point))
         {
             // Down on the road the edge of a kerb reaches into his capsule. He stands on the kerb there.
-            if (!FPalmBoardNewB::StepsOverKerb()) continue;
+            if (!FPalmBoardNewB::StepsOverKerb()) { No(Side, TEXT("blocked"), 0.f); continue; }
             double High = Floor.ImpactPoint.Z;
             for (int32 I = 0; I < 8; ++I)
             {
@@ -1061,11 +1502,28 @@ bool APalmVehicle::SelectDoor(ACharacter* Character, float Preferred, FVector& O
                     High = FMath::Max(High, double(Edge.ImpactPoint.Z));
             }
             Point.Z = High + Capsule->GetScaledCapsuleHalfHeight() + 4.f;
-            if (High - Floor.ImpactPoint.Z < 3. || !DoorIsClear(Character, Point)) continue;
+            if (!bAny && ModelId == TEXT("Calima") && Rider && Rider->GetSkinnedAsset() && StandingBones.Num() == Rider->GetSkinnedAsset()->GetRefSkeleton().GetNum())
+            {
+                // A step beside him that neither shoe is on does not carry him either.
+                const FReferenceSkeleton& Ref = Rider->GetSkinnedAsset()->GetRefSkeleton();
+                const FTransform Stance = StandingOnActor * FTransform(FRotator(0, GetActorRotation().Yaw, 0), Point);
+                bool bOn = false;
+                for (const bool bLeft : {true, false})
+                {
+                    const FVector Ankle = Stance.TransformPosition(CalimaTransfer::Held(Ref, StandingBones, bLeft ? TEXT("foot_l") : TEXT("foot_r")).GetLocation());
+                    const FVector Ball = Stance.TransformPosition(CalimaTransfer::Held(Ref, StandingBones, bLeft ? TEXT("ball_l") : TEXT("ball_r")).GetLocation());
+                    for (const FVector& At : {Ankle, Ball})
+                        if (FHitResult Sole; Surface(FVector(At.X, At.Y, Floor.ImpactPoint.Z), Sole)) bOn |= Sole.ImpactPoint.Z > High - 3.;
+                }
+                if (!bOn) { No(Side, TEXT("post"), float(High - Floor.ImpactPoint.Z)); continue; }
+            }
+            if (High - Floor.ImpactPoint.Z < 3. || !DoorIsClear(Character, Point)) { No(Side, TEXT("blocked"), float(High - Floor.ImpactPoint.Z)); continue; }
         }
         OutCenter = Point;
         OutSide = Side;
         return true;
+    }
+    if (!bOut) break;
     }
     return false;
 }
@@ -1085,6 +1543,7 @@ bool APalmVehicle::BeginCarEntry(ACharacter* Character, APlayerController* PC)
     if (Driver || IsBoarding() || GetSpeedKmh() > BoardingMaxSpeedKmh || !Character->GetCharacterMovement()->IsMovingOnGround()) return false;
     auto* Source = Appearance(Character);
     if (!Source || !Source->GetSkeletalMeshAsset()) return false;
+    UPalmCrashFx::LayNow(*this);
     const FTransform Model = ModelRoot->GetComponentTransform();
     const FVector From = Model.InverseTransformPosition(Character->GetActorLocation());
 
@@ -1094,7 +1553,19 @@ bool APalmVehicle::BeginCarEntry(ACharacter* Character, APlayerController* PC)
         const FSeat* SeatRow = FindSeat(ModelId);
         const float Feet = float(Character->GetActorLocation().Z) - Character->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
         const float HullTop = float(Hull->GetComponentLocation().Z + Hull->GetScaledBoxExtent().Z);
-        if (GPalmExitAlways < 2 || !SeatRow || FMath::Abs(From.X) > Dimensions.X * .5f || FMath::Abs(From.Y) > Dimensions.Y * .5f || Feet < HullTop - 12.f) return false;
+        if (GPalmExitAlways < 2 || !SeatRow || FMath::Abs(From.X) > Dimensions.X * .5f || FMath::Abs(From.Y) > Dimensions.Y * .5f || Feet < HullTop - 12.f)
+        {
+            // Neither door will do. Without a word it looks as if the key had not been heard.
+            static double Said = -1.;
+            if (const double Now = GetWorld()->GetTimeSeconds(); Now < Said || Now - Said > 2.)
+            {
+                Said = Now;
+                UE_LOG(LogTemp, Display, TEXT("PALM_DOOR none car=%s %s"), *ModelId, *StandsHow(ModelRoot->GetComponentTransform(), GetActorTransform(), GroundOffset, RoadWheels));
+            }
+            // Should it have gone to sleep askew, it wakes and settles: it goes back to sleep by itself.
+            SetActorTickEnabled(true);
+            return false;
+        }
         DoorSide = SeatRow->Pelvis.Y > 0 ? 1.f : -1.f;
         ExitCapsule = Character->GetActorLocation();
         bFromTop = true;
@@ -1104,6 +1575,7 @@ bool APalmVehicle::BeginCarEntry(ACharacter* Character, APlayerController* PC)
 
     StandingOnActor = Source->GetComponentTransform().GetRelativeTransform(Character->GetActorTransform());
     BoardingStart = Source->GetComponentTransform().GetRelativeTransform(Model);
+    CalimaTransfer::Laid = Model;
     const float Clearance = Dimensions.X * .5f + Character->GetCapsuleComponent()->GetScaledCapsuleRadius() + 12.f;
     FCollisionQueryParams ApproachQuery(SCENE_QUERY_STAT(PalmBoardingApproach), false, this);
     ApproachQuery.AddIgnoredActor(Character);
@@ -1225,6 +1697,7 @@ bool APalmVehicle::BeginCarEntry(ACharacter* Character, APlayerController* PC)
     GBoardHold.bAttached = false;
     bDriverTickWasEnabled = Character->IsActorTickEnabled();
     FPalmBoardNewB::Drawn(*this, *Source);
+    GCalimaPace = ModelId==TEXT("Calima") && !bFromTop ? Model.InverseTransformVectorNoScale(Character->GetVelocity()) * FVector(1., 1., 0.) : FVector::ZeroVector;
     Character->GetCharacterMovement()->StopMovementImmediately();
     Character->GetCharacterMovement()->DisableMovement();
     Character->DisableInput(PC);
@@ -1267,6 +1740,16 @@ bool APalmVehicle::BeginCarEntry(ACharacter* Character, APlayerController* PC)
 
 bool APalmVehicle::IsBoardWalkEnabled() { return GPalmBoardWalk != 0; }
 
+// The panel leaves its seal by swinging its rear edge 13 cm out within the first
+// 4 % of its way (PalmCalimaLift::Swing). At an even pace that is one picture.
+// It goes the same way, more slowly at first, and is back on time by a third.
+static float LiftPace(float Opening)
+{
+    constexpr float Loose = .14f, Level = .335f, Swung = .043f;
+    if (Opening >= Level) return Opening;
+    return Opening < Loose ? Opening * (Swung / Loose) : Swung + (Opening - Loose) * ((Level - Swung) / (Level - Loose));
+}
+
 float APalmVehicle::BoardingDoorFraction(float IntoSeat) const
 {
     float Today = DoorAngleFraction(IntoSeat, ApproachFraction);
@@ -1281,7 +1764,7 @@ float APalmVehicle::BoardingDoorFraction(float IntoSeat) const
         // The lift controls its own acceleration. Get clear of the door
         // before the first foot crosses the sill, in either direction.
         const float Phase=(IntoSeat-ApproachFraction)/(1.f-ApproachFraction);
-        return FMath::Clamp((Phase+.14f)/.405f,0.f,1.f)*FMath::Clamp((1.f-Phase)/.31f,0.f,1.f);
+        return LiftPace(FMath::Clamp((Phase+.14f)/.405f,0.f,1.f)*FMath::Clamp((1.f-Phase)/.31f,0.f,1.f));
     }
     if (DoorPreOpen <= 0.f || BoardingPhase != EBoardingPhase::Enter) return Today;
     const float SeatPhase = FMath::Clamp((IntoSeat - ApproachFraction) / (1.f - ApproachFraction), 0.f, 1.f);
@@ -1527,6 +2010,8 @@ APalmVehicle::EBoardWalk APalmVehicle::StepBoardWalk(ACharacter* Character, bool
 
     if (WalkStage == 3)
     {
+        // A blast has thrown the car up while he came: he waits by the door until it is down, or he would be drawn along with it.
+        if (UPalmCrashFx::InAir(*this)) return WalkTime - WalkArrivedAt > 5.f ? Fail(TEXT("in-the-air")) : EBoardWalk::Walk;
 
         if (FPalmBoardNewB::OwnsDoor(*this, Character)) bWalkLeafClear = false;
 
@@ -1646,28 +2131,440 @@ APalmVehicle::EBoardWalk APalmVehicle::StepBoardWalk(ACharacter* Character, bool
 bool APalmVehicle::BeginCarExit(APlayerController* PC)
 {
     if (GetSpeedKmh() > BoardingMaxSpeedKmh || !Rider || !Driver || IsBoarding()) return false;
+    UPalmCrashFx::LayNow(*this);
     const FSeat* Seat = FindSeat(ModelId);
 
     if (!Seat) return false;
     FExitAlwaysState Plan;
     float PlaceFromDoor = 0.f;
-    if (!SelectDoor(Driver, Seat->Pelvis.Y > 0 ? 1.f : -1.f, ExitCapsule, DoorSide))
+    const bool bLift = ModelId==TEXT("Calima"), bOwnFeet = !GExitForced;
+    const uint8 Lets = UPalmHotelLobby::Lets(*this);
+    const float OwnSide = Seat->Pelvis.Y > 0 ? 1.f : -1.f;
+    const FVector HadPlace = ExitCapsule;
+    const float HadSide = DoorSide;
+    FExitProbe Probe;
     {
-        if (!ExitAlwaysOn()) return false;
         const auto* Capsule = Driver->GetCapsuleComponent();
-        FExitProbe Probe;
         Probe.World = GetWorld();
         Probe.Car = this;
         Probe.Hero = Driver;
         Probe.Model = ModelRoot->GetComponentTransform();
         Probe.Body = FVector2D(Dimensions.X * .5, Dimensions.Y * .5);
         Probe.Hull = FVector2D(GetHullExtentOld().X, GetHullExtentOld().Y);
+        Probe.Own = Hull->GetComponentTransform();
+        Probe.Box = Hull->GetScaledBoxExtent();
         Probe.Radius = Capsule->GetScaledCapsuleRadius();
         Probe.Half = Capsule->GetScaledCapsuleHalfHeight();
         Probe.TopZ = float(Hull->GetComponentLocation().Z + Hull->GetScaledBoxExtent().Z);
         Probe.RoofZ = FMath::Max(Probe.TopZ, Probe.TopZ + 19.f + float(Dimensions.Z) - 2.f * GroundOffset - 3.f);
         Probe.RoofX = float(Seat->Pelvis.X) - 20.f;
-        const auto Floor = [this](const FVector& At, FHitResult& Hit) { return Surface(At, Hit); };
+    }
+    if (const double Now = GetWorld()->GetTimeSeconds(); bOwnFeet && GExitAsks.Get() == this && Now < GExitAsksUntil && GExitAskAt.Num() > 0 && Now >= GExitLooked && Now < GExitLooked + .2 && Throttle <= .1f)
+    {
+        for (const FVector& At : GExitAskAt) AskWalkersAside(Probe, At, GExitAskSteps);
+        WantsOutUntil = Now + .5;
+        return false;
+    }
+    // Ground broad enough for both his feet: nobody gets out onto the top of a post.
+    // The same place is looked at again and again with one key, and the ground does not change meanwhile.
+    struct FGroundKnown { FVector At; double Wide; bool bHolds; FHitResult Hit; };
+    TArray<FGroundKnown> Grounds;
+    const auto Looks = [this, bOwnFeet](const FVector& At, FHitResult& Hit, double Wide, int32 Least)
+    {
+        if (!Surface(At, Hit)) return false;
+        if (!bOwnFeet || Hit.ImpactNormal.Z < .65f) return true;
+        int32 Same = 0;
+        for (int32 I = 0; I < 8 && Same < Least && Same + 8 - I >= Least; ++I)
+        {
+            const double Round = I * UE_DOUBLE_PI / 4., X = Wide * FMath::Cos(Round), Y = Wide * FMath::Sin(Round);
+            const double Level = Hit.ImpactPoint.Z - (Hit.ImpactNormal.X * X + Hit.ImpactNormal.Y * Y) / Hit.ImpactNormal.Z;
+            FHitResult Near;
+            if (Surface(FVector(Hit.ImpactPoint.X + X, Hit.ImpactPoint.Y + Y, At.Z), Near) && FMath::Abs(Near.ImpactPoint.Z - Level) < 12.) ++Same;
+        }
+        return Same >= Least;
+    };
+    const auto Holds = [&Looks, &Grounds](const FVector& At, FHitResult& Hit, double Wide, int32 Least)
+    {
+        for (const FGroundKnown& One : Grounds)
+            if (One.Wide == Wide && One.At == At) { Hit = One.Hit; return One.bHolds; }
+        const bool bHolds = Looks(At, Hit, Wide, Least);
+        Grounds.Add({At, Wide, bHolds, Hit});
+        return bHolds;
+    };
+    const auto GroundAt = [&Holds](const FVector& At, FHitResult& Hit) { return Holds(At, Hit, 24., 4); };
+    const auto ShoeAt = [&Holds](const FVector& At, FHitResult& Hit) { return Holds(At, Hit, 20., 3); };       // half a shoe on the edge of a pavement will do
+    int32 Down = 0;
+    for (const FRoadWheel& Wheel : RoadWheels) Down += Wheel.SupportNormal.Z > .58f;
+    const bool bHangs = Kind == EPalmVehicleKind::Car && RoadWheels.Num() >= 4 && Down < 3;         // it lies on another car or hangs over an edge
+    if (bHangs && bOwnFeet && Down == 0 && VerticalSpeed < -60.f)
+    {
+        // Still on its way down. It lands first, and then he gets out by himself.
+        const double Now = GetWorld()->GetTimeSeconds();
+        if (GExitAsks.Get() != this || Now > GExitAsksUntil + .5) { GExitAsks = this; GExitAsksUntil = Now + ExitWaits; GExitAskSteps.Reset(); GExitAskAt.Reset(); }
+        if (Now < GExitAsksUntil && Throttle <= .1f) WantsOutUntil = Now + .5;
+        return false;
+    }
+    // What the look for a way costs, in one line.
+    struct FExitCost
+    {
+        double From = FPlatformTime::Seconds();
+        int32 Ways = 0, Poses = 0, Rough = 0, Fine = 0;
+        const FString& Id;
+        explicit FExitCost(const FString& InId) : Id(InId) {}
+        void Say()
+        {
+            if (From < 0.) return;
+            UE_LOG(LogTemp, Display, TEXT("PALM_EXIT_COST id=%s ms=%.2f ways=%d poses=%d boxes=%d sweeps=%d"), *Id, (FPlatformTime::Seconds() - From) * 1000., Ways, Poses, Rough, Fine);
+            From = -1.;
+        }
+        ~FExitCost() { Say(); }
+    } Cost(ModelId);
+    GLiftKnown = FLiftKnown();
+    const TGuardValue<bool> Known(GLiftKnown.bOn, true);
+    const FExitAlwaysState HadExit = GExit;
+    const FBoardHold HadHold = GBoardHold;
+    const FTransform HadDoor = BoardingDoor, HadStart = BoardingStart;
+    const TArray<FVector> HadPoints = ApproachPoints;
+    const float HadLength = ApproachLength, HadSeconds = BoardingDuration, HadFraction = ApproachFraction;
+    GExit = FExitAlwaysState();
+
+    GBoardHold.Car = this;
+    GBoardHold.bEnter = false;
+    GBoardHold.bAttached = Driver->GetAttachParentActor() == this && Driver->GetRootComponent() != nullptr;
+    GBoardHold.At = GBoardHold.bAttached ? Driver->GetRootComponent()->GetRelativeLocation() : FVector::ZeroVector;
+
+    FPalmBoardNewB::Stands(*this);
+    const FTransform Model = ModelRoot->GetComponentTransform();
+    const float Yaw = GetActorRotation().Yaw;
+    const auto LayOut = [&]
+    {
+        const FVector DoorAt = GExit.bFarPlace ? GExit.DoorPoint : ExitCapsule;
+        // Out of the coupe to a place of his own beside the door: he faces the road all the way. Elsewhere he turns as before.
+        CalimaTransfer::Leaving = ModelId==TEXT("Calima") && GExit.Where==0 && !GExit.bFarPlace && CalimaTransfer::GPalmCalimaClose>1;
+        BoardingDoor = (StandingOnActor * FTransform(FRotator(0, CalimaTransfer::Leaving ? Yaw : Yaw - DoorSide * 68.f, 0), DoorAt)).GetRelativeTransform(Model);
+        BoardingStart = (StandingOnActor * FTransform(FRotator(0, Yaw, 0), DoorAt)).GetRelativeTransform(Model);
+        CalimaTransfer::Laid = Model;
+        // Out of a car that hangs he gets as far as he would on the road, and only then, clear of what is under it, down to the ground.
+        const FVector Beside = Model.InverseTransformPosition(DoorAt - FVector(0., 0., Probe.Half + 4.));
+        const double Falls = bHangs || (bOwnFeet && ModelId==TEXT("Calima") && GExit.Where==0 && !GExit.bFarPlace) ? Model.TransformPosition(FVector(Beside.X, Beside.Y, 0.)).Z - (DoorAt.Z - Probe.Half - 4.) : 0.;
+        if (FHitResult Floor; ModelId==TEXT("Calima") && Rider && Rider->GetSkinnedAsset() &&
+            Surface(DoorAt-FVector(0.,0.,Driver->GetCapsuleComponent()->GetScaledCapsuleHalfHeight()),Floor))
+        {
+            const FReferenceSkeleton& Ref=Rider->GetSkinnedAsset()->GetRefSkeleton();
+            const auto Joint=[&](const TCHAR* Name) { return CalimaTransfer::Held(Ref,StandingBones,Name).GetLocation(); };
+            CalimaTransfer::Underfoot(Model,DoorSide,Floor.ImpactPoint.Z,ShoeAt);
+            for (int Spot=0; Spot<2; ++Spot)
+            {
+                FTransform& Stance=Spot ? BoardingDoor : BoardingStart;
+                CalimaTransfer::Raise[Spot][0]=CalimaTransfer::Raise[Spot][1]=0.;
+                if (GExit.Where==0 && !GExit.bFarPlace)
+                    CalimaTransfer::Settle(Stance,Model,Spot,Floor.ImpactPoint.Z,Joint,ShoeAt);
+                else CalimaTransfer::Stand(Stance,Model,Floor.ImpactPoint.Z,CalimaTransfer::LowShoe(Ref,StandingBones),GExit.bFarPlace ? 60. : 12.);     // a far landing has a height of its own
+            }
+        }
+        if (Falls > 25.) BoardingDoor.AddToTranslation(Model.InverseTransformVectorNoScale(FVector(0., 0., Falls)));
+        ApproachPoints = {BoardingStart.GetLocation(), BoardingDoor.GetLocation()};
+        ApproachLength = FVector::Dist(ApproachPoints[0], ApproachPoints[1]);
+        const bool Low = !PackRow && LowCockpit(ModelId);
+        BoardingDuration = Low ? 2.16f : 1.22f;
+        if (ModelId==TEXT("Calima")) BoardingDuration=3.04f;
+        ApproachFraction = Low ? .24f : .19f;
+        if (CalimaTransfer::Leaving) ApproachFraction = .14f;      // no steps to turn round in: only the door has to come home
+        if (HasBoardingLegs())
+        {
+            PlanFootsteps();
+            const float Across = FMath::Abs(BoardingSeat.GetLocation().Y - BoardingDoor.GetLocation().Y);
+            BoardingDuration = 1.61f + FMath::Clamp((Across - 100.f) / 260.f, 0.f, .46f);
+            ApproachFraction = .48f / BoardingDuration;
+        }
+        if (Falls > 25.)
+        {
+            const float Seated = BoardingDuration * (1.f - ApproachFraction), Down = .32f + float(Falls) / 260.f;
+            BoardingDuration = Seated + Down;
+            ApproachFraction = Down / BoardingDuration;
+        }
+    };
+    // The way out itself, played once before he starts: every part of him against whatever does not step aside.
+    struct FWayKnown { float Side; FVector Place; bool bFree; FString Met; };
+    struct FBystander { const APalmPed* Who; FVector At; double Radius, Half; };
+    TArray<FBystander> Bystanders;
+    if (bOwnFeet)
+        for (TActorIterator<APalmPed> It(GetWorld()); It; ++It)
+            if (It->GetActorEnableCollision() && FVector::DistSquared(It->GetActorLocation(), Probe.Model.GetLocation()) < FMath::Square(550.))
+                Bystanders.Add({*It, It->GetActorLocation(), It->GetCapsuleComponent()->GetScaledCapsuleRadius(), It->GetCapsuleComponent()->GetScaledCapsuleHalfHeight()});
+    TArray<FWayKnown> Ways;
+    const auto PlayWay = [&](float Side, const FVector& Place, FString* Met)
+    {
+        if (!LastStepIsFree(Probe, Lets, Side, Place, Met)) return false;
+        ++Cost.Ways;
+        const float WasSide = DoorSide;
+        const FVector WasPlace = ExitCapsule;
+        const FExitAlwaysState WasExit = GExit;
+        const TGuardValue<bool> Quiet(CalimaTransfer::Rehearses, true);
+        DoorSide = Side;
+        ExitCapsule = Place;
+        GExit = FExitAlwaysState();
+        LayOut();
+        const TArray<FTransform> Bones = Rider->BoneSpaceTransforms;
+        const FTransform Sits = Rider->GetRelativeTransform();
+        FCollisionQueryParams Solid = ExitSolidQuery(Probe);
+        Solid.IgnoreMask = Lets;
+        // How far a shoe or a shin may be in what it met: his shoes are laid out for the ground and for the edge of a pavement, which is broad and no higher than one steps.
+        // On an even slope a shoe held level goes in with one side of it. A post is no pavement, nor is another car, however low.
+        const auto Gives = [&](const FHitResult& Is)
+        {
+            if (!Is.GetComponent() || Is.GetComponent()->GetCollisionObjectType() != ECC_WorldStatic) return 0.;
+            const FVector At = Is.ImpactPoint;
+            const double Foot = FMath::Min(Place.Z - Probe.Half - 4., Model.TransformPosition(FVector(0., Side * Probe.Body.Y, 0.)).Z);
+            double Z[8], Top = -UE_BIG_NUMBER;
+            for (int32 I = 0; I < 8; ++I)
+            {
+                FHitResult Hit;
+                const FVector Spot(At.X + 20. * FMath::Cos(I * UE_DOUBLE_PI / 4.), At.Y + 20. * FMath::Sin(I * UE_DOUBLE_PI / 4.), Foot);
+                Z[I] = Surface(Spot, Hit) && Hit.ImpactNormal.Z >= .65f && FMath::Abs(Hit.ImpactPoint.Z - Foot) <= 40. ? double(Hit.ImpactPoint.Z) : -UE_BIG_NUMBER;
+                Top = FMath::Max(Top, Z[I]);
+            }
+            int32 Same = 0, Tread = 0;
+            bool bEven = true;
+            double Mean = 0., East = 0., North = 0.;
+            for (int32 I = 0; I < 8; ++I) { Mean += Z[I] / 8.; East += Z[I] * FMath::Cos(I * UE_DOUBLE_PI / 4.) / 4.; North += Z[I] * FMath::Sin(I * UE_DOUBLE_PI / 4.) / 4.; }
+            for (int32 I = 0; I < 8; ++I)
+            {
+                Same += Z[I] > Top - 3.;
+                Tread += FMath::Abs(Z[I] - At.Z) < 1.5;             // a low strip with a kerb behind it is ground to tread on as well
+                bEven = bEven && Z[I] > Foot - 40. && FMath::Abs(Z[I] - Mean - East * FMath::Cos(I * UE_DOUBLE_PI / 4.) - North * FMath::Sin(I * UE_DOUBLE_PI / 4.)) < 1.;       // all in one plane: no step between
+            }
+            if (bEven) return At.Z < Top + 1.5 ? 5.5 + 30. * FMath::Max(0., FMath::Sqrt(East * East + North * North) / 20. - .35) : 0.;       // steeper than 19 degrees his lower leg goes in further
+            return (Same >= 3 && At.Z < Top + 1.5) || Tread >= 3 ? .1 : 0.;
+        };
+        const int32 Steps = FMath::CeilToInt(BoardingDuration * 20.f);
+        FCollisionResponseParams Cars;
+        Cars.CollisionResponse.SetResponse(ECC_WorldStatic, ECR_Ignore);
+        // Several pictures at a time. First a box round each part of him over all of them, then over one, and only where that meets something every joint by itself.
+        constexpr int32 Batch = 8;
+        TArray<FExitMark> Shots[Batch + 1];
+        // Between two pictures a knee or a shoe goes round, not straight: as far out as this. Near something three more pictures are played between the two.
+        constexpr double Bow = 1.2;
+        constexpr int32 Finer = 4;
+        static_assert(CalimaTransfer::bLateDown, "Goes together with the later sole in PalmCalimaTransfer.inl: one without the other keeps him in the car too often, or lets his knee into the car below.");
+        TArray<FExitMark> Mids[Finer + 1];
+        // Climbing down from another car he swerves down to it as well.
+        const bool bDrops = Model.InverseTransformPosition(Place).Z < Probe.Half + 4. - 15.;
+        const auto Meets = [&](int32 From, int32 To, int32 Lot)
+        {
+            FBox Round(ForceInit);
+            for (int32 Shot = From; Shot <= To; ++Shot)
+                for (int32 Part = 0; Part < Shots[Shot - 1].Num(); ++Part)
+                {
+                    const FExitMark& Is = Shots[Shot][Part];
+                    if (Lot < 0 ? Is.bLow : Is.Lot != Lot) continue;
+                    const FVector At = Model.InverseTransformPosition(Is.At);
+                    if (FMath::Abs(At.Y) < Probe.Body.Y - 4.) continue;
+                    const FVector Before = Model.InverseTransformPosition(Shots[Shot - 1][Part].At), Wide(Is.Radius + Bow), Low(Is.Radius + Bow, Is.Radius + Bow, Is.Radius + (bDrops ? Bow : .1));          // else not further down: he walks on what is there
+                    Round += At - Low; Round += At + Wide; Round += Before - Low; Round += Before + Wide;
+                }
+            if (!Round.IsValid) return false;
+            ++Cost.Rough;
+            return GetWorld()->OverlapBlockingTestByChannel(Model.TransformPosition(Round.GetCenter()), Model.GetRotation(), ECC_Pawn, FCollisionShape::MakeBox(Round.GetExtent()), Solid, Lot >= 7 ? Cars : FCollisionResponseParams::DefaultResponseParam);
+        };
+        bool bFree = true;
+        const APalmPed* Beside = nullptr;
+        for (int32 First = 0; First <= Steps + 1 && bFree; First += Batch)
+        {
+            const int32 Count = FMath::Min(Batch, Steps + 2 - First);
+            for (int32 Shot = 1; Shot <= Count; ++Shot)
+            {
+                const int32 I = First + Shot - 1;
+                if (I <= Steps) PoseBoarding(1.f - float(I) / Steps);
+                else if (StandingBones.Num() == Rider->BoneSpaceTransforms.Num())
+                {
+                    // And as he stands there by himself afterwards.
+                    Rider->BoneSpaceTransforms = StandingBones;
+                    Rider->SetRelativeTransform((StandingOnActor * FTransform(FRotator(0, Yaw, 0), Place)).GetRelativeTransform(Model));
+                    Rider->RefreshBoneTransforms();
+                }
+                MarkBody(*Rider, Model, Shots[Shot]);
+                ++Cost.Poses;
+            }
+            // People step aside when he asks. Here it only is seen whether he would brush against one.
+            for (int32 Shot = 1; Shot <= Count && !Beside && Bystanders.Num() > 0; ++Shot)
+                for (int32 Part = 0; Part < Shots[Shot - 1].Num() && !Beside; ++Part)
+                {
+                    const FExitMark& Is = Shots[Shot][Part];
+                    if (Is.Lot >= 7 || FMath::Abs(Model.InverseTransformPosition(Is.At).Y) < Probe.Body.Y - 4.) continue;
+                    for (const FBystander& One : Bystanders)
+                        for (const FVector& At : {Is.At, (Is.At + Shots[Shot - 1][Part].At) * .5})
+                            if (FMath::Abs(At.Z - One.At.Z) < One.Half + Is.Radius && FVector::DistSquared2D(At, One.At) < FMath::Square(One.Radius + Is.Radius + 1.)) Beside = One.Who;
+                }
+            const bool bUpper = Meets(1, Count, -1);
+            bool bNear[ExitLots];
+            for (int32 Lot = 0; Lot < ExitLots; ++Lot) bNear[Lot] = (Lot >= 5 || bUpper) && Meets(1, Count, Lot);
+            for (int32 Shot = 1; Shot <= Count && bFree; ++Shot)
+            {
+                const TArray<FExitMark>& Was = Shots[Shot - 1];
+                const TArray<FExitMark>& Now = Shots[Shot];
+                int8 Here[ExitLots];
+                for (int32 Lot = 0; Lot < ExitLots; ++Lot) Here[Lot] = bNear[Lot] ? -1 : 0;
+                bool bMids = false;
+                for (int32 Part = 0; Part < Was.Num() && bFree; ++Part)
+                {
+                    int8& Lot = Here[Now[Part].Lot];
+                    if (Lot < 0) Lot = Meets(Shot, Shot, Now[Part].Lot) ? 1 : 0;
+                    if (Lot == 0) continue;
+                    FHitResult Hit;
+                    if (FMath::Abs(Model.InverseTransformPosition(Now[Part].At).Y) < Probe.Body.Y - 4.) continue;
+                    const bool bCar = Now[Part].Lot >= 7;
+                    const double More = First + Shot - 1 <= Steps ? Bow : 0.;
+                    const FVector Lifted(0., 0., bDrops ? 0. : More);
+                    const FCollisionResponseParams& Which = bCar ? Cars : FCollisionResponseParams::DefaultResponseParam;
+                    ++Cost.Fine;
+                    if (!GetWorld()->SweepSingleByChannel(Hit, Was[Part].At + Lifted, Now[Part].At + Lifted, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeSphere(Now[Part].Radius + More), Solid, Which)) continue;
+                    // The last one is where he stands: nothing between.
+                    const int32 Finely = First + Shot - 1 <= Steps ? Finer : 1;
+                    if (!bMids && Finely > 1)
+                    {
+                        bMids = true;
+                        Mids[0] = Was;
+                        Mids[Finer] = Now;
+                        for (int32 K = 1; K < Finer; ++K)
+                        {
+                            PoseBoarding(1.f - (First + Shot - 2 + float(K) / Finer) / Steps);
+                            MarkBody(*Rider, Model, Mids[K]);
+                            ++Cost.Poses;
+                        }
+                    }
+                    for (int32 K = 1; K <= Finely && bFree; ++K)
+                    {
+                        // The marks on his shin are 8 mm wider than it is for what he swerves between two pictures. Between these he swerves less.
+                        const float Wide = Now[Part].Radius - (Finely > 1 && Now[Part].bLow && Now[Part].Radius > 5.9f ? .5f : 0.f);
+                        const FVector From = Finely > 1 ? Mids[K - 1][Part].At : Was[Part].At, To = Finely > 1 ? Mids[K][Part].At : Now[Part].At;
+                        ++Cost.Fine;
+                        if (!GetWorld()->SweepSingleByChannel(Hit, From, To, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeSphere(Wide), Solid, Which)) continue;
+                        if (const double Give = !bCar && Now[Part].bLow ? Gives(Hit) : 0.; Give > 0.)
+                        {
+                            // What lies behind it counts as well: the same way again, that much higher.
+                            const FVector Up(0., 0., Give);
+                            const float Slim = Give > 2. ? 0.f : float(Give) + (Finely > 1 ? .2f : 0.f);
+                            ++Cost.Fine;
+                            if (!GetWorld()->SweepSingleByChannel(Hit, From + Up, To + Up, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeSphere(Wide - Slim), Solid)) continue;
+                        }
+                        bFree = false;
+                        if (Met) *Met = GetNameSafe(Hit.GetActor());
+                    }
+                }
+            }
+            Shots[0] = Shots[Count];
+        }
+        SetDoorOpening(Side, 0.f);
+        Rider->BoneSpaceTransforms = Bones;
+        Rider->SetRelativeTransform(Sits);
+        Rider->RefreshBoneTransforms();
+        DoorSide = WasSide;
+        ExitCapsule = WasPlace;
+        GExit = WasExit;
+        if (bFree && Beside && Met) *Met = GetNameSafe(Beside);
+        return bFree;
+    };
+    // He asks after the same way more than once with the same key: it is played once.
+    const auto WayIsFree = [&](float Side, const FVector& Place, FString* Met)
+    {
+        for (const FWayKnown& One : Ways)
+            if (One.Side == Side && One.Place == Place)
+            {
+                if (Met) *Met = One.Met;
+                return One.bFree;
+            }
+        FWayKnown Is{Side, Place, false, FString()};
+        Is.bFree = PlayWay(Side, Place, &Is.Met);
+        if (Met) *Met = Is.Met;
+        Ways.Add(Is);
+        return Is.bFree;
+    };
+    // Free, and nobody on it. A free way with a name to it is one on which somebody stands.
+    const auto WayIsOpen = [&](float Side, const FVector& Place)
+    {
+        FString Who;
+        return WayIsFree(Side, Place, &Who) && Who.IsEmpty();
+    };
+    // He keeps his seat, the view, the engine and the wheel.
+    const auto Refuse = [&]
+    {
+        const auto PutBack = [&]
+        {
+            GExit = HadExit;
+            GBoardHold = HadHold;
+            BoardingDoor = HadDoor;
+            BoardingStart = HadStart;
+            ApproachPoints = HadPoints;
+            ApproachLength = HadLength;
+            BoardingDuration = HadSeconds;
+            ApproachFraction = HadFraction;
+        };
+        ExitCapsule = HadPlace;
+        DoorSide = HadSide;
+        const float ReachX = Seat->bHasStand ? Seat->StandX : Road.bPalmettoPrototype ? 21.f : float(Seat->Pelvis.X) - 12.f;
+        const float ReachY = Dimensions.Y * .5f + Probe.Radius + (bLift ? 27.f : 18.f);
+        const FExitSide Left = LookAtExitSide(*this, Driver, Probe, GroundAt, WayIsFree, -1.f, ReachX, ReachY, bLift, bHangs), Right = LookAtExitSide(*this, Driver, Probe, GroundAt, WayIsFree, 1.f, ReachX, ReachY, bLift, bHangs);
+        PutBack();
+        const double Now = GetWorld()->GetTimeSeconds();
+        if ((Left.bWalkers || Right.bWalkers) && Throttle <= .1f)
+        {
+            // Only somebody on foot is in the way. He asks them aside from his seat, for a moment, and tries again by himself.
+            if (GExitAsks.Get() != this || Now > GExitAsksUntil + .5) { GExitAsks = this; GExitAsksUntil = Now + ExitWaits; GExitAskSteps.Reset(); }
+            if (Now < GExitAsksUntil)
+            {
+                GExitAskAt.Reset();
+                GExitLooked = Now;
+                for (const FExitSide* One : {&Left, &Right})
+                    if (One->bWalkers)
+                        for (const float Along : {0.f, 70.f, 130.f, -70.f, -140.f})        // the panel of the coupe wants all of its length free
+                            if (bLift || Along >= 0.f) GExitAskAt.Add(One->Point + Probe.Model.TransformVectorNoScale(FVector(Along, 0., 0.)));
+                for (const FVector& At : GExitAskAt) AskWalkersAside(Probe, At, GExitAskSteps);
+                WantsOutUntil = Now + .5;
+                return false;
+            }
+        }
+        if (GExitAsks.Get() == this) GExitAsks = nullptr;         // the next F asks them again, however soon it comes
+        TellExitRefused(*this, *ModelId, TEXT("f"), bLift, Left, Right, Driver, bHangs);
+        return false;
+    };
+    bool bDoor = false;
+    // A slanting crash has drawn the body to one side, and with it the door and his way out of it. He takes the side on which that way is free;
+    // where neither is, it is no reason to keep him in: he goes as he would from any car.
+    const bool bAskew = !bLift && !bHangs && FMath::Abs(Hull->GetComponentTransform().InverseTransformPosition(Probe.Model.GetLocation()).Y) > 5.;
+    if ((bLift || bHangs || bAskew) && bOwnFeet)
+    {
+        // Each side by itself: the panel, the way of his body past it, the place where he stands. His own side first.
+        for (const float Side : {OwnSide, -OwnSide})
+        {
+            FVector Stand;
+            float Found = 0.f;
+            FHitResult Under;
+            if (bDoor || !SelectDoor(Driver, Side, Stand, Found) || Found != Side || !GroundAt(Stand - FVector(0., 0., Probe.Half + 4.), Under) || !WayIsOpen(Side, Stand)) continue;
+            ExitCapsule = Stand;
+            DoorSide = Side;
+            bDoor = true;
+        }
+    }
+    if (!bDoor && !((bLift || bHangs) && bOwnFeet)) bDoor = SelectDoor(Driver, OwnSide, ExitCapsule, DoorSide);
+    if (!bDoor)
+    {
+        if (!ExitAlwaysOn()) return bOwnFeet ? Refuse() : false;
+        // Well away from any post. Only where there is no such place for him he makes do with one that is clear of him by a hand.
+        int32 MakeDo = 2;
+        const auto& Floor = GroundAt;
+        constexpr int32 FineTried = 4;           // of the places in between he plays through that many at each door, no more
+        int32 Fine[2] = {0, 0};
+        const auto Goes = [&](float Side, const FVector& Place, const FVector& Ground, bool bFine)
+        {
+            if (!bLift || !bOwnFeet || MakeDo > 1) return !bFine;
+            int32& Tried = Fine[Side < 0.f ? 0 : 1];
+            if (bFine && Tried >= FineTried) return false;
+            const int32 Known = Ways.Num();
+            const bool bGoes = (!StandsOnPost(Probe, Lets, Ground, MakeDo > 0, [this](const FVector& Near, FHitResult& Is) { return Surface(Near, Is); }) && WayIsOpen(Side, Place));
+            if (bFine) Tried += Ways.Num() - Known;
+            return bGoes;
+        };
 
         struct FSide { float Side = 0.f; FVector Point = FVector::ZeroVector; bool bFloor = false; int32 Walkers = 0, Solid = 0; float Room = 0.f; bool bLift = true; };
         FSide Sides[2];
@@ -1678,10 +2575,10 @@ bool APalmVehicle::BeginCarExit(APlayerController* PC)
             S.Side = (Seat->Pelvis.Y > 0 ? 1.f : -1.f) * (Index == 0 ? 1.f : -1.f);
             const float Width = Dimensions.Y * .5f + Probe.Radius + (ModelId==TEXT("Calima") ? 27.f : 18.f);
             const float DoorX = Seat->bHasStand ? Seat->StandX : Road.bPalmettoPrototype ? 21.f : float(Seat->Pelvis.X) - 12.f;
-            S.Point = Probe.Model.TransformPosition(FVector(DoorX, S.Side * Width, 0));
+            S.Point = OffOwnBox(Probe.Own, Probe.Box, Probe.Radius, Probe.Model.TransformPosition(FVector(DoorX, S.Side * Width, 0)));
             FHitResult Ground;
             S.bLift = ModelId!=TEXT("Calima") || LiftRoom(*this,Driver,Probe.Model,S.Side);
-            S.bFloor = Surface(S.Point, Ground) && Ground.ImpactNormal.Z >= .65f && FMath::Abs(Ground.ImpactPoint.Z - S.Point.Z) <= 75.f;
+            S.bFloor = GroundAt(S.Point, Ground) && Ground.ImpactNormal.Z >= .65f && FMath::Abs(Ground.ImpactPoint.Z - S.Point.Z) <= 75.f;
             S.Point.Z = (S.bFloor ? Ground.ImpactPoint.Z : S.Point.Z) + Probe.Half + 4.f;
             if (S.bFloor) ExitBlockers(Probe, S.Point, S.Walkers, S.Solid); else S.Solid = 1;
 
@@ -1695,7 +2592,8 @@ bool APalmVehicle::BeginCarExit(APlayerController* PC)
         float Moved = 0.f;
 
         for (int32 Index = 0; Index < 2 && Take == INDEX_NONE; ++Index)
-            if (Sides[Index].bLift && Sides[Index].bFloor && Sides[Index].Solid == 0 && Sides[Index].Walkers > 0) Take = Index;
+            if (Sides[Index].bLift && Sides[Index].bFloor && Sides[Index].Solid == 0 && Sides[Index].Walkers > 0
+                && (!(bLift || bHangs) || !bOwnFeet)) Take = Index;
         if (Take != INDEX_NONE)
         {
             Plan.Why = 1;
@@ -1706,10 +2604,41 @@ bool APalmVehicle::BeginCarExit(APlayerController* PC)
 
             const int32 More = Sides[1].bLift!=Sides[0].bLift ? int32(Sides[1].bLift) :
                 Sides[1].Room > Sides[0].Room + 1.f ? 1 : 0;
+            for (const int32 Pass : {0, 1, 2})
+            {
+            if (Take != INDEX_NONE || (Pass < 2 && !(bLift && bOwnFeet))) continue;
+            MakeDo = Pass;
+            // Rather up on something beside the door than shut in the car.
+            for (const float Side : {OwnSide, -OwnSide})
+            {
+                if (Pass < 2 || Take != INDEX_NONE || !(bLift && bOwnFeet)) continue;
+                const TGuardValue<bool> Any(GExitAnyStand, true);
+                FVector Stand;
+                float Found = 0.f;
+                FHitResult Under;
+                if (!SelectDoor(Driver, Side, Stand, Found) || Found != Side || !GroundAt(Stand - FVector(0., 0., Probe.Half + 4.), Under) || !WayIsOpen(Side, Stand)) continue;
+                Take = Sides[0].Side == Side ? 0 : 1;
+                Plan.Why = 2;
+                Plan.DoorPoint = ExitCapsule = Stand;
+                Moved = 0.f;
+                Group = 0;
+            }
+            if (Take != INDEX_NONE) continue;
             for (const int32 Index : {More, 1 - More})
             {
                 FVector Place;
-                if (!FindExitPlace(Probe, Floor, Sides[Index].Side, FVector2D(Probe.Model.InverseTransformPosition(Sides[Index].Point)), Place, Moved, Group)) continue;
+                if (bLift && bOwnFeet && !Sides[Index].bLift) continue;
+                if (bLift && bOwnFeet && MakeDo == 1 && Sides[Index].bFloor && Sides[Index].Solid == 0
+                    && Goes(Sides[Index].Side, Sides[Index].Point, Sides[Index].Point - FVector(0., 0., Probe.Half + 4.), false))
+                {
+                    Place = Sides[Index].Point;
+                    Moved = 0.f;
+                    Group = 0;
+                }
+                else if (!FindExitPlace(Probe, Floor, Sides[Index].Side, FVector2D(Probe.Model.InverseTransformPosition(Sides[Index].Point)), Place, Moved, Group, !bOwnFeet ? -1.f : bLift ? ExitBeside : 60.f,
+                    [&](const FVector& At, const FHitResult& Ground, bool bFine) { return Goes(Sides[Index].Side, At, Ground.ImpactPoint, bFine); })) continue;
+                // On his own feet only to a place beside this very door.
+                if (bOwnFeet && (Group != 0 || Moved > (bLift ? ExitBeside : 60.f) || ((bLift || bHangs) && !WayIsOpen(Sides[Index].Side, Place)))) continue;
                 Take = Index;
                 Plan.Why = 2;
                 Plan.DoorPoint = Sides[Index].Point;
@@ -1717,11 +2646,22 @@ bool APalmVehicle::BeginCarExit(APlayerController* PC)
                 ExitCapsule = Place;
                 break;
             }
+            }
         }
+        if (Take != INDEX_NONE || GExitAsks.Get() != this || GetWorld()->GetTimeSeconds() >= GExitAsksUntil)        // once, not with every try while he waits
         UE_LOG(LogTemp, Display, TEXT("PALM_EXITPLAN id=%s why=%s side=%s walkers=%d,%d solid=%d,%d floor=%d,%d room=%.0f,%.0f first=%s moved_cm=%.0f group=%d"), *ModelId,
             Take == INDEX_NONE ? TEXT("none") : Plan.Why == 1 ? TEXT("walkers") : TEXT("solid"), Take == INDEX_NONE ? TEXT("-") : Sides[Take].Side < 0.f ? TEXT("L") : TEXT("R"),
             Sides[0].Walkers, Sides[1].Walkers, Sides[0].Solid, Sides[1].Solid, Sides[0].bFloor ? 1 : 0, Sides[1].bFloor ? 1 : 0, Sides[0].Room, Sides[1].Room,
             Sides[0].Side < 0.f ? TEXT("L") : TEXT("R"), Moved, Group);
+        if (Take == INDEX_NONE && bOwnFeet)
+        {
+            // Neither door leads anywhere. The roof, the rubble or the other end of the car is no way out: he would just be there from one picture to the next.
+            if (bLift || bHangs) return Refuse();
+            Take = Sides[1].Room > Sides[0].Room + 1.f ? 1 : 0;         // among other cars the narrow way out may still do for him, below
+            Plan.Why = 2;
+            Plan.DoorPoint = ExitCapsule = Sides[Take].Point;
+            Moved = ExitReach;
+        }
         if (Take == INDEX_NONE && GPalmExitAlways >= 2)
         {
 
@@ -1776,15 +2716,8 @@ bool APalmVehicle::BeginCarExit(APlayerController* PC)
     Plan.Car = this;
     Plan.Began = GetWorld()->GetTimeSeconds();
     Plan.bFarPlace = Plan.Why == 2 && (PlaceFromDoor > 60.f || Plan.Where >= 2);
-    if (ModelId==TEXT("Calima") && Plan.Why!=0 &&
-        !LiftRoom(*this,Driver,ModelRoot->GetComponentTransform(),DoorSide))
-    {
-        // A low roof can stop both panels. Keep the emergency search and
-        // its final placement check, but cut directly to the safe landing.
-        // Never animate the driver sliding through a closed panel.
-        Plan.DoorMax=0.f;
-    }
-    else if (Plan.bFarPlace && GPalmExitSlide != 0 && ModelId!=TEXT("Calima"))
+    const bool bNowhere = bOwnFeet && Plan.bFarPlace;
+    if (Plan.bFarPlace && GPalmExitSlide != 0 && !bLift)
     {
 
         const auto* Leaf = DoorSide < 0.f ? LeftDoor.Get() : RightDoor.Get();
@@ -1815,56 +2748,11 @@ bool APalmVehicle::BeginCarExit(APlayerController* PC)
             }
         }
     }
+    Plan.bHangs = bHangs;
     GExit = Plan;
-
-    GBoardHold.Car = this;
-    GBoardHold.bEnter = false;
-    GBoardHold.bAttached = Driver->GetAttachParentActor() == this && Driver->GetRootComponent() != nullptr;
-    GBoardHold.At = GBoardHold.bAttached ? Driver->GetRootComponent()->GetRelativeLocation() : FVector::ZeroVector;
-
-    FPalmBoardNewB::Stands(*this);
-    const FTransform Model = ModelRoot->GetComponentTransform();
-    const float Yaw = GetActorRotation().Yaw;
-    const auto LayOut = [&]
-    {
-        const FVector DoorAt = GExit.bFarPlace ? GExit.DoorPoint : ExitCapsule;
-        // Out of the coupe to a place of his own beside the door: he faces the road all the way. Elsewhere he turns as before.
-        CalimaTransfer::Leaving = ModelId==TEXT("Calima") && GExit.Where==0 && !GExit.bFarPlace && CalimaTransfer::GPalmCalimaClose>1;
-        BoardingDoor = (StandingOnActor * FTransform(FRotator(0, CalimaTransfer::Leaving ? Yaw : Yaw - DoorSide * 68.f, 0), DoorAt)).GetRelativeTransform(Model);
-        BoardingStart = (StandingOnActor * FTransform(FRotator(0, Yaw, 0), DoorAt)).GetRelativeTransform(Model);
-        if (FHitResult Floor; ModelId==TEXT("Calima") && Rider && Rider->GetSkinnedAsset() &&
-            Surface(DoorAt-FVector(0.,0.,Driver->GetCapsuleComponent()->GetScaledCapsuleHalfHeight()),Floor))
-        {
-            const FReferenceSkeleton& Ref=Rider->GetSkinnedAsset()->GetRefSkeleton();
-            const auto Joint=[&](const TCHAR* Name) { return CalimaTransfer::Held(Ref,StandingBones,Name).GetLocation(); };
-            CalimaTransfer::Underfoot(Model,DoorSide,Floor.ImpactPoint.Z,[this](const FVector& At, FHitResult& Hit) { return Surface(At,Hit); });
-            for (int Spot=0; Spot<2; ++Spot)
-            {
-                FTransform& Stance=Spot ? BoardingDoor : BoardingStart;
-                CalimaTransfer::Raise[Spot][0]=CalimaTransfer::Raise[Spot][1]=0.;
-                if (GExit.Where==0 && !GExit.bFarPlace)
-                    CalimaTransfer::Settle(Stance,Model,Spot,Floor.ImpactPoint.Z,Joint,[this](const FVector& At, FHitResult& Hit) { return Surface(At,Hit); });
-                else CalimaTransfer::Stand(Stance,Model,Floor.ImpactPoint.Z,CalimaTransfer::LowShoe(Ref,StandingBones),GExit.bFarPlace ? 60. : 12.);     // a far landing has a height of its own
-            }
-        }
-        ApproachPoints = {BoardingStart.GetLocation(), BoardingDoor.GetLocation()};
-        ApproachLength = FVector::Dist(ApproachPoints[0], ApproachPoints[1]);
-        const bool Low = !PackRow && LowCockpit(ModelId);
-        BoardingDuration = Low ? 2.16f : 1.22f;
-        if (ModelId==TEXT("Calima")) BoardingDuration=GExit.DoorMax>0.f ? 3.04f : .42f;
-        ApproachFraction = Low ? .24f : .19f;
-        if (CalimaTransfer::Leaving) ApproachFraction = .14f;      // no steps to turn round in: only the door has to come home
-        if (HasBoardingLegs())
-        {
-            PlanFootsteps();
-            const float Across = FMath::Abs(BoardingSeat.GetLocation().Y - BoardingDoor.GetLocation().Y);
-            BoardingDuration = 1.61f + FMath::Clamp((Across - 100.f) / 260.f, 0.f, .46f);
-            ApproachFraction = .48f / BoardingDuration;
-        }
-    };
     LayOut();
-    bool bByTheDoor = Plan.Why == 0 && FPalmBoardNewB::BeginOut(*this);
-    if (!bByTheDoor && ModelId!=TEXT("Calima") && FPalmBoardNewB::TriesBothDoors())
+    bool bByTheDoor = Plan.Why == 0 && !bHangs && FPalmBoardNewB::BeginOut(*this);
+    if (!bByTheDoor && !bHangs && ModelId!=TEXT("Calima") && FPalmBoardNewB::TriesBothDoors())
     {
         // Among cars that have stopped all round his: either door does, his own first, before he gets out the old way.
         const FVector WasPlace = ExitCapsule;
@@ -1891,6 +2779,10 @@ bool APalmVehicle::BeginCarExit(APlayerController* PC)
             LayOut();
         }
         else UE_LOG(LogTemp, Display, TEXT("PALM_BOARD_OUT2 id=%s side=%s was=%s why=%d"), *ModelId, DoorSide > 0.f ? TEXT("R") : TEXT("L"), WasSide > 0.f ? TEXT("R") : TEXT("L"), Plan.Why);
+    }
+    if (!bByTheDoor && bNowhere)
+    {
+        return Refuse();
     }
     if (bByTheDoor) GExit.DoorPoint = ExitCapsule;
     BoardingController = PC;
@@ -1975,6 +2867,7 @@ void APalmVehicle::PoseBoarding(float IntoSeat)
     }
     const bool Low = !PackRow && LowCockpit(ModelId);
     const bool Lift = ModelId==TEXT("Calima");
+    if (Lift) CalimaTransfer::Steady(ModelRoot->GetComponentTransform(),DoorSide,BoardingStart,BoardingDoor,ApproachPoints);
     const float Approach = Ramp(IntoSeat, 0.f, ApproachFraction);
     const float SeatPhase = FMath::Clamp((IntoSeat - ApproachFraction) / (1.f - ApproachFraction), 0.f, 1.f);
     const bool Steps = Lift && SeatPhase<=0.f && ApproachFraction>0.f && ApproachLength<=80.f;
@@ -2043,6 +2936,13 @@ void APalmVehicle::PoseBoarding(float IntoSeat)
         Root = SeatPhase < .5f ? Mix(BoardingDoor, Sill, Ramp(SeatPhase, 0.f, .5f)) :
             Mix(Sill, BoardingSeat, Ramp(SeatPhase, .5f, 1.f));
     }
+    if (const double RunPace = GCalimaPace.Size2D(); Steps && BoardingPhase == EBoardingPhase::Enter && RunPace > 60.)
+    {
+        // Out of a run his body carries on over the shoes and comes to rest within the two steps; it does not stand still from one picture to the next.
+        // The shorter the way, the harder he brakes, so that he does not run past the mark.
+        const double RunClock = IntoSeat * BoardingDuration, RunBrake = FMath::Clamp((10. + .5 * ApproachLength) * 2.5 / RunPace, .16, double(ApproachFraction * BoardingDuration));
+        Root.AddToTranslation(GCalimaPace * (RunClock * FMath::Square(FMath::Max(0., 1. - RunClock / RunBrake))));
+    }
     Rider->SetRelativeTransform(Root);
     const bool bEntryOnLeft = DoorSide < 0.f;
     const float FarLeg = Lift ? Ramp(SeatPhase,.145f,.57f) : Low ? Ramp(SeatPhase, .10f, .58f) : Ramp(SeatPhase, .01f, .62f);
@@ -2069,6 +2969,17 @@ void APalmVehicle::PoseBoarding(float IntoSeat)
         Twist(TEXT("thigh_r"), FVector::XAxisVector, -Swing * 20.f);
         Twist(TEXT("calf_l"), FVector::XAxisVector, -FMath::Max(0.f, Swing) * 22.f);
         Twist(TEXT("calf_r"), FVector::XAxisVector, -FMath::Max(0.f, -Swing) * 22.f);
+    }
+    if (const auto* Place = FindSeat(ModelId); Low && !Lift && Place && Place->LeftFoot.Z > Place->Pelvis.Z)
+    {
+        // His feet end up ahead of him under the dash and higher than his hips. Until he is low enough the knees come up and the feet stay back,
+        // or the toes go through the dash; the thighs come up with them so that the shoes do not go down through the floor instead.
+        const float Tuck = Ramp(SeatPhase, .35f, .55f) * (1.f - Ramp(SeatPhase, .7f, .95f)), Fold = Tuck * (ModelId == TEXT("Scythe") ? 56.f : 40.f);
+        for (const bool bLeft : {true, false})
+        {
+            Twist(bLeft ? TEXT("thigh_l") : TEXT("thigh_r"), FVector::XAxisVector, Tuck * 22.f);
+            Twist(bLeft ? TEXT("calf_l") : TEXT("calf_r"), FVector::XAxisVector, -Fold);
+        }
     }
     const float Duck = Lift ? Ramp(SeatPhase,.12f,.365f)*(1.f-Ramp(SeatPhase,.55f,.77f)) : Low ? Ramp(SeatPhase, .04f, .37f) * (1.f - Ramp(SeatPhase, .61f, .89f)) : FMath::Sin(SeatPhase * PI);
     if (Duck > .001f)
@@ -2113,7 +3024,7 @@ void APalmVehicle::PoseBoarding(float IntoSeat)
             BoardingPhase!=EBoardingPhase::Enter && CalimaTransfer::Leaving,BoardingDoor,StandingBones);     // else he came from the roof
     }
     Rider->RefreshBoneTransforms();
-    if (Lift && GPalmBoardWalkTrace)
+    if (Lift && GPalmBoardWalkTrace && !CalimaTransfer::Rehearses)
     {
         const auto* Panel = bEntryOnLeft ? LeftDoor.Get() : RightDoor.Get();
         if (Panel)
@@ -2296,8 +3207,162 @@ void APalmVehicle::PosePalmettoBoarding(float IntoSeat)
     Rider->RefreshBoneTransforms();
 }
 
+// How far on he is after a picture of Dt. A picture that took long does not move him a long way at once.
+// What it leaves (Behind) he makes up in the next ones, a little faster than the clock, and it is never more than two pictures.
+static float BoardingStep(float& Behind, float Dt)
+{
+    constexpr float AtOnce = .035f, MostBehind = .067f;
+    if (Dt <= AtOnce && Behind <= 0.f) return Dt;
+    const float Want = Dt + Behind;
+    const float Step = Dt <= AtOnce ? FMath::Min(Want, FMath::Min(Dt * 1.25f, AtOnce)) : FMath::Max(AtOnce, Want - MostBehind);
+    Behind = FMath::Max(0.f, Want - Step);
+    return Step;
+}
+
+namespace
+{
+/** One solid piece of a car, for somebody who falls down in it or against it. */
+struct FShellPiece
+{
+    FVector At = FVector::ZeroVector, Half = FVector::ZeroVector;       // in the car, or in the door it belongs to
+    FQuat Turn = FQuat::Identity;
+    int32 Of = 0;                                                       // the body; -1 the left door, 1 the right one
+    bool bBears = false;                                                // something to lie on
+};
+
+// The car has a single box for all of it, and a limp limb goes through that. These are measured by how he sits in it: whatever the car, the floor is
+// under his shoes, the seat under his thighs and behind his back, the dashboard before his hands and the roof over his head.
+TArray<FShellPiece> CarShell(const FReferenceSkeleton& Ref, const TArray<FTransform>& Sat, const FTransform& Seat, const FVector& Size, const FBox& Left, const FBox& Right)
+{
+    const auto At = [&](const TCHAR* Bone) { return Seat.TransformPosition(CalimaTransfer::Held(Ref, Sat, Bone).GetLocation()); };
+    const FVector Hip = At(TEXT("pelvis")), Neck = At(TEXT("neck_01")), Head = At(TEXT("head")), Hand = (At(TEXT("hand_l")) + At(TEXT("hand_r"))) * .5;
+    const FVector Knee = (At(TEXT("calf_l")) + At(TEXT("calf_r"))) * .5, Foot = (At(TEXT("foot_l")) + At(TEXT("foot_r"))) * .5;
+    const double L = Size.X * .5, W = Size.Y * .5, Floor = FMath::Max(Foot.Z - 9., 6.), Toe = Foot.X + 20., Waist = FMath::Max(Size.Z * .6, Hip.Z + 20.),
+        Roof = FMath::Clamp(double(Size.Z) - 4., Head.Z + 19., Head.Z + 45.);
+    TArray<FShellPiece> Out;
+    const auto Add = [&Out](double X0, double X1, double Y0, double Y1, double Z0, double Z1, bool bBears = false)
+    {
+        if (X1 - X0 < 2. || Y1 - Y0 < 2. || Z1 - Z0 < 2.) return;
+        FShellPiece& P = Out.AddDefaulted_GetRef();
+        P.At = FVector(X0 + X1, Y0 + Y1, Z0 + Z1) * .5;
+        P.Half = FVector(X1 - X0, Y1 - Y0, Z1 - Z0) * .5;
+        P.bBears = bBears;
+    };
+    // A plate from one place to another, seen from the side.
+    const auto Slant = [&Out](const FVector& A, const FVector& B, double Across, double Thick)
+    {
+        FShellPiece& P = Out.AddDefaulted_GetRef();
+        P.At = (A + B) * .5;
+        P.At.Y = 0.;
+        P.Half = FVector(FVector2D(B.X - A.X, B.Z - A.Z).Size() * .5, Across, Thick * .5);
+        P.Turn = FQuat(FVector::YAxisVector, -FMath::Atan2(B.Z - A.Z, B.X - A.X));
+    };
+    Add(-L + 20., L - 20., -W + 6., W - 6., 2., Floor, true);                                               // floor
+    for (const double Side : {-1., 1.}) Add(Hip.X - 24., Knee.X - 14., Side * W * .43 - W * .37, Side * W * .43 + W * .37, Floor, Hip.Z - 10., true);          // seats
+    for (const double Side : {-1., 1.})
+    {
+        Add(Hip.X - 34., Toe, Side * (W - 12.) - 10., Side * (W - 12.) + 10., 2., FMath::Max(Floor + 7., Size.Z * .23), true);                    // sills
+        Add(-L + 40., Hip.X - 38., Side * (W - 20.) - 6., Side * (W - 20.) + 6., Waist, Roof - 4.);                                         // behind the doors
+    }
+    Add(Toe, L - 12., -W + 3., W - 3., -30., Waist);                                                        // nose; down into the street, or pushed over him the car would press him under it
+    Add(-L + 12., Hip.X - 34., -W + 3., W - 3., -30., Waist);                                               // tail
+    Add(Hand.X + 12., Toe + 4., -W + 14., W - 14., Knee.Z + 14., Hand.Z + 4.);                              // dashboard
+    const FVector Up = (Neck - Hip).GetSafeNormal(), Behind = FVector(-Up.Z, 0., Up.X) * 19.;
+    Slant(Hip + Behind - Up * 8., Head + Behind + Up * 10., W - 16., 8.);                                   // backs of the seats
+    const FVector Edge(Head.X + 26., 0., Roof);
+    Slant(FVector(Neck.X - 40., 0., Roof), Edge, W - 24., 4.);                                      // roof
+    Slant(Edge, FVector(FMath::Max(Toe + 14., Edge.X + 20.), 0., Hand.Z + 4.), W - 24., 4.);                // windscreen
+    for (const int32 Side : {-1, 1})
+        if (const FBox& Door = Side < 0 ? Left : Right; Door.IsValid)
+        {
+            // The skin of a leaf runs through its hinge, on the inside of it he would lie. Shut it is turned by half a circle. Over the panel there is only glass.
+            FShellPiece& P = Out.AddDefaulted_GetRef();
+            const double Top = Door.Min.Z + (Door.Max.Z - Door.Min.Z) * .62;
+            P.At = FVector((Door.Min.X + Door.Max.X) * .5, Side * 5., (Door.Min.Z + Top) * .5);
+            P.Half = FVector(FMath::Max(1., (Door.Max.X - Door.Min.X) * .5), 5., FMath::Max(1., (Top - Door.Min.Z) * .5));
+            P.Of = Side;
+        }
+    return Out;
+}
+
+// Getting in he brushes the seat, the pillar and the leaf more closely than a solid thing allows. Of each piece only that is left where he is not, or it would throw him out of itself.
+// Bone tells where he is, in the car.
+void ClearOfHim(TArray<FShellPiece>& Pieces, TFunctionRef<FVector(const TCHAR*)> Bone, const FTransform& Left, const FTransform& Right)
+{
+    struct FLimb { const TCHAR* From; const TCHAR* To; double Radius; };
+    static const FLimb Limbs[] = {{TEXT("pelvis"), TEXT("spine_03"), 13.}, {TEXT("spine_03"), TEXT("spine_05"), 13.}, {TEXT("neck_01"), TEXT("head"), 8.}, {TEXT("head"), TEXT("head"), 12.}, {TEXT("upperarm_l"), TEXT("upperarm_r"), 8.},
+        {TEXT("thigh_l"), TEXT("calf_l"), 8.}, {TEXT("calf_l"), TEXT("foot_l"), 6.}, {TEXT("foot_l"), TEXT("ball_l"), 5.}, {TEXT("upperarm_l"), TEXT("lowerarm_l"), 5.5}, {TEXT("lowerarm_l"), TEXT("hand_l"), 5.},
+        {TEXT("thigh_r"), TEXT("calf_r"), 8.}, {TEXT("calf_r"), TEXT("foot_r"), 6.}, {TEXT("foot_r"), TEXT("ball_r"), 5.}, {TEXT("upperarm_r"), TEXT("lowerarm_r"), 5.5}, {TEXT("lowerarm_r"), TEXT("hand_r"), 5.}};
+    for (int32 I = Pieces.Num() - 1; I >= 0; --I)
+    {
+        FShellPiece& P = Pieces[I];
+        bool bLeft = true;
+        for (const FLimb& Limb : Limbs)
+            for (int32 Step = 0; bLeft && Step <= 6; ++Step)
+            {
+                FVector At = FMath::Lerp(Bone(Limb.From), Bone(Limb.To), Step / 6.);
+                if (P.Of != 0) At = (P.Of < 0 ? Left : Right).InverseTransformPosition(At);
+                const FVector In = P.Turn.UnrotateVector(At - P.At);
+                // The one cut that takes least of it. What bears him is only let down, as a cushion is.
+                int32 Axis = INDEX_NONE;
+                double Side = 1., Least = 1.e9;
+                for (int32 A = 0; A < 3; ++A)
+                    for (const double S : {-1., 1.})
+                    {
+                        const double Deep = P.Half[A] - S * In[A] + Limb.Radius;        // from the face on that side to behind him
+                        if (Deep <= 0.) { Least = -1.; continue; }
+                        if (Least >= 0. && (!P.bBears || (A == 2 && S > 0.)) && Deep / P.Half[A] < Least) { Least = Deep / P.Half[A]; Axis = A; Side = S; }
+                    }
+                if (Least < 0. || Axis == INDEX_NONE) continue;
+                const double Cut = Least * P.Half[Axis] * .5;
+                FVector Off = FVector::ZeroVector;
+                Off[Axis] = -Side * Cut;
+                P.Half[Axis] -= Cut;
+                P.At += P.Turn.RotateVector(Off);
+                bLeft = P.Half[Axis] >= 1.;
+            }
+        if (!bLeft) Pieces.RemoveAt(I);
+    }
+}
+
+// It stands where the car stands for as long as he lies there, and goes with the car if that is pushed (FPalmBoardNewB::WorldTick). Nothing but a limp body feels it.
+AActor* LayShell(const USceneComponent& Model, const UStaticMeshComponent* Left, const UStaticMeshComponent* Right, const TArray<FShellPiece>& Pieces)
+{
+    FActorSpawnParameters Spawn;
+    Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+    Spawn.ObjectFlags |= RF_Transient;
+    AActor* const Shell = Model.GetWorld() ? Model.GetWorld()->SpawnActor<AActor>(AActor::StaticClass(), FTransform::Identity, Spawn) : nullptr;
+    if (!Shell) return nullptr;
+    for (const FShellPiece& P : Pieces)
+    {
+        const USceneComponent* const Of = P.Of == 0 ? &Model : P.Of < 0 ? static_cast<const USceneComponent*>(Left) : Right;
+        if (!Of) continue;
+        UBoxComponent* const Box = NewObject<UBoxComponent>(Shell);
+        Box->SetMobility(EComponentMobility::Movable);
+        Box->SetBoxExtent(P.Half);
+        Box->SetCollisionObjectType(ECC_WorldStatic);
+        Box->SetCollisionEnabled(ECollisionEnabled::PhysicsOnly);
+        Box->SetCollisionResponseToAllChannels(ECR_Ignore);
+        Box->SetCollisionResponseToChannel(ECC_PhysicsBody, ECR_Block);
+        Box->SetGenerateOverlapEvents(false);
+        Box->SetCanEverAffectNavigation(false);
+        if (!Shell->GetRootComponent()) Shell->SetRootComponent(Box);
+        const FTransform There = FTransform(P.Turn, P.At) * FTransform(Of->GetComponentQuat(), Of->GetComponentLocation());
+        Box->SetWorldLocationAndRotation(There.GetLocation(), There.GetRotation());
+        Box->RegisterComponent();
+    }
+    Shell->SetLifeSpan(60.f);
+    return Shell;
+}
+}
+
 bool APalmVehicle::AdvanceBoarding(float Dt)
 {
+    if (GPalmBoardDie > 0.f && IsValid(Driver) && Kind == EPalmVehicleKind::Car && (IsBoarding() ? GetBoardingProgress() >= GPalmBoardDie : GPalmBoardDie >= 2.f && Controller))
+    {
+        GPalmBoardDie = 0.f;
+        UGameplayStatics::ApplyDamage(Driver, 1.e6f, nullptr, nullptr, nullptr);
+    }
 
     const TCHAR* RideEnded = nullptr;
     if (!IsBoarding())
@@ -2330,7 +3395,12 @@ bool APalmVehicle::AdvanceBoarding(float Dt)
         UE_LOG(LogTemp, Display, TEXT("PALM_RIDEEND id=%s kind=%d why=%s out=1 speed_kmh=%.1f hero=%.1f,%.1f,%.1f"), *ModelId, int32(Kind), RideEnded, GetSpeedKmh(), Was.X, Was.Y, Was.Z);
         Speed = VerticalSpeed = Throttle = Steering = 0.f;
         Road.ResetMotion();
-        if (!BeginCarExit(SeatPC))
+        bool bOut = false;
+        {
+            const TGuardValue<bool> Forced(GExitForced, true);
+            bOut = BeginCarExit(SeatPC);
+        }
+        if (!bOut)
         {
 
             ExitCapsule = Hull->GetComponentLocation() + FVector(0, 0, Hull->GetScaledBoxExtent().Z + Seated->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 30.f);
@@ -2379,6 +3449,19 @@ bool APalmVehicle::AdvanceBoarding(float Dt)
                 bEnterNow ? TEXT("enter") : BoardingPhase == EBoardingPhase::Exit ? TEXT("exit") : TEXT("return"), Ended, BoardingTime, GetBoardingProgress(),
                 Was.X, Was.Y, Was.Z, GetActorLocation().X, GetActorLocation().Y, GetActorLocation().Z);
 
+            // Dead on the way in or out he stays as he is: his own body takes over the pose of the figure and goes limp in it, the car bears him, and the door waits for him.
+            TMap<FName, FTransform> Held;
+            FTransform AsHeIs;
+            const bool bAsHeIs = bDead && FPalmBoardNewB::Holds(*this, Held, AsHeIs);
+            TArray<FShellPiece> Shell;
+            if (bAsHeIs && SeatedBones.Num() == Rider->GetSkinnedAsset()->GetRefSkeleton().GetNum())
+            {
+                const auto Leaf = [](const UStaticMeshComponent* Door) { return Door && Door->GetStaticMesh() ? Door->GetStaticMesh()->GetBoundingBox() : FBox(ForceInit); };
+                Shell = CarShell(Rider->GetSkinnedAsset()->GetRefSkeleton(), SeatedBones, BoardingSeat, Dimensions, Leaf(LeftDoor), Leaf(RightDoor));
+                ClearOfHim(Shell, [this](const TCHAR* Name) { return Rider->GetRelativeTransform().TransformPosition(Rider->GetBoneLocationByName(Name, EBoneSpaces::ComponentSpace)); },
+                    LeftDoor ? LeftDoor->GetRelativeTransform() : FTransform::Identity, RightDoor ? RightDoor->GetRelativeTransform() : FTransform::Identity);
+            }
+
             FTransform Fell;
             bool bFell = false;
             if (!FPalmBoardNewB::BreaksOff(*this, bDead, Fell, bFell)) SetDoorOpening(DoorSide, 0.f);
@@ -2395,16 +3478,17 @@ bool APalmVehicle::AdvanceBoarding(float Dt)
             bBrake = bDescend = false;
             Road.ResetMotion();
             SetEngine(false);
-            SetActorTickEnabled(false);
+            SetActorTickEnabled(true);          // until it has come to rest (Tick)
             GExit = FExitAlwaysState();
             GBoardHold = FBoardHold();
 
             if (Character->GetAttachParentActor() == this)
             {
                 Character->DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
-                if (bDead && !bEnterNow) Character->SetActorLocation(ExitCapsule, false, nullptr, ETeleportType::TeleportPhysics);
+                if (bDead && !bEnterNow && !bAsHeIs) Character->SetActorLocation(ExitCapsule, false, nullptr, ETeleportType::TeleportPhysics);
             }
-            if (bFell) Character->SetActorLocationAndRotation(Fell.GetLocation(), Fell.GetRotation(), false, nullptr, ETeleportType::TeleportPhysics);
+            if (bAsHeIs) Character->SetActorLocationAndRotation(AsHeIs.GetLocation(), AsHeIs.GetRotation(), false, nullptr, ETeleportType::TeleportPhysics);
+            else if (bFell) Character->SetActorLocationAndRotation(Fell.GetLocation(), Fell.GetRotation(), false, nullptr, ETeleportType::TeleportPhysics);
             Character->SetActorTickEnabled(bDriverTickWasEnabled);
             Character->SetActorHiddenInGame(false);
             Character->SetActorEnableCollision(true);
@@ -2412,15 +3496,44 @@ bool APalmVehicle::AdvanceBoarding(float Dt)
             if (!(bDead && GPalmRideEnd != 0) && Character->GetCharacterMovement()->MovementMode == MOVE_None) Character->GetCharacterMovement()->SetMovementMode(MOVE_Walking);
             if (PC->GetPawn() != Character) PC->Possess(Character);
             Character->EnableInput(PC);
+            if (bAsHeIs) FPalmBoardNewB::Lends(*Character, Held);
             if (auto* Hero = Cast<AGulfCharacter>(Character)) Hero->OnVehicleExit();
+            if (bAsHeIs && Character->GetMesh()->IsSimulatingPhysics()) FPalmBoardNewB::Waits(*this, *Character, LayShell(*ModelRoot, LeftDoor, RightDoor, Shell), Held.FindChecked(TEXT("pelvis")).GetLocation());
+            else if (bAsHeIs)
+            {
+                // Nothing went limp there: beside the car, as before.
+                if (bFell) Character->SetActorLocationAndRotation(Fell.GetLocation(), Fell.GetRotation(), false, nullptr, ETeleportType::TeleportPhysics);
+                else if (!bEnterNow) Character->SetActorLocation(ExitCapsule, false, nullptr, ETeleportType::TeleportPhysics);
+                if (auto* Hero = Cast<AGulfCharacter>(Character)) Hero->OnVehicleExit();
+            }
             PC->SetViewTarget(Character);
             return true;
         }
     }
-    BoardingTime += FMath::Max(0.f, Dt);
+    float Took = FMath::Max(0.f, Dt);
+    if (ModelId == TEXT("Calima"))
+    {
+        static TWeakObjectPtr<const APalmVehicle> Late;
+        static float Behind = 0.f;
+        if (Late.Get() != this || BoardingTime <= 0.f) { Late = this; Behind = 0.f; }
+        Took = BoardingStep(Behind, Took);
+        CalimaTransfer::Took = Took;
+    }
+    BoardingTime += Took;
     float Progress = GetBoardingProgress();
 
-    const bool bExitAlways = BoardingPhase == EBoardingPhase::Exit && ExitAlwaysOn();
+    // From wherever he is on the way out, the same way back into the seat.
+    const auto SitBack = [&](const TCHAR* At, const TCHAR* Why, bool bWalkers)
+    {
+        BoardingPhase = EBoardingPhase::ReturnToSeat;
+        BoardingTime = (1.f - FMath::Clamp(Progress, 0.f, 1.f)) * BoardingDuration;
+        FExitSide Both[2];
+        FExitSide& His = Both[DoorSide < 0.f ? 0 : 1];
+        His.Why = Why;
+        His.bWalkers = bWalkers;
+        TellExitRefused(*this, *ModelId, At, ModelId==TEXT("Calima"), Both[0], Both[1], Driver, GExit.bHangs);
+    };
+    bool bExitAlways = BoardingPhase == EBoardingPhase::Exit && ExitAlwaysOn();
     FExitProbe Probe;
     if (bExitAlways)
     {
@@ -2437,12 +3550,27 @@ bool APalmVehicle::AdvanceBoarding(float Dt)
         Probe.Model = ModelRoot->GetComponentTransform();
         Probe.Body = FVector2D(Dimensions.X * .5, Dimensions.Y * .5);
         Probe.Hull = FVector2D(GetHullExtentOld().X, GetHullExtentOld().Y);
+        Probe.Own = Hull->GetComponentTransform();
+        Probe.Box = Hull->GetScaledBoxExtent();
         Probe.Radius = Driver->GetCapsuleComponent()->GetScaledCapsuleRadius();
         Probe.Half = Driver->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
         Probe.TopZ = float(Hull->GetComponentLocation().Z + Hull->GetScaledBoxExtent().Z);
         Probe.RoofZ = FMath::Max(Probe.TopZ, Probe.TopZ + 19.f + float(Dimensions.Z) - 2.f * GroundOffset - 3.f);
         if (const FSeat* SeatRow = FindSeat(ModelId)) Probe.RoofX = float(SeatRow->Pelvis.X) - 20.f;
-        if (GExit.Why == 1 || !DoorIsClear(Driver, ExitCapsule))
+        // Something has come to stand where he is about to step: back the way he came, never to another place.
+        FExitProbe Slim = Probe;
+        Slim.Radius -= 3.f;
+        Slim.Half -= 4.f;
+        int32 Walkers = 0, Solid = 0;
+        const bool bEnds = Progress >= 1.f;
+        if (bEnds || ModelId==TEXT("Calima")) ExitBlockers(Slim, ExitCapsule + FVector(0., 0., 4.), Walkers, Solid);
+        if (Solid > 0 || (Walkers > 0 && BoardingTime > BoardingDuration + ExitWaits))
+        {
+            SitBack(bEnds ? TEXT("end") : TEXT("mid"), Solid > 0 ? TEXT("landing") : TEXT("walkers"), Solid == 0);
+            Progress = GetBoardingProgress();
+        }
+        else if (bEnds && Walkers > 0) Progress = .9999f;       // he stands by the open door until they have made room
+        if (BoardingPhase == EBoardingPhase::Exit && (GExit.Why == 1 || !DoorIsClear(Driver, ExitCapsule)))
         {
             if (AskWalkersAside(Probe, ExitCapsule, GExit.Steps) > 0)
             {
@@ -2458,14 +3586,13 @@ bool APalmVehicle::AdvanceBoarding(float Dt)
         Progress = 1.f - Progress;
         BoardingTime = Progress * BoardingDuration;
     }
+    bExitAlways &= BoardingPhase == EBoardingPhase::Exit;
     const bool Enter = BoardingPhase == EBoardingPhase::Enter;
     const bool Return = BoardingPhase == EBoardingPhase::ReturnToSeat;
     float IntoSeat = (Enter || Return) ? Progress : 1.f - Progress;
     if (Rider && BoardingPhase == EBoardingPhase::Exit) FPalmBoardNewB::Drawn(*this, *Rider);
 
-    const bool bLiftCut = bExitAlways && GExit.DoorMax==0.f && ModelId==TEXT("Calima");
-    if (bLiftCut) IntoSeat=1.f;
-    const bool bSolidExit = bExitAlways && GExit.Why == 2 && !bLiftCut;
+    const bool bSolidExit = bExitAlways && GExit.Why == 2;
     if (bSolidExit && GExit.Where == 1 && !GExit.bFloorMoved)
     {
 
@@ -2486,7 +3613,7 @@ bool APalmVehicle::AdvanceBoarding(float Dt)
         IntoSeat = (GExit.Slide == 3 ? GExit.StepInto : GExit.CutInto) * (1.f - Blend);
         Progress = Blend;
     }
-    if (!bPlayedDoorOpen && !FPalmBoardNewB::HearsDoor(*this) && ((!PackRow && LowCockpit(ModelId)) ? BoardingDoorFraction(IntoSeat) : DoorAngleFraction(IntoSeat, ApproachFraction)) > .035f)
+    if (!bPlayedDoorOpen && !FPalmBoardNewB::HearsDoor(*this) && ((!PackRow && LowCockpit(ModelId)) ? BoardingDoorFraction(IntoSeat) : DoorAngleFraction(IntoSeat, ApproachFraction)) > (ModelId==TEXT("Calima") ? LiftPace(.035f) : .035f))
     {
         PlayCue(TEXT("car_door_open"), .65f);
         bPlayedDoorOpen = true;
@@ -2540,10 +3667,25 @@ bool APalmVehicle::AdvanceBoarding(float Dt)
             FVector Trunk = (StandingOnActor.Inverse() * Root * Probe.Model).GetLocation();
 
             Trunk.Z = (GExit.Where != 0 ? GExit.DoorPoint.Z : ExitCapsule.Z) + 5.f;
-            const bool bBodyInside = GetWorld()->OverlapBlockingTestByChannel(Trunk, FQuat::Identity, ECC_Pawn,
+            bool bBodyInside = false;
+            if (ModelId==TEXT("Calima"))
+            {
+                // He bends and turns round what the capsule would touch, and that has been looked at before he left the seat. Here only what has come since.
+                TArray<FExitMark> Marks;
+                MarkBody(*Rider, Probe.Model, Marks);
+                for (const FExitMark& One : Marks)
+                    bBodyInside = bBodyInside || (!One.bLow && FMath::Abs(Probe.Model.InverseTransformPosition(One.At).Y) > Probe.Body.Y
+                        && GetWorld()->OverlapBlockingTestByChannel(One.At, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeSphere(One.Radius * .7f), ExitSolidQuery(Probe)));
+            }
+            else bBodyInside = !GExit.bHangs && GetWorld()->OverlapBlockingTestByChannel(Trunk, FQuat::Identity, ECC_Pawn,
                 FCollisionShape::MakeCapsule(Probe.Radius * .85f, Probe.Half - 4.f), ExitSolidQuery(Probe));
 
             const bool bInside = bBodyInside || (GExit.DoorMax < 1.f && BoardingDoorFraction(IntoSeat) > GExit.DoorMax + .02f);
+            if (bInside)
+            {
+                SitBack(TEXT("mid"), TEXT("path"), false);
+                return true;
+            }
             if (!bInside)
             {
                 GExit.FreeInto = IntoSeat;
@@ -2603,6 +3745,12 @@ bool APalmVehicle::AdvanceBoarding(float Dt)
     }
     // The coupe has a head path of its own, measured under its roof rail.
     if (bOldWay && BoardingPhase == EBoardingPhase::Exit && GExit.Where == 0 && ModelId!=TEXT("Calima")) FPalmBoardNewB::Stoop(*this);
+    if (bOldWay && !HasBoardingLegs() && ModelId != TEXT("Calima"))
+    {
+        FCollisionQueryParams Underfoot(SCENE_QUERY_STAT(PalmBoardSoles), false, this);
+        Underfoot.AddIgnoredActor(Driver);
+        KeepSolesUp(Rider, ModelRoot->GetComponentTransform().TransformPosition(BoardingDoor.GetLocation()).Z - 4., Ramp(IntoSeat, 0.f, .08f) * (1.f - Ramp(IntoSeat, .86f, .98f)), Underfoot);
+    }
     if (GPalmBoardWalkTrace != 0 && Enter)
     {
 
@@ -2645,54 +3793,10 @@ bool APalmVehicle::AdvanceBoarding(float Dt)
     else
     {
         ACharacter* Character = Driver;
-        int32 PlacedWhere = 0;
         bool bHoldView = false;
         if (bExitAlways)
         {
 
-            const bool bPieceMoved = GPalmExitAlways >= 2 && GExit.Where == 1 && GExit.bFloorMoved;
-            if (!DoorIsClear(Character, ExitCapsule) || bPieceMoved)
-            {
-                int32 Walkers = 0, Solid = 0, Group = 0;
-                ExitBlockers(Probe, ExitCapsule, Walkers, Solid);
-                FVector Place;
-                float Moved = 0.f;
-                const auto Floor = [this](const FVector& At, FHitResult& Hit) { return Surface(At, Hit); };
-                bool bFound = FindExitPlace(Probe, Floor, DoorSide, FVector2D(Probe.Model.InverseTransformPosition(GExit.DoorPoint)), Place, Moved, Group);
-                UE_LOG(LogTemp, Display, TEXT("PALM_EXITPLAN id=%s why=%s side=%s walkers=%d solid=%d at=end found=%d moved_cm=%.0f group=%d"), *ModelId,
-                    Solid > 0 ? TEXT("solid") : TEXT("walkers"), DoorSide < 0.f ? TEXT("L") : TEXT("R"), Walkers, Solid, bFound ? 1 : 0, Moved, Group);
-                if (bFound) GExit.Where = 0;
-                else if (GPalmExitAlways >= 2)
-                {
-
-                    int32 Where = 0;
-                    bool bOff = true;
-                    const UPrimitiveComponent* On = nullptr;
-                    float FloorZ = 0.f;
-                    bFound = !bPieceMoved && FindRubblePlace(Probe, Floor, DoorSide, FVector2D(Probe.Model.InverseTransformPosition(GExit.DoorPoint)), ExitRubbleNear, Place, Moved, Where, On, FloorZ);
-                    if (!bFound) bFound = FindCarTopPlace(Probe, Place, Where, bOff, On, FloorZ);
-                    if (!bFound && !bPieceMoved) bFound = FindRubblePlace(Probe, Floor, DoorSide, FVector2D(Probe.Model.InverseTransformPosition(GExit.DoorPoint)), ExitReach, Place, Moved, Where, On, FloorZ);
-                    UE_LOG(LogTemp, Display, TEXT("PALM_EXITPLAN2 id=%s where=%s at=end off=%d piece_moved=%d place=%.1f,%.1f,%.1f car_top=%.1f"), *ModelId,
-                        bFound ? ExitWhereName(Where) : TEXT("none"), bOff ? 1 : 0, bPieceMoved ? 1 : 0, Place.X, Place.Y, Place.Z, Probe.TopZ);
-                    if (!bFound && GPalmExitAlways >= 3)
-                    {
-
-                        FindLeastBadPlace(Probe, *ModelId, TEXT("end"), FVector2D(Probe.Model.InverseTransformPosition(GExit.DoorPoint)), Place, Moved, Where, On, FloorZ);
-                        bFound = true;
-                    }
-                    if (bFound) { GExit.Where = Where; GExit.Floor = On; GExit.FloorZ = FloorZ; GExit.bFloorMoved = false; Solid = FMath::Max(Solid, 1); }
-                }
-                if (!bFound)
-                {
-
-                    BoardingPhase = EBoardingPhase::ReturnToSeat;
-                    BoardingTime = 0.f;
-                    GExit = FExitAlwaysState();
-                    return true;
-                }
-                if (Solid > 0 || GExit.Why == 0) GExit.Why = Solid > 0 ? 2 : 1;
-                ExitCapsule = Place;
-            }
             if (GExit.Why != 0 && GPalmExitAlways >= 2)
             {
                 UE_LOG(LogTemp, Display, TEXT("PALM_EXIT why=%s side=%s moved_cm=%d id=%s t=%.3f asked=%d cut=%.3f blend=%.3f place=%.1f,%.1f,%.1f door=%.1f,%.1f,%.1f where=%s"),
@@ -2707,49 +3811,9 @@ bool APalmVehicle::AdvanceBoarding(float Dt)
                     *ModelId, GetWorld()->GetTimeSeconds() - GExit.Began, GExit.Asked, GExit.CutInto, GExit.BlendSeconds, ExitCapsule.X, ExitCapsule.Y, ExitCapsule.Z,
                     GExit.DoorPoint.X, GExit.DoorPoint.Y, GExit.DoorPoint.Z);
             }
-            PlacedWhere = GExit.Where;
             if (GExit.Slide >= 2) SetDoorOpening(DoorSide, 0.f);
             bHoldView = GExit.bFarPlace && GPalmExitSlide != 0;
             GExit = FExitAlwaysState();
-        }
-        if (PlacedWhere == 2 && GPalmExitAlways >= 2)
-        {
-
-            if (UBoxComponent* Old = GExitPlate.Get()) Old->DestroyComponent();
-            UBoxComponent* Plate = NewObject<UBoxComponent>(this, MakeUniqueObjectName(this, UBoxComponent::StaticClass(), TEXT("ExitRoofPlate")));
-            Plate->SetupAttachment(Hull);
-            Plate->SetBoxExtent(FVector(55.f, GetHullExtentOld().Y, 2.f));
-            Plate->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
-            Plate->SetCollisionObjectType(ECC_WorldDynamic);
-            Plate->SetCollisionResponseToAllChannels(ECR_Ignore);
-            Plate->SetCollisionResponseToChannel(ECC_Pawn, ECR_Block);
-            Plate->SetGenerateOverlapEvents(false);
-            Plate->SetCanEverAffectNavigation(false);
-            Plate->RegisterComponent();
-            const float Feet = float(ExitCapsule.Z) - Character->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() - 4.f;
-            Plate->SetWorldLocationAndRotation(FVector(ExitCapsule.X, ExitCapsule.Y, Feet - 2.f), FRotator(0, GetActorRotation().Yaw, 0));
-            GExitPlate = Plate;
-            GExitPlateHero = Character;
-            GetWorldTimerManager().SetTimer(GExitPlateTimer, FTimerDelegate::CreateWeakLambda(this, [this]()
-            {
-                UBoxComponent* Now = GExitPlate.Get();
-                const ACharacter* Who = GExitPlateHero.Get();
-                bool bOn = false;
-                if (Now && Who && !Driver)
-                {
-                    const FVector Rel = Now->GetComponentTransform().InverseTransformPosition(Who->GetActorLocation());
-                    const float Reach = Who->GetCapsuleComponent()->GetScaledCapsuleRadius(), Tall = Who->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
-                    bOn = FMath::Abs(Rel.X) < Now->GetUnscaledBoxExtent().X + Reach && FMath::Abs(Rel.Y) < Now->GetUnscaledBoxExtent().Y + Reach && Rel.Z > 0. && Rel.Z < Tall + 150.;
-                }
-                if (!bOn)
-                {
-                    if (Now) Now->DestroyComponent();
-                    GExitPlate.Reset();
-                    UE_LOG(LogTemp, Display, TEXT("PALM_EXITPLAN2 id=%s roof_plate=off"), *ModelId);
-                    // Last on purpose: clearing the timer destroys this lambda and the this it captured.
-                    GetWorldTimerManager().ClearTimer(GExitPlateTimer);
-                }
-            }), .2f, true);
         }
         Character->DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
         Character->SetActorLocationAndRotation(ExitCapsule, FRotator(0, GetActorRotation().Yaw, 0), false, nullptr, ETeleportType::TeleportPhysics);
@@ -2764,13 +3828,7 @@ bool APalmVehicle::AdvanceBoarding(float Dt)
         FPalmBoardNewB::HandOver(*this, *Character);
         PC->SetViewTarget(this);
 
-        if (bLiftCut)
-        {
-            PC->SetViewTarget(Character);
-            if (PC->PlayerCameraManager) PC->PlayerCameraManager->SetGameCameraCutThisFrame();
-            UE_LOG(LogTemp,Display,TEXT("PALM_LIFT_ESCAPE closed=1 at=%s"),*Character->GetActorLocation().ToCompactString());
-        }
-        else if (bHoldView) PC->SetViewTargetWithBlend(Character, .22f, VTBlend_Linear, 0.f, true);
+        if (bHoldView) PC->SetViewTargetWithBlend(Character, .22f, VTBlend_Linear, 0.f, true);
         else PC->SetViewTargetWithBlend(Character, .22f);
         Rider->DestroyComponent();
         Rider = nullptr;
@@ -2784,8 +3842,9 @@ bool APalmVehicle::AdvanceBoarding(float Dt)
         bBrake = bDescend = false;
         Road.ResetMotion();
         SetEngine(false);
-        SetActorTickEnabled(false);
-        if (!FPalmBoardNewB::ShutOut(*this) && !bLiftCut) PlayCue(TEXT("car_door_close"));       // no door was opened for the cut
+        SetActorTickEnabled(true);          // until it has come to rest (Tick): stopped here, a car that still leaned would lean for good
+        UE_LOG(LogTemp, Display, TEXT("PALM_DOOR left car=%s %s"), *ModelId, *StandsHow(ModelRoot->GetComponentTransform(), GetActorTransform(), GroundOffset, RoadWheels));
+        if (!FPalmBoardNewB::ShutOut(*this)) PlayCue(TEXT("car_door_close"));
     }
     return true;
 }
@@ -2796,6 +3855,8 @@ void APalmVehicle::EndPlay(const EEndPlayReason::Type Reason)
     {
         ACharacter* Character = Driver;
         Character->DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
+        // Between two rides that place is the one from the last ride, perhaps across the town.
+        if (!IsBoarding() && Hull) ExitCapsule = Hull->GetComponentLocation() + FVector(0, 0, Hull->GetScaledBoxExtent().Z + Character->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 30.f);
         Character->SetActorLocation(ExitCapsule);
         Character->SetActorHiddenInGame(false);
         Character->SetActorEnableCollision(true);

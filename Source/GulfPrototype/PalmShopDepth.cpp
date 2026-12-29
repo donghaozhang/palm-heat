@@ -28,6 +28,7 @@ namespace
 {
 TAutoConsoleVariable<int32> CVarDepth(TEXT("palm.ShopDepth"), 1, TEXT("1 = the halls behind the shop windows of the promenade are furnished, and their doors have frames, plates and handles. 0 = as the map has them."));
 TAutoConsoleVariable<int32> CVarDepthKinds(TEXT("palm.ShopDepth.Kinds"), 1, TEXT("1 = seven kinds of shops, no two neighbours alike, and walls between those that share a hall. 0 = as it was: cafes, surf shops and gift shops in turn."));
+TAutoConsoleVariable<int32> CVarDepthStock(TEXT("palm.ShopDepth.Stock"), 1, TEXT("1 = goods in those shops stand in groups with gaps, two arrangements in turns, cards, hours and names are in Chinese and English, and the floor is darker where things stand on it. 0 = as it was."));
 TAutoConsoleVariable<float> CVarDepthGlow(TEXT("palm.ShopDepth.Glow"), 1.f, TEXT("How warm and bright it is in those shops, times what the hour says."));
 
 namespace Shop = PalmShopPlan;
@@ -35,7 +36,7 @@ namespace Shop = PalmShopPlan;
 // The stretch of the avenue that has houses on its landward side, how far the pavement is from there, and how deep into the houses it is worth looking.
 constexpr double DepthFrom = 2500., DepthTo = 38500., DepthPavement = -985., DepthFront = 1500., DepthDeepest = 4300.;
 constexpr int32 DepthSide = 2048, DepthMaps = 1024;
-constexpr float DepthNear = 5200.f, DepthFar = 6500.f;      // in centimetres: where small things go and where all is gone
+constexpr float DepthNear = 5200.f, DepthFar = 6500.f, DepthShadeFar = 5200.f;      // in centimetres: where small things go, where all is gone, and where the dark on the floor goes
 
 bool ShinesShop(int32 Shape) { return Shape == Shop::BackGlow || Shape == Shop::CaseGlow || Shape == Shop::PendantGlow; }
 bool ShinesDay(int32 Shape) { return Shape == Shop::Strip || Shape == Shop::BarberGlow || Shape == Shop::PoleGlow; }
@@ -53,7 +54,43 @@ bool StandsShop(int32 Shape) { return Shape == Shop::BackBarA || Shape == Shop::
 // What lies on one of those, or shines in it.
 bool RestsShop(int32 Shape) { return Shape == Shop::BackGlow || (Shape >= Shop::Espresso && Shape <= Shop::Till) || Shape == Shop::BarberGlow || Shape == Shop::PoleGlow; }
 
-bool OpenShop(const TCHAR* File, int32 Wide, PalmPicture::EUse Use, bool bMask, PalmPicture::FSizes& Out)
+// Restock.phs has two of each of these, one after the other; they take turns with one another along a wall. See AGAIN in Tools/ShopDepth/kit.py.
+constexpr int32 DepthAgain[] = {Shop::TeeWall, Shop::Shelves, Shop::CoverWall, Shop::RecordBin, Shop::BreadRack};
+constexpr int32 DepthAgainMany = UE_ARRAY_COUNT(DepthAgain);
+/** The shape that a cast is one of; the second ones come after all others. */
+int32 DepthShape(int32 Cast) { return Cast < Shop::Shapes ? Cast : DepthAgain[Cast - Shop::Shapes]; }
+
+// Cards, hours and names in two languages, laid over the picture before its smaller sizes are made: x and y there, how wide and how high, x and y on Shop_zh.jpg. ZH in Tools/ShopDepth/atlas.py.
+constexpr int32 DepthWords[][6] = {{512, 512, 256, 256, 0, 0}, {1792, 768, 256, 128, 0, 256}, {1536, 768, 256, 384, 256, 0}, {0, 1536, 512, 256, 512, 0}, {512, 1536, 512, 256, 512, 256}, {1024, 1536, 512, 256, 512, 512},
+    {768, 1152, 512, 256, 0, 384}, {1280, 1152, 512, 256, 0, 640}, {1536, 1536, 512, 256, 512, 768}, {1536, 1792, 512, 256, 0, 896}, {0, 768, 512, 96, 512, 1024}, {1024, 768, 512, 96, 512, 1120}};
+#include "PalmShopFeet.inl"
+constexpr int32 DepthWordsWide = 1024, DepthWordsHigh = 1216;
+
+bool LayDepthWords(TArray<FColor>& Dots, int32 Wide)
+{
+    FImage Image;
+    if (Wide != DepthSide || !FImageUtils::LoadImage(*(FPaths::ProjectDir() / TEXT("Resources/PalmDetail/ShopDepth/Shop_zh.jpg")), Image) || Image.SizeX != DepthWordsWide || Image.SizeY != DepthWordsHigh || Image.NumSlices != 1) return false;
+    if (Image.Format != ERawImageFormat::BGRA8) Image.ChangeFormat(ERawImageFormat::BGRA8, Image.GammaSpace);
+    const FColor* const From = Image.AsBGRA8().GetData();
+    for (const auto& W : DepthWords)
+        for (int32 Y = 0; Y < W[3]; ++Y) FMemory::Memcpy(&Dots[(W[1] + Y) * Wide + W[0]], From + (W[5] + Y) * DepthWordsWide + W[4], W[2] * sizeof(FColor));
+    return true;
+}
+
+// The dark round the foot of a thing: full inside, none outside, half of it where the thing ends, so that two that stand side by side make one.
+constexpr double DepthShadeEdge = .16, DepthShadeUp = 1.6;            // of its size to either side; and how high it lies, above the boards of the floor
+void PaintDepthShade(PalmPicture::FSizes& Out)
+{
+    constexpr int32 Wide = 64;
+    TArray<FColor> Dots;
+    Dots.SetNumUninitialized(Wide * Wide);
+    const auto In = [](int32 I) { const float T = (I + .5f) / Wide; return FMath::SmoothStep(0.f, float(2. * DepthShadeEdge / (1. + 2. * DepthShadeEdge)), FMath::Min(T, 1.f - T)); };
+    for (int32 Y = 0; Y < Wide; ++Y)
+        for (int32 X = 0; X < Wide; ++X) { const float Is = 1.f - .46f * In(X) * In(Y); Dots[Y * Wide + X] = FLinearColor(Is, Is, Is).ToFColor(true); }
+    PalmPicture::Shrink(MoveTemp(Dots), Wide, Wide, PalmPicture::EUse::Colour, Out);
+}
+
+bool OpenShop(const TCHAR* File, int32 Wide, PalmPicture::EUse Use, bool bMask, PalmPicture::FSizes& Out, bool* bWords = nullptr)
 {
     FImage Image;
     if (!FImageUtils::LoadImage(*(FPaths::ProjectDir() / TEXT("Resources/PalmDetail/ShopDepth") / File), Image) || Image.SizeX != Wide || Image.SizeY != Wide || Image.NumSlices != 1) return false;
@@ -62,6 +99,7 @@ bool OpenShop(const TCHAR* File, int32 Wide, PalmPicture::EUse Use, bool bMask, 
     Dots.Append(Image.AsBGRA8().GetData(), Wide * Wide);
     // Occlusion, roughness, metal becomes what the city's paint reads: metal, occlusion, nothing, gloss.
     if (bMask) for (FColor& C : Dots) C = FColor(C.B, C.R, 0, 255 - C.G);
+    if (bWords) *bWords = LayDepthWords(Dots, Wide);
     PalmPicture::Shrink(MoveTemp(Dots), Wide, Wide, Use, Out);
     return Out.Mips.Num() > 0;
 }
@@ -161,8 +199,9 @@ struct UPalmShopDepth::FStock
 {
     TArray<FPalmCast> Casts;
     TArray<FBox> Sizes;
-    PalmPicture::FSizes Colour, Bumps, Mask;
-    bool bRead = false;
+    PalmPicture::FSizes Colour, Bumps, Mask, Shade;
+    bool bRead = false, bAgain = false, bWords = false;     // Casts: all shapes, then the second of each of DepthAgain
+    TArray<TPair<FPalmModel, FVector>> Feet;                // the dark on the floor of each shop, and where that is
     // What the map has there.
     std::vector<Shop::FBlock> Walls, Flats, Glasses;
     std::vector<Shop::FPane> Panes;
@@ -183,11 +222,11 @@ void UPalmShopDepth::Clear()
     if (IsValid(Holder)) Holder->Destroy();
     Holder = nullptr;
     Kept.Reset();
-    Skin = Lamp = Tube = DaySkin = DayLamp = RoseSkin = nullptr;
+    Skin = Lamp = Tube = DaySkin = DayLamp = RoseSkin = Shade = nullptr;
     Stock.Reset();
     Places.Reset();
     Stage = EStage::Waits;
-    LevelNow = Next = Waited = Skipped = Shops = Fronts = Bare = Doors = 0;
+    LevelNow = Next = Waited = Skipped = Shops = Fronts = Bare = Doors = Shades = 0;
     for (int32& Each : ByKind) Each = 0;
     NightShown = MuchShown = -1.f;
     Seconds = 0.;
@@ -286,7 +325,7 @@ void UPalmShopDepth::Plan()
     std::vector<Shop::FFront> All = Shop::Find(Stock->Panes, Leaves, Stock->Chairs, Stock->Walls, Stock->Flats, Fronts, Bare);
     if (bSeven) { Shop::ShareSeven(All); Shop::Divide(All, Stock->Walls, Stock->Flats, Stock->Glasses, Leaves); }
     else Shop::ShareThree(All);
-    Places.SetNum(Shop::Shapes);
+    Places.SetNum(Stock->Casts.Num());
     std::vector<Shop::FPut> Puts;
     const auto Pose = [](const Shop::FPut& Put) { return FTransform(FRotator(Put.Pitch, Put.Yaw, 0.), FVector(Put.X, Put.Y, Put.Z), FVector(Put.Sx, Put.Sy, Put.Sz)); };
     for (const Shop::FFront& Each : All)
@@ -325,6 +364,31 @@ void UPalmShopDepth::Plan()
             }
         for (int32 I = 0; I < Taken.Num(); ++I)
             if (Gone.Contains(I) || (Taken[I] && !bRough)) ++Skipped; else Places[Puts[I].Shape].Add(Pose(Puts[I]) * Frame);
+        if (Shade)
+        {
+            TPair<FPalmModel, FVector>& Foot = Stock->Feet.Emplace_GetRef(FPalmModel(), Frame.GetLocation());
+            for (int32 I = 0; I < Taken.Num(); ++I)
+            {
+                const Shop::FPut& Put = Puts[I];
+                if (Gone.Contains(I) || (Taken[I] && !bRough)) continue;
+                const FTransform At = Pose(Put);
+                // Corners as whoever stands before it looks down on them. FPalmModel counts to the right, up and out: -Y, Z and X.
+                const auto On = [&](double X, double Y, double Z) { const FVector P = At.TransformPosition(FVector(X, Y, Z)); return FVector(-P.Y, P.Z, P.X); };
+                // Bottles, cups, pails: all in the one mesh of this shop.
+                for (const auto& G : DepthGoods)
+                    if (G[0] == Put.Shape) Foot.Key.Quad(On(G[1] * .1, G[4] * .1, G[5] * .1 + .15), On(G[1] * .1, G[3] * .1, G[5] * .1 + .15), On(G[2] * .1, G[3] * .1, G[5] * .1 + .15), On(G[2] * .1, G[4] * .1, G[5] * .1 + .15), FVector2f(G[6] * .001f, G[8] * .001f), FVector2f(G[7] * .001f, G[9] * .001f), FPalmModel::Solid);
+                // The till, the coffee machine and the glass case stand on the counter, and have theirs there.
+                const bool bTop = Put.Shape == Shop::Espresso || Put.Shape == Shop::Case || Put.Shape == Shop::Till;
+                if (!bTop && (!StandsShop(Put.Shape) || Put.Z >= 1.)) continue;
+                const double Up = bTop ? Put.Z + .3 : DepthShadeUp;
+                const FBox Own = Stock->Sizes[Put.Shape];
+                const FVector Mid = Own.GetCenter(), Half = Own.GetExtent() * (1. + DepthShadeEdge * 2.);
+                // The edge of the counter towards the street, 34 cm before its middle: the case stands 4 cm before that. The dark ends there and does not hang in the air.
+                const double Reach = Put.Shape == Shop::Case ? FMath::Min(1., (30. - Mid.X) / Half.X) : 1.;
+                const auto Corner = [&](double X, double Y) { FVector P = On(Mid.X + X * Half.X, Mid.Y + Y * Half.Y, 0.); P.Y = Up + .02 * (I % 8); return P; };
+                Foot.Key.Quad(Corner(-1., 1.), Corner(-1., -1.), Corner(Reach, -1.), Corner(Reach, 1.), FVector2f(0.f, 0.f), FVector2f(1.f, float(.5 + .5 * Reach)), FPalmModel::Solid);
+            }
+        }
         // Doors that belong to this front, however far they stand open.
         if (Each.Room.bDoor)
             for (const FLeaf& Leaf : Stock->Leaves)
@@ -335,6 +399,20 @@ void UPalmShopDepth::Plan()
             Each.Room.Left, Each.Room.Right, Each.Room.Tall, Each.Room.bDoor ? 1 : 0, Each.Room.Gap, int32(Each.Room.Wings.size()), int32(Each.Room.Walls.size()), int32(Puts.size()), Stand, Blocked,
             int32(Each.Room.bOwnLeft) + int32(Each.Room.bOwnRight), int32(Each.Room.Sides.size()), int32(Each.Room.Keep.size()), Each.Seats);
     }
+    // Every other one is of the second kind. Bins stand in rows, 150 by 102 cm from one another: there it goes as on a chess board, or each would have its like behind it.
+    if (Stock->bAgain)
+        for (int32 K = 0; K < DepthAgainMany; ++K)
+        {
+            TArray<FTransform>& First = Places[DepthAgain[K]];
+            TArray<FTransform> Rest;
+            for (int32 I = 0; I < First.Num(); ++I)
+            {
+                const FVector At = First[I].GetLocation();
+                const bool bSecond = DepthAgain[K] == Shop::RecordBin ? ((FMath::RoundToInt(At.X / 150.) + FMath::RoundToInt(At.Y / 102.)) & 1) != 0 : I % 2 != 0;
+                (bSecond ? Places[Shop::Shapes + K] : Rest).Add(First[I]);
+            }
+            First = MoveTemp(Rest);
+        }
 }
 
 UMaterialInterface* UPalmShopDepth::Wears(int32 Shape) const
@@ -356,11 +434,40 @@ UMaterialInterface* UPalmShopDepth::Wears(int32 Shape) const
 
 bool UPalmShopDepth::Build()
 {
-    if (Next >= Shop::Shapes) return true;
-    const int32 K = Next++;
-    if (Places[K].Num() == 0) return false;
+    const int32 At = Next++;
+    if (At >= Places.Num())
+    {
+        // One flat thing a shop, on the floor; nothing of it in the shadow maps.
+        if (!Shade || !Stock->Feet.IsValidIndex(At - Places.Num())) return true;
+        const TPair<FPalmModel, FVector>& Foot = Stock->Feet[At - Places.Num()];
+        UMaterialInterface* const By[] = {Shade};
+        UStaticMesh* const Flat = Foot.Key.Faces.IsEmpty() ? nullptr : FPalmCast::Of(Foot.Key).Mesh(this, MakeArrayView(By));
+        if (!Flat) return false;
+        Kept.Add(Flat);
+        UStaticMeshComponent* const Part = NewObject<UStaticMeshComponent>(Holder, NAME_None, RF_Transient);
+        Holder->AddInstanceComponent(Part);
+        Part->SetMobility(EComponentMobility::Movable);
+        Part->SetupAttachment(Holder->GetRootComponent());
+        Part->SetStaticMesh(Flat);
+        Part->SetWorldLocation(Foot.Value);
+        Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        Part->SetGenerateOverlapEvents(false);
+        Part->SetCanEverAffectNavigation(false);
+        Part->SetCastShadow(false);
+        Part->SetReceivesDecals(false);
+        Part->SetVisibleInRayTracing(false);
+        Part->bAffectDistanceFieldLighting = false;
+        Part->bAffectDynamicIndirectLighting = false;
+        Part->SetTranslucentSortPriority(-4);
+        Part->SetCachedMaxDrawDistance(DepthShadeFar);
+        Part->RegisterComponent();
+        ++Shades;
+        return false;
+    }
+    if (Places[At].Num() == 0) return false;
+    const int32 K = DepthShape(At);
     UMaterialInterface* const By[] = {Wears(K)};
-    UStaticMesh* const Mesh = Stock->Casts[K].Mesh(this, MakeArrayView(By));
+    UStaticMesh* const Mesh = Stock->Casts[At].Mesh(this, MakeArrayView(By));
     if (!Mesh) return false;
     Kept.Add(Mesh);
     const bool bSmall = K == Shop::Till || K == Shop::Espresso || K == Shop::Case || K == Shop::CaseGlow || K == Shop::Cord || K == Shop::Hours || K == Shop::Pull || K == Shop::BarberGlow;
@@ -368,7 +475,7 @@ bool UPalmShopDepth::Build()
     {
         const float Far = bSmall ? DepthNear : DepthFar;
         Part->SetCullDistances(int32(Far * .85f), int32(Far));
-        Part->AddInstances(Places[K], false, true);
+        Part->AddInstances(Places[At], false, true);
         Part->RegisterComponent();
     }
     PalmCity::Did(TEXT("shop depth"));
@@ -394,11 +501,21 @@ bool UPalmShopDepth::Step()
     {
     case EStage::Waits:
         bSeven = CVarDepthKinds.GetValueOnGameThread() != 0;
+        bStocked = CVarDepthStock.GetValueOnGameThread() != 0;
         Stock = MakeShared<FStock, ESPMode::ThreadSafe>();
-        Reading = Async(EAsyncExecution::ThreadPool, [Into = Stock]()
+        Reading = Async(EAsyncExecution::ThreadPool, [Into = Stock, bNew = bStocked]()
         {
-            Into->bRead = ReadShop(TEXT("Shop.phs"), Shop::FloorDark, Into->Casts, Into->Sizes) && ReadShop(TEXT("Kinds.phs"), Shop::Shapes - Shop::FloorDark, Into->Casts, Into->Sizes) && OpenShop(TEXT("Shop_col.jpg"), DepthSide, PalmPicture::EUse::Colour, false, Into->Colour)
+            Into->bRead = ReadShop(TEXT("Shop.phs"), Shop::FloorDark, Into->Casts, Into->Sizes) && ReadShop(TEXT("Kinds.phs"), Shop::Shapes - Shop::FloorDark, Into->Casts, Into->Sizes) && OpenShop(TEXT("Shop_col.jpg"), DepthSide, PalmPicture::EUse::Colour, false, Into->Colour, bNew ? &Into->bWords : nullptr)
                 && OpenShop(TEXT("Shop_nor.jpg"), DepthMaps, PalmPicture::EUse::Data, false, Into->Bumps) && OpenShop(TEXT("Shop_arm.jpg"), DepthMaps, PalmPicture::EUse::Data, true, Into->Mask);
+            if (!Into->bRead || !bNew) return;
+            PaintDepthShade(Into->Shade);
+            // Goods as somebody left them. Without the file, or with one that does not fit, the old ones stay.
+            TArray<FPalmCast> Casts;
+            TArray<FBox> Sizes;
+            Into->bAgain = ReadShop(TEXT("Restock.phs"), DepthAgainMany * 2, Casts, Sizes);
+            if (!Into->bAgain) return;
+            // What the plan knows of them is the size of the old ones, and the new ones are inside that.
+            for (int32 K = 0; K < DepthAgainMany; ++K) { Into->Casts[DepthAgain[K]] = MoveTemp(Casts[K * 2]); Into->Casts.Add(MoveTemp(Casts[K * 2 + 1])); }
         });
         Stage = EStage::Reads;
         return true;
@@ -421,6 +538,12 @@ bool UPalmShopDepth::Step()
         DaySkin = PaintShop(this, Colour, Bumps, Mask);
         DayLamp = PaintShop(this, Colour, nullptr, nullptr);
         RoseSkin = PaintShop(this, Colour, Bumps, Mask);
+        if (UMaterialInterface* const Stain = bStocked ? LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/PalmDetail/M_PalmStain.M_PalmStain"), nullptr, LOAD_NoWarn | LOAD_Quiet) : nullptr)
+            if (UTexture2D* const Dark = Picture(Stock->Shade))
+            {
+                Shade = UMaterialInstanceDynamic::Create(Stain, this);
+                if (Shade) Shade->SetTextureParameterValue(TEXT("Stains"), Dark);
+            }
         if (!Skin || !Lamp || !Tube || !DaySkin || !DayLamp || !RoseSkin) return Fail(TEXT("no paint"));
         Stage = EStage::Looks;
         return false;
@@ -439,9 +562,9 @@ bool UPalmShopDepth::Step()
     {
         if (!Build()) return false;
         int32 Many = 0, Tris = 0, Kinds = 0;
-        for (int32 K = 0; K < Shop::Shapes; ++K) { Many += Places[K].Num(); Kinds += Places[K].Num() > 0; Tris += Places[K].Num() * Stock->Casts[K].Tris; }
-        UE_LOG(LogTemp, Display, TEXT("PALM_SHOP_DEPTH shops=%d seven=%d cafe=%d surf=%d gift=%d records=%d flowers=%d bakery=%d barber=%d pieces=%d shapes=%d tris=%d skipped=%d fronts=%d bare=%d doors=%d walls=%d lights=0 ms=%.0f"),
-            Shops, bSeven ? 1 : 0, ByKind[Shop::Cafe], ByKind[Shop::Surf], ByKind[Shop::Gift], ByKind[Shop::Records], ByKind[Shop::Flowers], ByKind[Shop::Bakery], ByKind[Shop::Barber], Many, Kinds, Tris, Skipped, Fronts, Bare, Doors, int32(Stock->Walls.size()), Seconds * 1000.);
+        for (int32 K = 0; K < Places.Num(); ++K) { Many += Places[K].Num(); Kinds += Places[K].Num() > 0; Tris += Places[K].Num() * Stock->Casts[K].Tris; }
+        UE_LOG(LogTemp, Display, TEXT("PALM_SHOP_DEPTH shops=%d seven=%d cafe=%d surf=%d gift=%d records=%d flowers=%d bakery=%d barber=%d pieces=%d shapes=%d tris=%d skipped=%d fronts=%d bare=%d doors=%d walls=%d lights=0 again=%d words=%d shades=%d ms=%.0f"),
+            Shops, bSeven ? 1 : 0, ByKind[Shop::Cafe], ByKind[Shop::Surf], ByKind[Shop::Gift], ByKind[Shop::Records], ByKind[Shop::Flowers], ByKind[Shop::Bakery], ByKind[Shop::Barber], Many, Kinds, Tris, Skipped, Fronts, Bare, Doors, int32(Stock->Walls.size()), Stock->bAgain ? 1 : 0, Stock->bWords ? 1 : 0, Shades, Seconds * 1000.);
         Stock.Reset();
         Places.Empty();
         Stage = EStage::Stands;
@@ -457,7 +580,7 @@ void UPalmShopDepth::Tick(float DeltaSeconds)
     UWorld* const World = GetWorld();
     if (!World || !PalmMap::Of(World).bLanes) return;
     if (!CVarDepth.GetValueOnGameThread()) { if (Stage != EStage::Waits) Clear(); return; }
-    if (Stage != EStage::Waits && bSeven != (CVarDepthKinds.GetValueOnGameThread() != 0)) Clear();      // the other arrangement, from the start
+    if (Stage != EStage::Waits && (bSeven != (CVarDepthKinds.GetValueOnGameThread() != 0) || bStocked != (CVarDepthStock.GetValueOnGameThread() != 0))) Clear();      // the other arrangement, from the start
     if (Stage == EStage::Nothing || !Black.Look(World)) return;
     if (Stage != EStage::Stands)
     {

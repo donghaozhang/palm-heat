@@ -122,6 +122,7 @@ void Lamp(AActor& Holder, const FTransform& Frame, const FVector& From, const FV
 #include "PalmPierLounge.inl"
 #include "PalmArmoryDressing.inl"
 #include "PalmServiceBay.inl"
+#include "PalmGrove.inl"
 
 TSharedPtr<FPalmArmory> FPalmArmory::Raise(AActor& Holder, TConstArrayView<UMaterialInterface*> Skins)
 {
@@ -161,6 +162,8 @@ TSharedPtr<FPalmArmory> FPalmArmory::Raise(AActor& Holder, TConstArrayView<UMate
     Lounge.Begin();
     FServiceBay Service;
     Service.Begin();
+    FStreetGrove Grove;
+    Grove.Begin();
     FFitout Room;
     Room.Exterior();
     Room.SalesFloor();
@@ -359,6 +362,7 @@ TSharedPtr<FPalmArmory> FPalmArmory::Raise(AActor& Holder, TConstArrayView<UMate
 
     Lounge.Install(Holder,FramePose,Skins);
     Service.Install(Holder,FramePose,Skins,&Shop->TurfOwners);
+    Grove.Install(Holder, Address);
     UE_LOG(LogTemp,Display,TEXT("PALM_STORE built stock=%d targets=%d blockers=%d tris=%d top=%.1f low=%.1f floor=%.1f entry=%s ms=%.1f"),
         Stocked, int32(Shop->Target[0].IsValid()) + int32(Shop->Target[1].IsValid()) + int32(Shop->Target[2].IsValid()),
         Room.Blockers.Num(),Finished.Tris,Top,Bottom,FramePose.GetLocation().Z,*Shop->Entrance().ToCompactString(),

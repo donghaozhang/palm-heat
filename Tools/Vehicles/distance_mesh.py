@@ -7,6 +7,7 @@ Keep the original coordinates, pigment, normals and material of each sample.
 
 import struct
 import zlib
+from contextlib import contextmanager
 
 import numpy as np
 
@@ -45,10 +46,32 @@ def stations(q, tolerance=0.19):
     return np.flatnonzero(keep)
 
 
+def shaded(points, normals, bend):
+    """Corners that carry their direction too, by the size of the part: a flat lid keeps the ring at which it bends."""
+    size = np.ptp(points.reshape(-1, 3), axis=0).max()
+    return np.concatenate((points, np.asarray(normals) * (bend * size)), -1) if bend and size > 12.0 else points
+
+
 class Body(Part):
     def __init__(self):
         super().__init__()
         self.far = Part()
+        self.reach = 0.19
+        self.bend = self.lids = 0.0
+
+    @contextmanager
+    def finer(self, reach):
+        """What lies in an opening is all edges and shade: there the street level follows the close one within reach, in cm."""
+        before, self.reach = self.reach, reach
+        try:
+            yield self
+        finally:
+            self.reach = before
+
+    def turned(self, *shape, **more):
+        self.bend = self.far.bend = self.lids
+        super().turned(*shape, **more)
+        self.bend = self.far.bend = 0.0
 
     def grid(self, points, paint, out, slot=0, normals=None):
         before = self.cursor
@@ -57,9 +80,11 @@ class Body(Part):
             return
         xyz = np.asarray(points, float)
         height, width = xyz.shape[:2]
-        rows = stations(xyz)
-        cols = stations(xyz.swapaxes(0, 1))
-        v = self.vertices[-1].reshape(height, width, -1)[np.ix_(rows, cols)]
+        full = self.vertices[-1].reshape(height, width, -1)
+        q = shaded(xyz, full[..., 3:6], self.bend)
+        rows = stations(q, self.reach)
+        cols = stations(q.swapaxes(0, 1), self.reach)
+        v = full[np.ix_(rows, cols)]
         n = v[..., 3:6]
         self.far.grid(v[..., :3], v[..., 6:], n, slot, n)
 

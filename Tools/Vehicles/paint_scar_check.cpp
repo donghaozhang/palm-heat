@@ -115,6 +115,29 @@ static void OnPanel()
     Ask(Narrow >= 3.f && Broad <= 6.f, "between three and six centimetres wide");
     Ask(Alike == 0, "no two have the same outline");
     Ask(bOut, "all faces look outwards");
+    // Many at one place, as somebody shoots who stands still: the last five lie apart by more than their own unevenness, and of the older ones little is left under them.
+    for (const int Shots : { 5, 12, 24 })
+    {
+        FSheet Pile[25]; const FSheet* All[25]; FMet Met; bool bClear = Meet(M.Soup(), nullptr, 0, { 7, -100, 3 }, { 0, 1, 0 }, 300, Met);
+        for (int K = 0; K < Shots && bClear; ++K)
+        {
+            bClear = Lay(M.Soup(), Met, 300 + K, Near.data(), int(Near.size()), Pile[K]);
+            for (int I = 0; I < K; ++I) Cover(Pile[I], Pile[K]);
+            All[K] = &Pile[K];
+        }
+        int Left = 0, Whole = 0;
+        for (int K = 0; K < Shots && bClear; ++K)
+        {
+            const float Up = Rise(All, Shots, K);
+            if (K > Shots - 5) bClear &= Up - Rise(All, Shots, K - 1) > .02f;
+            bClear &= Up + Pile[K].Most < .3f;
+            if (K < Shots - 5) { Left += Pile[K].Faces; Whole += Pile[K].Wanted; }
+        }
+        Pile[Shots] = Pile[0]; Pile[Shots].Middle.X += 9.f; All[Shots] = &Pile[Shots];
+        printf("      %d at one place: %d of %d faces left of those before the last five\n", Shots, Left, Whole);
+        Ask(bClear && Left * 4 <= Whole && Pile[Shots - 1].Faces == Pile[Shots - 1].Wanted && Rise(All, Shots + 1, Shots) == 0.f,
+            "of marks at one place the later lies over the earlier, one beside them lies as low as ever");
+    }
     // At the very edge: nothing may hang in the air.
     bool bOver = false; int Cut = 0;
     for (int Shot = 0; Shot < 40; ++Shot)

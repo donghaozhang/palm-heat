@@ -192,6 +192,7 @@ private:
     double LauncherFireTime = -1.;
     double NextInteractAt = 0.;
     double WantsCarUntil = 0., NextDoorTry = 0.;    // F was pressed at a car while somebody stood where he has to
+    TWeakObjectPtr<APalmVehicle> WantsCar;          // that car, and no other
     bool Board(APalmVehicle& Car);
     void WaitForDoor();
 

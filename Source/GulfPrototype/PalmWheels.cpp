@@ -1,5 +1,6 @@
 #include "PalmWheels.h"
 
+#include "PalmCarPart.h"
 #include "PalmCityState.h"
 #include "PalmPicture.h"
 #include "PalmRide.h"
@@ -119,7 +120,7 @@ UStaticMesh* Mesh(UObject* Outer, UMaterialInterface* Skin, const TSharedPtr<FMe
 
 UStaticMeshComponent* Part(AActor* Box, UStaticMesh* Mesh, UMaterialInterface* Skin, bool bShadow)
 {
-    UStaticMeshComponent* const Is = NewObject<UStaticMeshComponent>(Box, NAME_None, RF_Transient);
+    UStaticMeshComponent* const Is = NewObject<UPalmCarPart>(Box, NAME_None, RF_Transient);
     Box->AddInstanceComponent(Is);
     Is->SetMobility(EComponentMobility::Movable);
     Is->SetupAttachment(Box->GetRootComponent());
@@ -406,6 +407,10 @@ bool UPalmWheels::Draw(FCar& Entry, float Dt, float Wet)
         // A light that is told to shine on the car's own wheel (UPalmRim marks the car the picture is about) shines on this one, too.
         if (const FLightingChannels& Told = Old->LightingChannels; Told.bChannel2 != New->LightingChannels.bChannel2)
             for (UStaticMeshComponent* const One : { New, Grip }) One->SetLightingChannels(Told.bChannel0, Told.bChannel1, Told.bChannel2);
+
+        // Nor is it left out behind something close to the camera when the car's own wheel is not (UPalmCarStays).
+        if (const UPalmCarPart* const Own = Cast<UPalmCarPart>(Old))
+            for (UStaticMeshComponent* const One : { New, Grip }) if (UPalmCarPart* const Its = Cast<UPalmCarPart>(One)) Its->Stay(Own->Stays());
 
         const bool bGrip = bGrips && !W.bDisc, bShown = Grip->GetVisibleFlag();
         if (bShown != bGrip) { Grip->ResetSceneVelocity(); Grip->SetVisibility(bGrip); }

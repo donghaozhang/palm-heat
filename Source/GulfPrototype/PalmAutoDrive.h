@@ -13,6 +13,9 @@ public:
     /** From where the car stands now. False: there is no road near. */
     bool Begin(const APalmVehicle& Car);
 
+    /** Lane distance in cm plus the planner's U-turn penalty, or negative if unreachable.
+     *  Called when choosing a destination, never by the per-frame steering loop. */
+    double KerbRouteCost(const FVector2D& Where) const;
     /** Where to stop. Without it he drives about, and takes the streets he has seen least. */
     void To(const FVector& Where);
     void Anywhere();

@@ -24,6 +24,7 @@ struct FJob
     FIntPoint Size = FIntPoint(4, 4);
     TArray<TArray<uint8>> Mips;
     TArray<FVector3f> IronAt;
+    TArray<FVector4f> Mends;        // where a pipe was mended: along, across, half as long, half as wide
     bool bNeedIron = false;
     PalmPicture::FSizes IronSizes[4];
     float Took = 0.f;
@@ -152,6 +153,13 @@ void Years(FCanvas& Canvas, FJob& Out)
             const int32 I = V * Job.Size.X + U;
             const float Fine = Hills(S / 40.f, W / 24.f, 5 + Job.Seed, 2), Broad = Hills(S / 420.f, W / 260.f, 9 + Job.Seed, 2);
             Canvas.Dab(I, Soot, .16f * Street[U] * Rise(.05f, .7f, Broad + .3f * Fine));
+            // Oxidised binder in the spaces between the polished tracks. Break
+            // up the repeating bitumen without making a second layer of decals.
+            if (bRolled)
+            {
+                const float Exposed = Rise(.05f, .74f, .30f * Fine - Broad);
+                Canvas.Dab(I, FVector3f(.096f, .091f, .081f), .19f * Street[U] * Exposed);
+            }
             for (int32 K = 0; bRolled && K < Job.Runs.Num(); ++K)
             {
                 const FWays& X = Ways[K * Job.Size.X + U];
@@ -177,6 +185,19 @@ void Years(FCanvas& Canvas, FJob& Out)
             }
             const float Side = Job.HalfWide - FMath::Abs(W);
             Canvas.Dab(I, Soot, Street[U] * FMath::Clamp(.42f * FMath::Exp(-Side / 34.f) * (1.f + .9f * Broad + .5f * Fine), 0.f, .6f));
+            // Sand and loose grit settle in narrow, broken ribbons at the gutter.
+            // Change the waterline along each side. Leave crossings and the road
+            // paint above this pass clear. Use the street's existing noise fields.
+            if (bRolled && Side < 98.f && Street[U] > .01f)
+            {
+                const float Limit = 34.f + 24.f * Broad + 10.f * Fine;
+                const float Distance = Side - Limit;
+                const float Edge = 1.f - Rise(2.f, 9.f + Canvas.StepW, FMath::Abs(Distance));
+                const float Bank = 1.f - Rise(-7.f, 15.f, Distance);
+                const float Silt = Rise(-.3f, .51f, Fine - .55f * Broad);
+                const float Dust = Street[U] * Silt * (.23f * Edge + .15f * Bank);
+                Canvas.Dab(I, FVector3f(.132f, .107f, .074f), Dust);
+            }
         }
     if (!bRolled) return;
     // Only the tracks are smoother than the rest, and not by much: more, and whoever looks along the road into the low sun sees two white bands.
@@ -567,6 +588,7 @@ void Paint(FJob& Job)
             const float In = FMath::Min(FMath::Clamp(.5f + (Long - FMath::Abs(X - L)) / Canvas.StepL, 0.f, 1.f), FMath::Clamp(.5f + (Half - FMath::Abs(Y - W)) / Canvas.StepW, 0.f, 1.f));
             return In * (.66f + .16f * Hills(X / 55.f, Y / 55.f, Its, 2));
         });
+        if (bStreet) Job.Mends.Emplace(L, W, Long, Half);
         const float Rim[5][2] = {{-1.f, -1.f}, {1.f, -1.f}, {1.f, 1.f}, {-1.f, 1.f}, {-1.f, -1.f}};
         for (int32 K = 0; K < 4 && bSeams; ++K)
         {

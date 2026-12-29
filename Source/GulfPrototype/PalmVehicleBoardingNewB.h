@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Engine/EngineBaseTypes.h"
 
+class AActor;
 class APalmVehicle;
 class ACharacter;
 class UPoseableMeshComponent;
@@ -52,6 +53,13 @@ struct FPalmBoardNewB
 
     // Cut short by his death or because the game took him away. True: from here on the leaf falls shut by itself. The dead man's place is by the car where he was last seen, if there is room.
     static bool BreaksOff(APalmVehicle& Car, bool bDead, FTransform& OutPlace, bool& bOutPlaced);
+
+    // He is dead and goes limp where he is. The bones of the figure in the world, and where he himself has to be for that: over the ground, below or beside his hip.
+    static bool Holds(const APalmVehicle& Car, TMap<FName, FTransform>& OutBones, FTransform& OutPlace);
+    // Those bones for his own body, before it goes limp.
+    static void Lends(ACharacter& Who, const TMap<FName, FTransform>& Bones);
+    // The door stays as it is and Shell bears him until he is let out of the clinic. Then the door falls shut. Was is where the hip of the figure was.
+    static void Waits(APalmVehicle& Car, ACharacter& Who, AActor* Shell, const FVector& Was);
 
     // Somebody else at a front door, over the plain blend from standing at Door (0) to sitting at Seat (1): one shoe after the other from the ground over the sill, a hand on the window frame, and on the grip as the leaf comes in.
     static void Guest(UPoseableMeshComponent& Body, const FTransform& Door, const TArray<FTransform>& Stood, const FTransform& Seat, const TArray<FTransform>& Sat, float In);

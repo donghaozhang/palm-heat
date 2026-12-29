@@ -22,6 +22,8 @@ enum EPattern : int32 { Checker, Subway, Terrazzo, Planks, Pegs, Bricks, Grille,
 
 FIntRect Cell(EPalmPic Kind, int32 Index = 0);
 int32 Many(EPalmPic Kind);
+/** Spare square under the machines, or an empty rectangle if the stock layout changes. */
+FIntRect DiscFace();
 /** Where a plain colour lies in the picture: Light 1 is the colour itself, 0 black, and 1.3 has a shine on it. */
 FVector2f Ink(EPalmInk Which, float Light);
 FLinearColor Colour(EPalmInk Which);

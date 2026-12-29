@@ -51,7 +51,7 @@ static FAutoConsoleVariableRef CVarPalmBoardWalkStop(TEXT("palm.BoardWalk.Stop")
 static float GPalmBoardWalkDoor = .36f;
 static FAutoConsoleVariableRef CVarPalmBoardWalkDoor(TEXT("palm.BoardWalk.Door"), GPalmBoardWalkDoor, TEXT("Draft tuning: seconds the door opens before the boarding sequence starts."));
 static int32 GPalmBoardWalkTrace = 0;
-static FAutoConsoleVariableRef CVarPalmBoardWalkTrace(TEXT("palm.BoardWalk.Trace"), GPalmBoardWalkTrace, TEXT("1: log one line per tick of the walk to the door and of the boarding sequence (measurement only)."));
+static FAutoConsoleVariableRef CVarPalmBoardWalkTrace(TEXT("palm.BoardWalk.Trace"), GPalmBoardWalkTrace, TEXT("Measurement only. 1: walk, panels and poses. 2: 32 clearance joints and soles. 3: include all posed bones for skinning checks."));
 
 static float GPalmBoardWalkRunNear = 300.f;
 static FAutoConsoleVariableRef CVarPalmBoardWalkRunNear(TEXT("palm.BoardWalk.RunNear"), GPalmBoardWalkRunNear, TEXT("F out of a run nearer than this many cm to the car's body starts the boarding sequence at once (no walk). 0: never."));
@@ -167,7 +167,8 @@ float Ramp(float X, float From, float To)
 }
 bool LowCockpit(const FString& Id)
 {
-    return Id == TEXT("Scythe") || Id == TEXT("Meteora") || Id == TEXT("Vespera") || Id == TEXT("Calima");
+    return Id == TEXT("Scythe") || Id == TEXT("Meteora") || Id == TEXT("Vespera") || Id == TEXT("Calima")
+        || Id == TEXT("Cybertruck") || Id == TEXT("SU7") || Id == TEXT("ModelS");
 }
 // The left panel of the coupe in its own space, cut out of the mesh: from and to, in millimetres. The right one is its mirror image.
 constexpr int16 LiftPanel[][6] =
@@ -355,6 +356,34 @@ void TraceRiderPose(UPoseableMeshComponent& Rider, const FTransform& Root, const
         }
     }
 }
+// Optional offline skinning trace. The sparse pose is sufficient for the
+// legs, but extending it by rest offsets would straighten the fingers at
+// the door, count them through the rim and lose twists in the forearm.
+void TraceRiderSkin(UPoseableMeshComponent& Rider, const FTransform& Root)
+{
+    const auto& Ref=Rider.GetSkinnedAsset()->GetRefSkeleton();
+    const int32 Count=Rider.BoneSpaceTransforms.Num();
+    if (Count!=Ref.GetNum()) return;
+    TArray<FTransform> Posed;
+    Posed.SetNumUninitialized(Count);
+    FString Row;
+    for (int32 Index=0; Index<Count; ++Index)
+    {
+        const int32 Parent=Ref.GetParentIndex(Index);
+        Posed[Index]=Parent==INDEX_NONE ? Rider.BoneSpaceTransforms[Index] :
+            Rider.BoneSpaceTransforms[Index]*Posed[Parent];
+        const FTransform Bone=Posed[Index]*Root;
+        const FVector P=Bone.GetTranslation(), S=Bone.GetScale3D();
+        const FQuat Q=Bone.GetRotation();
+        Row+=FString::Printf(TEXT(" %s=%.6f,%.6f,%.6f,%.6f,%.4f,%.4f,%.4f,%.5f,%.5f,%.5f"),
+            *Ref.GetBoneName(Index).ToString(),Q.X,Q.Y,Q.Z,Q.W,P.X,P.Y,P.Z,S.X,S.Y,S.Z);
+        if ((Index+1)%6==0 || Index+1==Count)
+        {
+            UE_LOG(LogTemp,Display,TEXT("PALM_SKIN_ALL %d/%d%s"),Index+1,Count,*Row);
+            Row.Reset();
+        }
+    }
+}
 void PlaceLimb(UPoseableMeshComponent* Rider, FName Upper, FName Lower, FName Tip,
     const FVector& Target, const FVector& Pole, float Weight = 1.f)
 {
@@ -456,6 +485,7 @@ void KeepSolesUp(UPoseableMeshComponent* Rider, double Floor, float Weight, cons
 }
 #include "PalmCalimaTransfer.inl"
 #include "PalmSolanoTransfer.inl"
+#include "PalmEVTransfer.inl"
 
 /** Which way a knee bends. With the feet ahead of him and higher than the hips it goes up, or his shins would lie down sideways in the console. */
 FVector KneeWay(const FVector& Foot, double HipZ, double Aside)
@@ -1337,7 +1367,12 @@ void APalmVehicle::SeatRider(ACharacter* Character)
         PrepareSeatedLeg(0,Anchors->LeftFoot);
         PrepareSeatedLeg(1,Anchors->RightFoot);
     }
-    if (!HasBoardingLegs())
+    if (ActorHasTag(TEXT("PalmEV")))
+    {
+        PalmEVTransfer::Plant(Rider.Get(),true,Anchors->LeftFoot);
+        PalmEVTransfer::Plant(Rider.Get(),false,Anchors->RightFoot);
+    }
+    else if (!HasBoardingLegs())
     {
         PlaceLimb(Rider,TEXT("thigh_l"),TEXT("calf_l"),TEXT("foot_l"),Anchors->LeftFoot,KneeWay(Anchors->LeftFoot,Anchors->Pelvis.Z,-Apart));
         PlaceLimb(Rider,TEXT("thigh_r"),TEXT("calf_r"),TEXT("foot_r"),Anchors->RightFoot,KneeWay(Anchors->RightFoot,Anchors->Pelvis.Z,Apart));
@@ -1742,6 +1777,7 @@ bool APalmVehicle::BeginCarEntry(ACharacter* Character, APlayerController* PC)
     const float ApproachSeconds = (!PackRow && LowCockpit(ModelId)) ? FMath::Max(.52f, ApproachLength / 156.f) : HasBoardingLegs() ? FMath::Max(.57f, ApproachLength / 158.f) : FMath::Max(.22f, ApproachLength / 235.f);
     float TransferSeconds = !PackRow && LowCockpit(ModelId) ? 1.68f : 1.04f;
     if (ModelId==TEXT("Calima")) TransferSeconds=2.52f;
+    if (ActorHasTag(TEXT("PalmEV"))) TransferSeconds=PalmEVTransfer::Seconds(DoorSide,ModelId);
     if (HasBoardingLegs())
     {
         PlanFootsteps();
@@ -1784,7 +1820,7 @@ float APalmVehicle::BoardingDoorFraction(float IntoSeat) const
     if (!PackRow && LowCockpit(ModelId))
     {
         const float Phase = (IntoSeat - ApproachFraction) / (1.f - ApproachFraction);
-        const float Start = ModelId==TEXT("Meteora") ? .86f : .56f;
+        const float Start = (ModelId==TEXT("Meteora") || ActorHasTag(TEXT("PalmEV"))) ? .86f : .56f;
         Today = Ramp(IntoSeat, ApproachFraction * Start, ApproachFraction + (1.f - ApproachFraction) * .16f)
             * (1.f - Ramp(Phase, .77f, 1.f));
     }
@@ -2309,6 +2345,7 @@ bool APalmVehicle::BeginCarExit(APlayerController* PC)
         const bool Low = !PackRow && LowCockpit(ModelId);
         BoardingDuration = Low ? 2.16f : 1.22f;
         if (ModelId==TEXT("Calima")) BoardingDuration=3.04f;
+        if (ActorHasTag(TEXT("PalmEV"))) BoardingDuration=PalmEVTransfer::Seconds(DoorSide,ModelId)/.76f;
         ApproachFraction = Low ? .24f : .19f;
         if (CalimaTransfer::Leaving) ApproachFraction = .14f;      // no steps to turn round in: only the door has to come home
         if (HasBoardingLegs())
@@ -3199,7 +3236,7 @@ void APalmVehicle::PoseBoarding(float IntoSeat)
     const float CloseReach = .80f * Ramp(SeatPhase, .48f, .68f) * (1.f - Ramp(SeatPhase, .81f, .98f));
     // The Scythe has a narrow cutout and a powered latch. Keep the hand
     // on the wheel as the panel comes home, clear of the outside skin.
-    const bool PowerLatch = Low && ModelId == TEXT("Scythe");
+    const bool PowerLatch = Low && (ModelId == TEXT("Scythe") || ActorHasTag(TEXT("PalmEV")));
     const float InnerPull = PowerLatch ? 0.f : .52f * Ramp(SeatPhase, .69f, .78f) * (1.f - Ramp(SeatPhase, .87f, .99f));
     const float Reach = Lift ? 0.f : Low ? FMath::Max(OpenReach * (1.f - Ramp(SeatPhase, .03f, .23f)), InnerPull) : FMath::Max(OpenReach, CloseReach);
     if (Reach > .001f)
@@ -3213,6 +3250,13 @@ void APalmVehicle::PoseBoarding(float IntoSeat)
             Handle.Z = Dimensions.Z * .56f;
             Handle.X -= 13.f;
             if (SeatPhase > .5f) Handle.Y -= DoorSide * 15.f;
+            if (ActorHasTag(TEXT("PalmEV")))
+            {
+                const bool bTruck = ModelId == TEXT("Cybertruck");
+                Handle.X=bTruck ? -26. : ModelId==TEXT("SU7") ? -8. : -19.;
+                Handle.Y=DoorSide*(bTruck ? 118. : 107.);
+                Handle.Z=bTruck ? 114. : ModelId==TEXT("SU7") ? 77. : 78.;
+            }
         }
         if (const auto* Door = bEntryOnLeft ? LeftDoor.Get() : RightDoor.Get())
         {
@@ -3266,6 +3310,8 @@ void APalmVehicle::PoseBoarding(float IntoSeat)
     }
     const bool bSolano = Low && ModelId==TEXT("Meteora");
     if (bSolano) SolanoTransfer::Fit(Rider.Get(),Root,DoorSide,SeatPhase,BoardingDoor,StandingBones,BoardingSeat,SeatedBones);
+    if (ActorHasTag(TEXT("PalmEV")) && CabinRow)
+        PalmEVTransfer::Fit(Rider.Get(),Root,DoorSide,SeatPhase,BoardingDoor,StandingBones,BoardingSeat,SeatedBones,CabinRow->FloorZ);
     Rider->RefreshBoneTransforms();
     if (Lift && GPalmBoardWalkTrace && !CalimaTransfer::Rehearses)
     {
@@ -4037,9 +4083,10 @@ bool APalmVehicle::AdvanceBoarding(float Dt)
                 *ModelId, int32(!Enter && !Return), int32(Return), DoorSide, BoardingTime, IntoSeat,
                 int32(Rider->IsVisible()), int32(Driver->IsHidden()), int32(Driver->GetActorEnableCollision()),
                 Pin.X,Pin.Y,Pin.Z,Spin.X,Spin.Y,Spin.Z,Spin.W,*Marks);
-            if (GPalmBoardWalkTrace >= 2 && (PackRow || ModelId == TEXT("Meteora")))
+            if (GPalmBoardWalkTrace >= 2 && (PackRow || ModelId == TEXT("Meteora") || ActorHasTag(TEXT("PalmEV"))))
             {
                 TraceRiderPose(*Rider, DrawnInCar, TEXT("PALM_RIDER_SKIN"));
+                if (GPalmBoardWalkTrace >= 3) TraceRiderSkin(*Rider, DrawnInCar);
                 // Sample the surface under each shoe in model space. On a
                 // bank the two feet need not be over the same height.
                 FCollisionQueryParams Under(SCENE_QUERY_STAT(PalmRiderSurface), false, this);
@@ -4118,7 +4165,7 @@ bool APalmVehicle::AdvanceBoarding(float Dt)
         PC->SetViewTarget(this);
         ExitUnlockTime = GetWorld()->GetTimeSeconds() + .26f;
         if (!FPalmBoardNewB::ShutIn(*this)) PlayCue(TEXT("car_door_close"));
-        PlayCue(TEXT("car_start"), .45f);
+        if (!ActorHasTag(TEXT("PalmEV"))) PlayCue(TEXT("car_start"), .45f);
         SetEngine(true);
     }
     else

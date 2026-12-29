@@ -42,6 +42,8 @@ public:
 
     // For the weather. How dark it is for the drivers, 0 to 1: the lamps come up with it. Below 0 nobody says, and the look decides between day and night.
     static void SetDark(UWorld& World, float Dark);
+    // Whether a dipped beam that shines on people, too, lies on this one: when it is told to forget their lights now, one sees it change its colour.
+    static bool OnFolk(const UWorld& World, const AActor& Whom);
     // Gives the map's pieces the channel the dipped beams shine on. Under the black of the start nobody sees what that costs; at dusk it was a jolt.
     static void Prepare(UWorld& World);
     // The lamps that burn on the cars nearest to From, two or four of a car, those that face it.
@@ -55,6 +57,7 @@ private:
     float Share() const;            // of their night strength
     TArray<int32, TInlineAllocator<64>> Nearest(const FVector& From, double Reach, int32 MaxCars) const;     // those that burn
     int32 ModeNow() const;
+    bool bFolk = false;             // the beams shine on people and on his car: at night only. In the rain by day they lay on his car alone of all cars, and a green tank was golden
     struct FCar
     {
         TWeakObjectPtr<APalmVehicle> Vehicle;
@@ -74,7 +77,7 @@ private:
         float DipGain = 0.f, DipShown = -1.f, DipUnits = 0.f;
         uint8 Broken = 0, BrokenWas = 0;    // bit 0 front left, 1 front right, 2 rear left, 3 rear right
         int32 DipMode = 0;
-        bool bDipMade = false, bWantDip = false;
+        bool bDipMade = false, bWantDip = false, bDipFolk = false;
 
     };
     void Make(APalmVehicle& V, FCar& Car);

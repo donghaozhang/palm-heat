@@ -279,13 +279,16 @@ struct FLounge
         UStaticMesh* A=Seat->Make(&Holder,SeatParts);
         UStaticMesh* B=Desk->Make(&Holder,Wood);
         if (!A || !B) return;
-        // The two seats reuse one mesh and one set of mip chains. Both look
-        // towards the same table. The deep end stays short of the line at -313.
+        // Open the window end of the aisle. Angle the outer seat toward
+        // the centre of the table. The narrow upholstery variant is 6%
+        // slimmer across the arms, with unchanged pan height and depth.
+        // Apply the same transform to the mesh, collision and contact shadow.
         int32 Count=0;
         TArray<FTransform> Stands;
         auto Item=[&](UStaticMesh* Shape,double R,double D,double Angle)
         {
-            const FTransform Pose(FRotator(0.,Angle,0.),Local(R,Floor,D));
+            const FVector Scale = Shape==A ? FVector(1.,.94,1.) : FVector::OneVector;
+            const FTransform Pose(FRotator(0.,Angle,0.),Local(R,Floor,D),Scale);
             Stands.Add(Pose);
             if (auto* Part=Place(Holder,Shape,Pose*Frame,true,3420.f))
             {
@@ -295,8 +298,8 @@ struct FLounge
                 ++Count;
             }
         };
-        Item(A,600.,-103.,97.);
-        Item(A,600.,-229.,83.);
+        Item(A,582.,-159.,64.);
+        Item(A,589.,-261.,87.);
         Item(B,Tea,Mid,90.);
         FPalmModel Detail;
         Dress.Wait();

@@ -1,0 +1,146 @@
+[
+  {
+    "name": "CoralFan",
+    "species": "Bismarck Palm",
+    "seed": 769,
+    "resolution": 512,
+    "lod": 0.35,
+    "sourceTriangles": 25092,
+    "parts": [
+      {
+        "name": "bark",
+        "vertices": 2688,
+        "triangles": 4618,
+        "alpha": 0
+      },
+      {
+        "name": "leaf",
+        "vertices": 3132,
+        "triangles": 4536,
+        "alpha": 0.43
+      }
+    ],
+    "min": [
+      -2.9994559288024902,
+      0,
+      -3.0498955249786377
+    ],
+    "max": [
+      2.9813456535339355,
+      8.120625495910645,
+      2.9153246879577637
+    ],
+    "heightMetres": 8.120625495910645,
+    "GLB": "4f3db1c228fb9409503f3afbfb6a2793e0537cbfbd8d821ed5139ddaf65edb5e",
+    "bakes": [
+      {
+        "file": "CoralFanTrunk.phm",
+        "triangles": 4618,
+        "vertices": 2688,
+        "sha256": "51834b6a64ba9df36f026074468ddeb227fc382a9732d2c0bfe2e33226f1b142"
+      },
+      {
+        "file": "CoralFanCrown.phm",
+        "triangles": 4536,
+        "vertices": 3132,
+        "sha256": "fdc09c62f11c215d9ebd7aeb14049c6ed0c6f9328421517007b34f13a85ee8d6"
+      }
+    ]
+  },
+  {
+    "name": "KeysCoco",
+    "species": "Coconut Palm",
+    "seed": 769,
+    "resolution": 512,
+    "lod": 0.16,
+    "sourceTriangles": 30596,
+    "parts": [
+      {
+        "name": "bark",
+        "vertices": 2310,
+        "triangles": 3758,
+        "alpha": 0
+      },
+      {
+        "name": "leaf",
+        "vertices": 13680,
+        "triangles": 6840,
+        "alpha": 0.43
+      }
+    ],
+    "min": [
+      -3.4690043926239014,
+      0,
+      -4.597248077392578
+    ],
+    "max": [
+      6.771381378173828,
+      13.306608200073242,
+      5.098294258117676
+    ],
+    "heightMetres": 13.306608200073242,
+    "GLB": "ace9aff678d0ff751bd32ac31f45d0cc7835f20edce8f7a0879258195c8703d4",
+    "bakes": [
+      {
+        "file": "KeysCocoTrunk.phm",
+        "triangles": 3758,
+        "vertices": 2310,
+        "sha256": "5b4593a370680e564ee894aa67b038c43485fb113b22e3146e20e2f5e662ff96"
+      },
+      {
+        "file": "KeysCocoCrown.phm",
+        "triangles": 6840,
+        "vertices": 13680,
+        "sha256": "77b9eb5679594297495cdfbde08cd238534ceb7067eb1d01baad64e51589b666"
+      }
+    ]
+  },
+  {
+    "name": "PierFan",
+    "species": "California Fan Palm",
+    "seed": 2213,
+    "resolution": 512,
+    "lod": 0.25,
+    "sourceTriangles": 40596,
+    "parts": [
+      {
+        "name": "bark",
+        "vertices": 3201,
+        "triangles": 5054,
+        "alpha": 0
+      },
+      {
+        "name": "leaf",
+        "vertices": 5300,
+        "triangles": 7632,
+        "alpha": 0.43
+      }
+    ],
+    "min": [
+      -3.2882497310638428,
+      0,
+      -3.1435515880584717
+    ],
+    "max": [
+      2.985142946243286,
+      14.139753341674805,
+      3.073516845703125
+    ],
+    "heightMetres": 14.139753341674805,
+    "GLB": "3ef3e5b6011cb5cd7ee6dfd4f5788dc09bdd155875d8dd320fbb323355d72e97",
+    "bakes": [
+      {
+        "file": "PierFanTrunk.phm",
+        "triangles": 5054,
+        "vertices": 3201,
+        "sha256": "db05e467b1b7d0c193fe9f16d1288095c5220c2d69b2a65b3f057ccd2819a9cd"
+      },
+      {
+        "file": "PierFanCrown.phm",
+        "triangles": 7632,
+        "vertices": 5300,
+        "sha256": "2cc53ee8a62f902f3dfae482d4034424d77129e772503d074b7f809bbc85f9f2"
+      }
+    ]
+  }
+]

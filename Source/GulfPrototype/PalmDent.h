@@ -59,6 +59,8 @@ public:
     static bool Panes(const APalmVehicle& Car);
     /** What a shot that comes along there strikes is glass. */
     static bool OnGlass(const APalmVehicle& Car, const FVector& At, const FVector& Way);
+    /** The window of that door (1 left, 2 right) has fallen out. */
+    static bool Fallen(const APalmVehicle& Car, int32 Door);
     /** The cracks in the panes of a piece: Level 1 to 2 a blow, over 2 a bullet. false: as before. */
     static bool Stars(const APalmVehicle& Car, int32 Piece, FPalmDish (&Out)[4]);
     /** Its sheet metal itself is bent, or will be in a moment: the materials must not push it as well. */

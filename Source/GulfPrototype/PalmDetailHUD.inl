@@ -289,6 +289,11 @@ struct FDetailHUD
         if (Say.IsEmpty() && !Car) Say = Hero->GetPrompt();
         if (Say.IsEmpty() && Car && !Car->IsBoarding() && Car->GetSpeedKmh() < 2.8f) Say = TEXT("F  ·  Exit");
         if (!Say.IsEmpty() && Clear > 0.f) Notice(Say, 1822, 36, Clear);
+        if (Car && Clear>0.f)
+        {
+            const FString Pilot=Car->PilotHint(PalmText::Chinese());
+            if (!Pilot.IsEmpty()) Notice(Pilot,1714,35,Clear);
+        }
         if (bWelcome && !PC->GetCoastRun()) Welcome();
     }
 

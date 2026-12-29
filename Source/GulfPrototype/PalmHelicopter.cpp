@@ -2238,6 +2238,12 @@ bool FPalmHeliPort::OnEnter(APalmVehicle& V)
     return true;
 }
 
+bool FPalmHeliPort::IsDead(const APalmVehicle& V)
+{
+    const FPalmHeliState* const S = Enabled() ? V.HeliPort.Get() : nullptr;
+    return S && (S->bWrecked || S->Sim.engineDead);
+}
+
 void FPalmHeliPort::ExitMode(APalmVehicle& V, bool& bAerial, FVector& ExitVelocity)
 {
     if (!Enabled()) return;

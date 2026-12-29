@@ -61,6 +61,7 @@ struct FClips
     static void Sweep(const FString& Where, int32 Room);
 };
 TUniquePtr<FClips> GState;
+int32 GLost = 0;
 
 /**
  * Each frame, as soon as it has its time and before anything happens in it.
@@ -127,6 +128,7 @@ bool FClips::Tick()
     for (FPalmFilmDone Done; Film->Finished(Done);)
     {
         if (FPaths::IsSamePath(Done.Path, Kept)) Kept.Reset();
+        if (!Done.bWell) ++GLost;
         UE_LOG(LogPalmClips, Display, TEXT("PALM_CLIPS %s seconds=%.1f pictures=%d sound=%d mb=%.1f %s"), Done.bWell ? TEXT("wrote") : TEXT("lost"), Done.Seconds, Done.Pictures, Done.bSound ? 1 : 0, Done.Megabytes, *FPaths::GetCleanFilename(Done.Path));
         if (Done.bWell && FPaths::IsSamePath(FPaths::GetPath(Done.Path), PalmClips::Folder()))
         {
@@ -208,7 +210,7 @@ void Begin()
 
 void Mark(const TCHAR* What, float After)
 {
-    if (!GState || !GState->Film || GState->bByName) return;
+    if (!GState || !GState->Film || GState->bByName || !GState->bPlays) return;
     FClips& Me = *GState;
     const double Now = Clock();
     if (Me.Film->IsOpen()) { Me.Until = FMath::Min(FMath::Max(Me.Until, Now + After), Me.Began + Longest); return; }
@@ -243,6 +245,18 @@ void Stop()
     GState->Name.Reset(); GState->Ended = Clock();
     GState->bByName = false;
 }
+
+bool Rests()
+{
+    if (!GState) return true;
+    GState->bPlays = GState->bByName = false;       // the next tick closes what is open, and lets the film go once the last file is done
+    GState->Name.Reset();
+    return !GState->Film;
+}
+
+int32 Lost() { return GLost; }
+
+bool IsBusy() { return GState && GState->Film && GState->Film->IsBusy(); }
 
 void Finish() { if (GState) GState->Film.Reset(); }
 

@@ -617,6 +617,8 @@ inline void Divide(std::vector<FFront>& All, const std::vector<FBlock>& Walls, c
                 for (const double D : {-47., 0., 47.}) { const double Is = Reach(Walls, X + At + D, Mid, Z, false, bLeft ? 1. : -1., 1000.); Least = std::min(Least, Is); Most = std::max(Most, Is); }
                 const double Y = bLeft ? Mid + Least : Mid - Least;
                 if (Most > 995. || Most - Least > 2.) continue;
+                // What stands under the open sky is a garden wall beyond the house, not a side of the hall.
+                if (double Roof = 0.; !Level(Flats, X + At, bLeft ? Y - 12. : Y + 12., Z, true, 420., Roof)) continue;
                 const auto There = [&](const FBlock& G) { return G.X0 < X + At + 50. && G.X1 > X + At - 50. && G.Y0 < Y + 45. && G.Y1 > Y - 45. && G.Z1 > Each.Floor + 20. && G.Z0 < Each.Floor + 330.; };
                 if (std::any_of(Glasses.begin(), Glasses.end(), There) || std::any_of(Leaves.begin(), Leaves.end(), [&](const FLeaf& L) { return There(L.Is); })) continue;
                 Room.Sides.push_back({At, Least, bLeft});

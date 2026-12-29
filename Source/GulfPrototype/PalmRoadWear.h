@@ -39,15 +39,21 @@ public:
 
     FString Status() const;
 
+    // The newer asphalt of the streets that are painted now: patches where a pipe was mended, without what has the map's paint on it, and those round the covers.
+    struct FNewer { FVector2D At = FVector2D::ZeroVector; double Yaw = 0.; float HalfLong = 0.f, HalfWide = 0.f; bool bRound = false; };
+    int32 Newer(TArray<FNewer>& Out) const;     // another number after each street that was painted; INDEX_NONE when none of it is up
+
 private:
     static constexpr int32 Most = 8, Kept = 12;        // pictures up at once; and pictures there are, so that a cut back to where the camera was finds its street
-    struct FPiece { int32 Road = INDEX_NONE; float Away = 0.f, Show = 0.f, Set = -2.f; bool bPainted = false, bWanted = false; TArray<FVector3f> Iron; int32 Seams = 0; float Metres = 0.f; };
+    struct FPiece { int32 Road = INDEX_NONE; float Away = 0.f, Show = 0.f, Set = -2.f; bool bPainted = false, bWanted = false; TArray<FVector3f> Iron; TArray<FVector4f> Mends; int32 Seams = 0; float Metres = 0.f; };
     // What is painted once more for whoever stands near it: ten metres of the seams, a centimetre a point, or one cover. The first places are for those, the others for these.
     static constexpr int32 Tiles = 6, Covers = 6, Maps3 = 3;
     struct FClose { uint32 Key = 0; float Away = 0.f, Show = 0.f, Set = -2.f; bool bPainted = false, bWanted = false, bEmpty = false; };
 
     bool Begin(UWorld& World);
     void FindLines(UWorld& World);      // which roads the map has painted lines on
+    void FindPaint(UWorld& World);      // where all that paint lies, and the road that gets darker by itself in the rain
+    TArray<FVector4f> Beside(int32 Road, const TArray<FVector4f>& Mends) const;      // what of the patches has none of that paint on it
     void Choose(const FVector& Camera, bool bLate, float Within);
     void ChooseClose(const FVector& Camera, bool bHurry);
     void CollectClose(PalmWearPaint::FJob& Job, int32 Slot);
@@ -57,6 +63,7 @@ private:
     void Start(int32 Slot, int32 Road);
     void Collect();
     void Detail(const FVector& Camera);
+    void Bury(const FVector& Camera, float Wet);
     void Clear(const TCHAR* Why);
 
     UPROPERTY(Transient) TObjectPtr<AActor> Holder;
@@ -70,6 +77,10 @@ private:
     UPROPERTY(Transient) TArray<TObjectPtr<UDecalComponent>> Metal;
     UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> MetalLooks;
     UPROPERTY(Transient) TArray<TObjectPtr<UTexture2D>> IronMaps;
+    // Even asphalt that lies under the newer one in the rain, so that the old cracks do not come through it. A square and a round picture for all.
+    UPROPERTY(Transient) TArray<TObjectPtr<UDecalComponent>> Buried;
+    UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> BuriedLooks;
+    UPROPERTY(Transient) TArray<TObjectPtr<UTexture2D>> BuriedMaps;
     UPROPERTY(Transient) TArray<TObjectPtr<UTexture2D>> Sheens;        // how smooth each street is, for its tracks
     UPROPERTY(Transient) TArray<TObjectPtr<UDecalComponent>> CloseDecals;
     UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> CloseLooks;
@@ -81,6 +92,8 @@ private:
     int32 Shown = -1;
     bool bSaid = false;
     TArray<FPiece> Pieces;
+    struct FFlat { FVector2D At = FVector2D::ZeroVector, Half = FVector2D::ZeroVector; double Yaw = 0.; };       // a flat thing on the ground, from above
+    TArray<FFlat> Paint, Darker;
     TArray<bool> Lined, Driven;         // one for each road: the map has painted lines on it; a lane runs along it
     TSharedPtr<PalmWearPaint::FJob, ESPMode::ThreadSafe> Painting;
     FPalmBlack Black;

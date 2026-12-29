@@ -1,6 +1,9 @@
 #include "PalmMapBeachCar.h"
 
+#include "PalmArmory.h"
+#include "PalmMantisPawn.h"
 #include "PalmMap.h"
+#include "PalmRiftTank.h"
 #include "PalmVehicle.h"
 #include "Components/PrimitiveComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -10,6 +13,7 @@
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
 #include "HAL/IConsoleManager.h"
+#include "Misc/CommandLine.h"
 
 namespace
 {
@@ -144,10 +148,40 @@ void FPalmBeachCar::Wheels(APalmVehicle& V, float Dt)
             *V.ModelId, Climbed, Highest, Before, float(V.Road.Velocity.Size2D()) * .036f, GCsStreet, S.Blows, V.Driver ? 1 : 0, (unsigned long long)GFrameCounter);
 }
 
+// Log only: a road vehicle against the tank, driven or left standing, however
+// slowly. The tank counts only what its own tracks run into, and the crash
+// line below starts at CrashMin.
+void FPalmBeachCar::Tank(const APalmVehicle& V, const FHitResult& Hit)
+{
+    // Nobody reads it in an ordinary game: only a scripted run writes it.
+    static const bool bTold = FCString::Strifind(FCommandLine::Get(), TEXT("-PalmPlaytest=")) != nullptr;
+    const UPrimitiveComponent* Thing = Hit.GetComponent();
+    if (!bTold || !Hit.bBlockingHit || !Thing || !V.BeachCar.IsValid()) return;
+    const APalmMantisPawn* Driven = Cast<APalmMantisPawn>(Hit.GetActor());
+    if (!Driven)
+    {
+        if (Thing->GetCollisionObjectType() != ECC_WorldDynamic) return;
+        const FPalmArmory* Shop = FPalmArmory::Find(V.GetWorld());
+        if (!Shop || !Shop->Exhibit || !Shop->Exhibit->Owns(Thing)) return;
+    }
+    const float Into = -float(FVector::DotProduct(V.Road.Velocity, Hit.ImpactNormal.GetSafeNormal2D()));
+    FPalmBeachCarState& S = *V.BeachCar;
+    const double Now = V.GetWorld()->GetTimeSeconds();
+    if (Now - S.TankAt < .5 && Into < S.TankInto + 100.f) return;
+    S.TankAt = Now;
+    S.TankInto = Into;
+    const FVector At = V.GetActorLocation();
+    UE_LOG(LogTemp, Display, TEXT("PALM_TANKHIT car=%s id=%s drive=%d into_kmh=%.1f kmh=%.1f tank_kmh=%.1f traffic=%d n=(%.2f,%.2f,%.2f) pen=%d at=(%.0f,%.0f,%.1f) contact=(%.0f,%.0f,%.1f) t=%.3f frame=%llu"),
+        *V.GetName(), *V.ModelId, Driven ? 1 : 0, Into * .036f, float(V.Road.Velocity.Size2D()) * .036f, Driven ? float(Driven->GetVelocity().Size2D()) * .036f : 0.f,
+        V.IsInTraffic() ? 1 : 0, Hit.ImpactNormal.X, Hit.ImpactNormal.Y, Hit.ImpactNormal.Z, Hit.bStartPenetrating ? 1 : 0, At.X, At.Y, At.Z,
+        Hit.ImpactPoint.X, Hit.ImpactPoint.Y, Hit.ImpactPoint.Z, Now, (unsigned long long)GFrameCounter);
+}
+
 void FPalmBeachCar::Met(APalmVehicle& V, const FHitResult& Hit)
 {
     const UWorld* World = V.GetWorld();
     if (!World) return;
+    Tank(V, Hit);
 
     if (GCsLean > 0.f)
         if (APalmVehicle* Other = Cast<APalmVehicle>(Hit.GetActor()))

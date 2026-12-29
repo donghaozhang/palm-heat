@@ -13,6 +13,8 @@ struct FPalmDriverPlace
     float Fore, Up, Lean, Knees;
     FVector Wheel;
     float Size;
+    // The three stitched rims have different horn pads and thumb ledges.
+    float GripBack = 0.f;
 };
 
 namespace
@@ -22,9 +24,9 @@ TAutoConsoleVariable<int32> CVarDriverFit(TEXT("palm.DriverFit"), 1,
 
 // Measured with him in the cars: his back lies on the seat, his cap is clear of the roof, his elbows and knees are clear of the door and his thighs of the rim, and his arms reach the top of it.
 const FPalmDriverPlace DriverPlaces[] = {
-    {TEXT("old:Cybertruck"), 0.f, 0.f, 12.0f, .24f, FVector(60, -43, 115), 0.90909f},
-    {TEXT("old:SU7"), 0.f, 0.f, 19.0f, .24f, FVector(47, -40, 89.5), 0.86124f},
-    {TEXT("old:ModelS"), 0.f, 0.f, 20.0f, .24f, FVector(46, -39, 88), 0.87560f},
+    {TEXT("old:Cybertruck"), 0.f, 0.f, 12.0f, .24f, FVector(60, -43, 115), 0.90909f, 2.51f},
+    {TEXT("old:SU7"), 0.f, 0.f, 19.0f, .24f, FVector(47, -40, 89.5), 0.86124f, 1.93f},
+    {TEXT("old:ModelS"), 0.f, 0.f, 20.0f, .24f, FVector(46, -39, 88), 0.87560f, .54f},
     {TEXT("old:Calima"), 0.f, 0.f, 25.f, .205f, FVector(76.76, -.04, 67.58), .74f},
     {TEXT("pack:Sedan"), 0.f, -3.5f, 16.f, .28f, FVector(40.15, -35.64, 94.24), 1.f},
     {TEXT("pack:Muscle"), 7.f, -5.f, 26.f, .18f, FVector(21.29, -34.6, 83.4), .9259f},
@@ -138,7 +140,7 @@ void FPalmDriverFit::Steer(UPoseableMeshComponent& Rider, const FString& Body, f
         if (Inner.Z > 0.) Inner = -Inner;
         const double Reach = FVector::Distance(BoneIn(Ref, Rest, Middle).GetLocation(), Wrist);
 
-        const FVector Goal = Root.InverseTransformPosition(Place->Wheel + Away * RimOut * Place->Size - Fingers * Reach * .9 - Palm * 3.2);
+        const FVector Goal = Root.InverseTransformPosition(Place->Wheel - FVector(Place->GripBack, 0., 0.) + Away * RimOut * Place->Size - Fingers * Reach * .9 - Palm * 3.2);
         const FVector Pole = Root.InverseTransformVectorNoScale(FVector(-.25, .55 * Out, -1.));
         const int32 Shoulder = Ref.GetParentIndex(Upper);
         const FTransform Under = Shoulder == INDEX_NONE ? FTransform::Identity : BoneIn(Ref, Local, Shoulder);

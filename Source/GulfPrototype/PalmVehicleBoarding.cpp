@@ -4007,6 +4007,35 @@ bool APalmVehicle::AdvanceBoarding(float Dt)
         Underfoot.AddIgnoredActor(Driver);
         KeepSolesUp(Rider, ModelRoot->GetComponentTransform().TransformPosition(BoardingDoor.GetLocation()).Z - 4., Ramp(IntoSeat, 0.f, .08f) * (1.f - Ramp(IntoSeat, .86f, .98f)), Underfoot);
     }
+    // Sample the rendered skeleton after the final door cap, ground
+    // correction and head clearance. The walking pawn stays at the point
+    // of interaction while the rider moves and cannot stand in for it.
+    if (GPalmBoardWalkTrace && Rider && ModelRoot && Driver)
+    {
+        const auto* Panel = DoorSide < 0.f ? LeftDoor.Get() : RightDoor.Get();
+        if (Panel)
+        {
+            FString Marks;
+            Marks.Reserve(730);
+            const FTransform Frame = ModelRoot->GetComponentTransform();
+            const FTransform DrawnInCar = Rider->GetComponentTransform().GetRelativeTransform(Frame);
+            const FTransform Door = Panel->GetComponentTransform().GetRelativeTransform(Frame);
+            const FVector Pin = Door.GetLocation();
+            const FQuat Spin = Door.GetRotation();
+            for (const TCHAR* Name : {TEXT("pelvis"),TEXT("spine_03"),TEXT("neck_01"),TEXT("head"),
+                TEXT("upperarm_l"),TEXT("lowerarm_l"),TEXT("hand_l"),TEXT("upperarm_r"),TEXT("lowerarm_r"),TEXT("hand_r"),
+                TEXT("thigh_l"),TEXT("calf_l"),TEXT("foot_l"),TEXT("ball_l"),
+                TEXT("thigh_r"),TEXT("calf_r"),TEXT("foot_r"),TEXT("ball_r")})
+            {
+                const FVector At = DrawnInCar.TransformPosition(Rider->GetBoneLocationByName(Name, EBoneSpaces::ComponentSpace));
+                Marks += FString::Printf(TEXT(" %s=%.2f,%.2f,%.2f"),Name,At.X,At.Y,At.Z);
+            }
+            UE_LOG(LogTemp, Display, TEXT("PALM_RIDER_FRAME id=%s out=%d back=%d side=%.0f t=%.4f into=%.5f draw=%d hidden=%d collision=%d base=%.3f,%.3f,%.3f rot=%.6f,%.6f,%.6f,%.6f%s"),
+                *ModelId, int32(!Enter && !Return), int32(Return), DoorSide, BoardingTime, IntoSeat,
+                int32(Rider->IsVisible()), int32(Driver->IsHidden()), int32(Driver->GetActorEnableCollision()),
+                Pin.X,Pin.Y,Pin.Z,Spin.X,Spin.Y,Spin.Z,Spin.W,*Marks);
+        }
+    }
     if (GPalmBoardWalkTrace && !Enter && GExit.bHangs && PackRow && Rider)
     {
         const FTransform At = Rider->GetRelativeTransform();

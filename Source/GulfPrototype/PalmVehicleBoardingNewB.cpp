@@ -1,12 +1,15 @@
 #include "PalmVehicleBoardingNewB.h"
+#include "PalmCrashFx.h"
 #include "PalmDoorAjar.h"
 #include "PalmDoorSide.h"
 #include "PalmMotion.h"
+#include "PalmStagger.h"
 #include "PalmVehicle.h"
 #include "PalmVehicleCabin.h"
 #include "GulfCharacter.h"
 #include "Animation/AnimSequence.h"
 #include "Camera/PlayerCameraManager.h"
+#include "Components/BoxComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/PoseableMeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -381,7 +384,7 @@ void NbLetsGo(const FNbState& S, const FTransform& LeafT)
     GNbTail.Palm = {LeafT.TransformPosition(S.Palms[3].On), LeafT.TransformVectorNoScale(S.Palms[3].Along), LeafT.TransformVectorNoScale(S.Palms[3].Looks)};
 }
 
-struct FNbFalls { TWeakObjectPtr<APalmVehicle> Car; float Side = -1.f, From = 0.f, T = 0.f, Set = 0.f; };
+struct FNbFalls { TWeakObjectPtr<APalmVehicle> Car; float Side = -1.f, From = 0.f, T = 0.f, Set = 0.f; TWeakObjectPtr<AGulfCharacter> Lies; TWeakObjectPtr<AActor> Shell, Street; TSet<FIntPoint> Paved; FVector Laid = FVector::ZeroVector, Hip = FVector::ZeroVector; FTransform Stood, First, Rode; double Flung = 0., Deep = 0., Over = 0.; double Most = 0., Low = 0.; float Lain = 0.f, When = 0.f, Long = 0.f; };        // not before he who lies in it is gone
 FNbFalls GNbFalls;
 
 float NbAjar(const UStaticMeshComponent& Door) { return PalmDoorAjar::Of(Door); }        // as SetDoorOpening has it
@@ -723,6 +726,52 @@ static FAutoConsoleCommand GPalmBoardStandCam(TEXT("palm.Board.StandCam"),
             GNbCamRot.Pitch, GNbCamRot.Yaw, GNbCamFov);
     }));
 
+// The street does not bear a limp body. The tiles he fell on (FPalmRagdoll::LayFloor) reach some two metres: pushed farther with the car he would sink. More of them, where he comes to.
+static void NbPave(UWorld& World, const AActor& Car, const AActor& Shell, const FVector& Hip, const FTransform& Stands)
+{
+    constexpr double Tile = 45., Deep = 100.;        // small: at a kerb one of them stands over the edge by no more than half of itself
+    const FIntPoint Under(FMath::FloorToInt32(Hip.X / Tile), FMath::FloorToInt32(Hip.Y / Tile));
+    for (int32 Ix = -3; Ix <= 3; ++Ix)
+        for (int32 Iy = -3; Iy <= 3; ++Iy)
+        {
+            const FIntPoint Cell(Under.X + Ix, Under.Y + Iy);
+            if (GNbFalls.Paved.Contains(Cell)) continue;
+            GNbFalls.Paved.Add(Cell);
+            const FVector2D Off((Cell.X + .5) * Tile - Stands.GetLocation().X, (Cell.Y + .5) * Tile - Stands.GetLocation().Y);
+            const FVector Tilt = Stands.GetRotation().GetUpVector(), At((Cell.X + .5) * Tile, (Cell.Y + .5) * Tile, Stands.GetLocation().Z - (Off.X * Tilt.X + Off.Y * Tilt.Y) / FMath::Max(Tilt.Z, .5));
+            if (FMath::Max(FMath::Abs(At.X - GNbFalls.Laid.X), FMath::Abs(At.Y - GNbFalls.Laid.Y)) < 142.) continue;        // the first ones reach at least 165 from where he was
+            FCollisionQueryParams Params(SCENE_QUERY_STAT(PalmBoardPave), false, &Car);
+            FHitResult Ground;
+            if (!World.LineTraceSingleByObjectType(Ground, At + FVector(0., 0., 60.), At - FVector(0., 0., 250.), FCollisionObjectQueryParams(ECC_WorldStatic), Params)) continue;
+            if (Ground.bStartPenetrating) { Ground.ImpactPoint = At; Ground.ImpactNormal = FVector::UpVector; }        // in a wall: as high as the car stands, not up there
+            AActor* Street = GNbFalls.Street.Get();
+            if (!Street)
+            {
+                FActorSpawnParameters Spawn;
+                Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+                Spawn.ObjectFlags |= RF_Transient;
+                Street = World.SpawnActor<AActor>(AActor::StaticClass(), FTransform::Identity, Spawn);
+                if (!Street) return;
+                Street->SetLifeSpan(FMath::Max(Shell.GetLifeSpan(), 1.f));        // as long as what bears him in the car
+                GNbFalls.Street = Street;
+            }
+            UBoxComponent* const Box = NewObject<UBoxComponent>(Street);
+            Box->SetMobility(EComponentMobility::Static);
+            Box->SetBoxExtent(FVector(Tile * .5 + .5, Tile * .5 + .5, Deep));
+            Box->SetCollisionObjectType(ECC_WorldStatic);
+            Box->SetCollisionEnabled(ECollisionEnabled::PhysicsOnly);
+            Box->SetCollisionResponseToAllChannels(ECR_Ignore);
+            Box->SetCollisionResponseToChannel(ECC_PhysicsBody, ECR_Block);
+            Box->SetGenerateOverlapEvents(false);
+            Box->SetCanEverAffectNavigation(false);
+            if (!Street->GetRootComponent()) Street->SetRootComponent(Box);
+            // Flush with a slope, and not with the side of a stone.
+            const FVector Up = Ground.ImpactNormal.Z > .9 ? Ground.ImpactNormal : FVector::UpVector;
+            Box->SetWorldLocationAndRotation(Ground.ImpactPoint - Up * Deep, FQuat::FindBetweenNormals(FVector::UpVector, Up));
+            Box->RegisterComponent();
+        }
+}
+
 void FPalmBoardNewB::WorldTick(UWorld* World, ELevelTick Type, float DeltaSeconds)
 {
     if (GNbTail.Car.IsValid() && World && GNbTail.Car->GetWorld() == World)
@@ -738,20 +787,102 @@ void FPalmBoardNewB::WorldTick(UWorld* World, ELevelTick Type, float DeltaSecond
             if (U >= 1.f) GNbTail = FNbTail();
         }
     }
-    if (GNbFalls.Car.IsValid() && World && GNbFalls.Car->GetWorld() == World)
+    if (AGulfCharacter* const Limp = GNbFalls.Lies.Get(); Limp && World && Limp->GetWorld() == World && Limp->IsDead() && Limp->GetMesh()->IsSimulatingPhysics())
+    {
+        // How far his hip went from one picture to the next, and how deep.
+        const FVector Hip = Limp->GetMesh()->GetSocketLocation(TEXT("pelvis"));
+        GNbFalls.Lain += DeltaSeconds;
+        if (const double Went = FVector::Dist(Hip, GNbFalls.Hip); Went > GNbFalls.Most) { GNbFalls.Most = Went; GNbFalls.When = GNbFalls.Lain; GNbFalls.Long = DeltaSeconds; }
+        if (const APalmVehicle* const Bears = GNbFalls.Car.Get(); Bears && Bears->ModelRoot)
+        {
+            // Pushed by another car he may go along with this one or stay on the road. What he does beyond both of them is a throw.
+            const FTransform Rides = Bears->ModelRoot->GetComponentTransform();
+            GNbFalls.Flung = FMath::Max(GNbFalls.Flung, FMath::Min(FVector::Dist(Hip, GNbFalls.Hip), FVector::Dist(Hip, Rides.TransformPosition(GNbFalls.Rode.InverseTransformPosition(GNbFalls.Hip)))) / FMath::Max(DeltaSeconds, .001f));
+            GNbFalls.Rode = Rides;
+        }
+        // How high the ends of him and his hip are over the street that is under each of them.
+        FCollisionQueryParams Params(SCENE_QUERY_STAT(PalmBoardDeep), false, Limp);
+        if (GNbFalls.Car.IsValid()) Params.AddIgnoredActor(GNbFalls.Car.Get());
+        for (const TCHAR* const Bone : {TEXT("hand_l"), TEXT("hand_r"), TEXT("foot_l"), TEXT("foot_r"), TEXT("head"), TEXT("pelvis")})
+        {
+            const FVector At = Limp->GetMesh()->GetSocketLocation(Bone);
+            FHitResult Ground;
+            // Deep under the street, or in a wall, there is no street to be found from here: then it is as high as the car stands.
+            const bool bStreet = World->LineTraceSingleByObjectType(Ground, At + FVector(0., 0., 60.), At - FVector(0., 0., 400.), FCollisionObjectQueryParams(ECC_WorldStatic), Params) && !Ground.bStartPenetrating;
+            const FVector Off = At - GNbFalls.Rode.GetLocation(), Up = GNbFalls.Rode.GetRotation().GetUpVector();
+            GNbFalls.Over = bStreet ? At.Z - Ground.ImpactPoint.Z : Off.Z + (Off.X * Up.X + Off.Y * Up.Y) / FMath::Max(Up.Z, .5);        // the hip is the last of them
+            GNbFalls.Deep = FMath::Min(GNbFalls.Deep, GNbFalls.Over);
+        }
+        GNbFalls.Low = FMath::Min(GNbFalls.Low, Hip.Z);
+        GNbFalls.Hip = Hip;
+    }
+    if (AActor* const Shell = GNbFalls.Shell.Get(); Shell && World && Shell->GetWorld() == World)
+    {
+        // Another car may push this one while he lies in it: what bears him goes along. Without the car there is nothing to lie on.
+        const APalmVehicle* const Car = GNbFalls.Car.Get();
+        const FTransform Goal = Car && Car->ModelRoot ? Car->ModelRoot->GetComponentTransform() : GNbFalls.Stood;
+        if (!Car || Car->IsHidden() || FVector::DistSquared(Goal.GetLocation(), GNbFalls.Stood.GetLocation()) > FMath::Square(300.)) Shell->Destroy();
+        else if (!Goal.Equals(GNbFalls.Stood, .01))
+        {
+            // A little behind the car: struck by all of its walls within one picture he would be thrown.
+            FTransform Now = GNbFalls.Stood;
+            Now.BlendWith(Goal, 1.f - FMath::Exp(-DeltaSeconds / .05f));
+            TInlineComponentArray<UBoxComponent*> Boxes(Shell);
+            for (UBoxComponent* const Box : Boxes)
+            {
+                const FTransform There = Box->GetComponentTransform().GetRelativeTransform(GNbFalls.Stood) * Now;
+                Box->SetWorldLocationAndRotation(There.GetLocation(), There.GetRotation());
+            }
+            const FVector Ahead = GNbFalls.Hip + Goal.GetLocation() - GNbFalls.Stood.GetLocation();
+            GNbFalls.Stood = Now;
+            if (GNbFalls.Lies.IsValid()) NbPave(*World, *Car, *Shell, Ahead, Goal);
+        }
+    }
+    if (GNbFalls.Lies.IsValid() && !GNbFalls.Lies->IsDead())
+    {
+        UE_LOG(LogTemp, Display, TEXT("PALM_BOARDLAY most_cm=%.1f at_s=%.2f frame_ms=%.0f low_z=%.1f last=%.1f,%.1f,%.1f s=%.2f"), GNbFalls.Most, GNbFalls.When, GNbFalls.Long * 1000.f, GNbFalls.Low, GNbFalls.Hip.X, GNbFalls.Hip.Y, GNbFalls.Hip.Z, GNbFalls.Lain);
+        const FVector Seat = GNbFalls.Rode.InverseTransformPosition(GNbFalls.Hip);
+        UE_LOG(LogTemp, Display, TEXT("PALM_BOARDRODE car_cm=%.1f flung_cms=%.0f deep_cm=%.1f over_cm=%.1f tilt=%.1f in_car=%.0f,%.0f,%.0f"), FVector::Dist(GNbFalls.Rode.GetLocation(), GNbFalls.First.GetLocation()), GNbFalls.Flung, GNbFalls.Deep, GNbFalls.Over,
+            FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(GNbFalls.First.GetRotation().GetUpVector().Z, -1., 1.))), Seat.X, Seat.Y, Seat.Z);
+        GNbFalls.Lies.Reset();
+        if (AActor* const Shell = GNbFalls.Shell.Get()) Shell->Destroy();
+        if (AActor* const Street = GNbFalls.Street.Get()) Street->Destroy();
+        GNbFalls.Paved.Reset();
+    }
+    if (GNbFalls.Car.IsValid() && World && GNbFalls.Car->GetWorld() == World && !GNbFalls.Lies.IsValid())
     {
         APalmVehicle& Car = *GNbFalls.Car;
-        GNbFalls.T += FMath::Max(0.f, DeltaSeconds);
-        const float U = FMath::Min(GNbFalls.T / .5f, 1.f);
+        const bool bLift = Car.ModelId == TEXT("Calima");
+        const auto Tell = [&Car](float Dt)          // with palm.BoardWalk.Trace 1, one line a picture: where the panel hangs, as PALM_LIFT has it
+        {
+            static const IConsoleVariable* const Trace = IConsoleManager::Get().FindConsoleVariable(TEXT("palm.BoardWalk.Trace"));
+            const UStaticMeshComponent* const Panel = DoorAt(Car, GNbFalls.Side);
+            if (!Trace || Trace->GetInt() == 0 || !Panel) return;
+            const FVector Pin = Panel->GetRelativeLocation();
+            const FQuat Spin = Panel->GetRelativeRotation().Quaternion();
+            UE_LOG(LogTemp, Display, TEXT("PALM_LIFTSHUTS side=%.0f dt=%.4f open=%.4f base=%.3f,%.3f,%.3f rot=%.6f,%.6f,%.6f,%.6f"), GNbFalls.Side, Dt, GNbFalls.Set, Pin.X, Pin.Y, Pin.Z, Spin.X, Spin.Y, Spin.Z, Spin.W);
+        };
+        if (bLift && GNbFalls.T <= 0.f)
+        {
+            // Where on the way in it would stand like this, and shutting.
+            Tell(0.f);
+            float Open = Car.ApproachFraction + .5f * (1.f - Car.ApproachFraction), Shut = 1.f;
+            for (int32 Halves = 0; Halves < 20; ++Halves) { const float Mid = (Open + Shut) * .5f; (Car.BoardingDoorFraction(Mid) >= GNbFalls.From ? Open : Shut) = Mid; }
+            GNbFalls.T = Open;
+        }
+        // The coupe's panel is not let drop. It is driven home as it is behind him, and a long picture does not take it further than a short one.
+        GNbFalls.T += bLift ? FMath::Clamp(DeltaSeconds, 0.f, .035f) / Car.BoardingDuration : FMath::Max(0.f, DeltaSeconds);
+        const float U = bLift ? (GNbFalls.T >= 1.f ? 1.f : 0.f) : FMath::Min(GNbFalls.T / .5f, 1.f);
         const UStaticMeshComponent* const Door = DoorAt(Car, GNbFalls.Side);
         if (Car.IsBoarding() || !Door || FMath::Abs(NbAjar(*Door) - GNbFalls.Set) > .01f) GNbFalls = FNbFalls();        // somebody else has hold of it
         else
         {
-            GNbFalls.Set = GNbFalls.From * (1.f - U * U);
+            GNbFalls.Set = bLift ? FMath::Min(GNbFalls.Set, Car.BoardingDoorFraction(FMath::Min(GNbFalls.T, 1.f))) : GNbFalls.From * (1.f - U * U);
             Car.SetDoorOpening(GNbFalls.Side, GNbFalls.Set);
+            if (bLift) Tell(DeltaSeconds);
             if (U >= 1.f)
             {
-                Car.PlayCue(TEXT("car_door_close"));
+                if (GNbFalls.From >= (bLift ? .01f : .02f)) Car.PlayCue(TEXT("car_door_close"));
                 GNbFalls = FNbFalls();
             }
         }
@@ -778,6 +909,16 @@ int32 FPalmBoardNewB::Mode() { return GPalmBoardNew; }
 
 bool FPalmBoardNewB::StepsOverKerb() { return GPalmBoardKerb != 0; }
 bool FPalmBoardNewB::TriesBothDoors() { return GPalmBoardTouch != 0; }
+
+// How far the picture was ahead of the car he was placed by, at the worst, from the moment his way was laid out. Whatever it was, he jumped by it.
+static TWeakObjectPtr<const APalmVehicle> GNbOwesCar;
+static float GNbOwes = 0.f;
+static void NbOwes(const APalmVehicle& Car, bool bAnew)
+{
+    if (bAnew || GNbOwesCar.Get() != &Car) { GNbOwesCar = &Car; GNbOwes = 0.f; }
+    const FVector At = Car.GetActorLocation();
+    GNbOwes = FMath::Max(GNbOwes, float(FVector::Dist(UPalmCrashFx::Owed(Car).TransformPosition(At), At)));
+}
 
 bool FPalmBoardNewB::Eligible(const APalmVehicle& Car, const ACharacter* Who, float Side)
 {
@@ -828,6 +969,7 @@ bool FPalmBoardNewB::OwnsDoor(const APalmVehicle& Car, const ACharacter* Charact
 
 bool FPalmBoardNewB::Pose(APalmVehicle& Car, float IntoSeat)
 {
+    NbOwes(Car, false);
     if (GPalmBoardNew == 0 && GPalmBoardNewTrace == 0 && !GNb.Car.IsValid()) return false;
     const bool bEnter = Car.BoardingPhase == APalmVehicle::EBoardingPhase::Enter;
     if (GNb.bOut)
@@ -925,6 +1067,7 @@ bool FPalmBoardNewB::Pose(APalmVehicle& Car, float IntoSeat)
 
 bool FPalmBoardNewB::ShutIn(const APalmVehicle& Car)
 {
+    if (GNbOwes > .5f) UE_LOG(LogTemp, Display, TEXT("PALM_BOARD_OWED id=%s out=0 cm=%.1f"), *Car.ModelId, GNbOwes);
     const bool bHeard = GNbHeard.Get() == &Car;
     GNbHeard.Reset();
     return bHeard;
@@ -964,12 +1107,73 @@ bool FPalmBoardNewB::BreaksOff(APalmVehicle& Car, bool bDead, FTransform& OutPla
     UE_LOG(LogTemp, Display, TEXT("PALM_BOARDBREAK id=%s side=%s dead=%d door=%.0f by_the_door=%d t=%.2f"), *Car.ModelId, Car.DoorSide > 0.f ? TEXT("R") : TEXT("L"), bDead ? 1 : 0, Open * 66.f, bOutPlaced ? 1 : 0, Car.BoardingTime);
     if (GNb.Car.Get() == &Car) GNb = FNbState();
     if (GNbTail.Car.Get() == &Car) GNbTail = FNbTail();
-    if (Open < .02f) return false;
+    if (Open < (Car.ModelId == TEXT("Calima") ? .001f : .02f)) return false;       // its rear edge is 6 cm out at .02
     GNbFalls.Car = &Car;
     GNbFalls.Side = Car.DoorSide;
     GNbFalls.From = GNbFalls.Set = Open;
     GNbFalls.T = 0.f;
     return true;
+}
+
+bool FPalmBoardNewB::Holds(const APalmVehicle& Car, TMap<FName, FTransform>& OutBones, FTransform& OutPlace)
+{
+    UPoseableMeshComponent* const Rider = Car.Rider;
+    if (GPalmBoardBreak == 0 || !PalmStagger::IsOn() || !Rider || !Rider->GetSkinnedAsset() || !Car.Driver || !Car.ModelRoot || Rider->GetBoneIndex(TEXT("pelvis")) == INDEX_NONE) return false;
+    for (int32 I = 0; I < Rider->GetNumBones(); ++I) OutBones.Add(Rider->GetBoneName(I), Rider->GetBoneTransformByName(Rider->GetBoneName(I), EBoneSpaces::WorldSpace));
+    const FVector Hip = OutBones.FindChecked(TEXT("pelvis")).GetLocation();
+    const FTransform Model = Car.ModelRoot->GetComponentTransform();
+    FVector Under = Model.InverseTransformPosition(Hip);
+    Under = Model.TransformPosition(FVector(Under.X, Under.Y, 0.));
+    FHitResult Floor;
+    if (Car.Surface(Under, Floor) && FMath::Abs(Floor.ImpactPoint.Z - Under.Z) < 75.) Under.Z = Floor.ImpactPoint.Z;
+    OutPlace = FTransform(FRotator(0., Rider->GetComponentRotation().Yaw + 90., 0.), FVector(Hip.X, Hip.Y, Under.Z + Car.Driver->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 3.));
+    return true;
+}
+
+void FPalmBoardNewB::Lends(ACharacter& Who, const TMap<FName, FTransform>& Had)
+{
+    USkeletalMeshComponent* const Leader = Who.GetMesh();
+    if (!Leader || !Leader->GetSkeletalMeshAsset()) return;
+    const FReferenceSkeleton& Bones = Leader->GetSkeletalMeshAsset()->GetRefSkeleton();
+    TArray<FTransform>& Space = const_cast<TArray<FTransform>&>(Leader->GetComponentSpaceTransforms());
+    if (Space.Num() != Bones.GetNum()) return;
+    const TArray<FTransform> Plain = Leader->GetBoneSpaceTransforms();
+    const FTransform Here = Leader->GetComponentTransform();
+    for (int32 I = 0; I < Bones.GetNum(); ++I)
+    {
+        const int32 Parent = Bones.GetParentIndex(I);
+        const FTransform* const Bone = Had.Find(Bones.GetBoneName(I));
+        if (Parent == INDEX_NONE) Space[I] = Bones.GetRefBonePose()[I];
+        else if (Bone) Space[I] = Bone->GetRelativeTransform(Here);
+        else Space[I] = (Plain.IsValidIndex(I) ? Plain[I] : Bones.GetRefBonePose()[I]) * Space[Parent];
+        Space[I].NormalizeRotation();
+    }
+}
+
+void FPalmBoardNewB::Waits(APalmVehicle& Car, ACharacter& Who, AActor* Shell, const FVector& Was)
+{
+    if (AActor* const Old = GNbFalls.Shell.Get()) Old->Destroy();
+    if (AActor* const Old = GNbFalls.Street.Get()) Old->Destroy();
+    GNbFalls.Paved.Reset();
+    const UStaticMeshComponent* const Door = DoorAt(Car, Car.DoorSide);
+    GNbFalls.Car = &Car;
+    GNbFalls.Side = Car.DoorSide;
+    GNbFalls.From = GNbFalls.Set = Door ? NbAjar(*Door) : 0.f;
+    GNbFalls.T = 0.f;
+    GNbFalls.Lies = Cast<AGulfCharacter>(&Who);
+    GNbFalls.Shell = Shell;
+    GNbFalls.Stood = GNbFalls.First = GNbFalls.Rode = Car.ModelRoot->GetComponentTransform();
+    GNbFalls.Flung = 0.;
+    const FVector Hip = Who.GetMesh()->GetSocketLocation(TEXT("pelvis"));
+    GNbFalls.Hip = Was;
+    GNbFalls.Laid = Who.GetActorLocation();
+    GNbFalls.Low = Hip.Z;
+    GNbFalls.Deep = 1.e4;
+    GNbFalls.Over = 0.;
+    GNbFalls.Most = 0.;
+    GNbFalls.Lain = GNbFalls.When = GNbFalls.Long = 0.f;
+    UE_LOG(LogTemp, Display, TEXT("PALM_BOARDLIES id=%s side=%s door=%.0f was=%.1f,%.1f,%.1f hip=%.1f,%.1f,%.1f shift_cm=%.1f ground=%.1f"), *Car.ModelId, Car.DoorSide > 0.f ? TEXT("R") : TEXT("L"), GNbFalls.From * 66.f,
+        Was.X, Was.Y, Was.Z, Hip.X, Hip.Y, Hip.Z, FVector::Dist(Was, Hip), Who.GetActorLocation().Z - Who.GetSimpleCollisionHalfHeight() - 3.);
 }
 
 // Something is there that does not step aside when it is asked to.
@@ -1046,10 +1250,30 @@ bool FPalmBoardNewB::BeginOut(APalmVehicle& Car)
     FVector Old = Over * Model.InverseTransformPosition(Car.ExitCapsule);
     if (Street.bOn) Old -= Street.Up * (Old.Z / Street.Up.Z);
     const auto Spot = [&Model, &Over, &Street](double X, double Y) { return Model.TransformPosition(Over * Street.Put(FVector(X, Y, 0.))); };
+    // The box his own car drives with, which no query looks at. A slanting crash draws the body up to half a metre to one side of it.
+    const auto InBox = [&Car](const FVector& At)
+    {
+        const FVector In = Car.Hull->GetComponentTransform().InverseTransformPosition(At), Box = Car.Hull->GetScaledBoxExtent();
+        const double Room = Car.Driver->GetCapsuleComponent()->GetScaledCapsuleRadius() + 1.99;
+        return FMath::Abs(In.Y) < Box.Y + Room && FMath::Abs(In.X) < Box.X + Room;
+    };
     FVector Place = Spot(NbStance.X + Edge.X, Old.Y);
     const float Half = Car.Driver->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
     bool bPlace = false, bAmong = false, bClose = false;
     int32 NoFloor = 0, Uneven = 0, Barred = 0;
+    // The top of a low post or block is no place to end on: next to nothing a foot away is as high as it. A kerb is, on its own side.
+    const auto OnPost = [&Car](const FHitResult& Top)
+    {
+        int32 Same = 0;
+        for (int32 K = 0; K < 8; ++K)
+        {
+            const double X = 30. * FMath::Cos(K * UE_DOUBLE_PI / 4.), Y = 30. * FMath::Sin(K * UE_DOUBLE_PI / 4.);
+            FHitResult Near;
+            Same += Car.Surface(Top.ImpactPoint + FVector(X, Y, 0.), Near) && Near.ImpactNormal.Z >= .65f
+                && FMath::Abs(Near.ImpactPoint.Z - Top.ImpactPoint.Z + (Near.ImpactNormal.X * X + Near.ImpactNormal.Y * Y) / Near.ImpactNormal.Z) < 5.;
+        }
+        return Same < 2;
+    };
     const int32 Tries = GPalmBoardKerb != 0 ? 11 : 1;       // further out by 6 cm each, and at last where he is without a look at the kerb
     for (int32 Turn = 0; !bPlace && Turn < (GPalmBoardTouch != 0 ? 2 : 1) * Tries; ++Turn)      // the second time round somebody may stand there: he is asked aside meanwhile
     {
@@ -1067,19 +1291,20 @@ bool FPalmBoardNewB::BeginOut(APalmVehicle& Car)
             }
         if (!bLevel) { ++Uneven; continue; }
         Try.Z = Floor.ImpactPoint.Z + Half + 4.f;
-        const auto Free = [&] { return Turn < Tries ? Car.DoorIsClear(Car.Driver, Try) : !NbWalled(Car, *Car.Driver, Try); };
+        const auto Free = [&] { return !InBox(Try) && (Turn < Tries ? Car.DoorIsClear(Car.Driver, Try) : !NbWalled(Car, *Car.Driver, Try)); };
         if (!Free() && !(Street.bOn && NbPerches(Car, *Car.Driver, Try) && Free())) { ++Barred; continue; }
+        if (OnPost(Floor)) { ++Uneven; continue; }
         Place = Try;
         bPlace = true;
         bAmong = Turn >= Tries;
     }
     // Another car has stopped right beside his, often at an angle. If his body has room where he shuts the door, he ends closer to his own car, or a step ahead of that place or behind it.
-    const auto Stands = [&Car, Half](FVector& At, float Slim)
+    const auto Stands = [&Car, Half, &OnPost](FVector& At, float Slim)
     {
         FHitResult Floor;
         if (!Car.Surface(At, Floor) || Floor.ImpactNormal.Z < .65f || FMath::Abs(Floor.ImpactPoint.Z - At.Z) > 32.f) return false;
         At.Z = Floor.ImpactPoint.Z + Half + 4.f;
-        return !NbWalled(Car, *Car.Driver, At, Slim);
+        return !NbWalled(Car, *Car.Driver, At, Slim) && !OnPost(Floor);
     };
     FVector Stance = Spot(NbStance.X + Edge.X, NbStance.Y + Edge.Y);
     if (!bPlace && GPalmBoardTouch != 0 && Stands(Stance, 12.f))
@@ -1087,7 +1312,7 @@ bool FPalmBoardNewB::BeginOut(APalmVehicle& Car)
             for (const float Closer : {0.f, 6.f, 11.f, 16.f})
             {
                 FVector Try = Spot(NbStance.X + Edge.X + Along, Old.Y + Closer);
-                if (bPlace || !Stands(Try, 0.f)) continue;
+                if (bPlace || InBox(Try) || !Stands(Try, 0.f)) continue;
                 bAmong = !Car.DoorIsClear(Car.Driver, Try);
                 Stance = Try;
                 bPlace = bClose = true;
@@ -1178,6 +1403,7 @@ static UAnimSequence* NbIdleOf(const ACharacter& Who, const USkeletalMeshCompone
 
 void FPalmBoardNewB::Stands(APalmVehicle& Car)
 {
+    NbOwes(Car, true);
     ACharacter* const Who = Car.Driver;
     UPoseableMeshComponent* const Rider = Car.Rider;
     const USkeletalMesh* const Mesh = Rider ? Cast<USkeletalMesh>(Rider->GetSkinnedAsset()) : nullptr;
@@ -1243,13 +1469,28 @@ struct FNbHop
     float By[6], Turn;
     FNbHop(const FNbSeen& A, const FNbSeen& B) : Turn(FMath::Abs(FMath::FindDeltaAngleDegrees(A.Faces, B.Faces))) { for (int32 I = 0; I < 6; ++I) By[I] = float(FVector::Dist(A.At[I], B.At[I])); }
     float Most() const { return FMath::Max(FMath::Max(By[0], By[1]), FMath::Max(By[2], By[3])); }
+    // The worse of the two, joint by joint.
+    void Or(float Least) { for (float& One : By) One = FMath::Max(One, Least); }
+    void Or(const FNbHop& Other) { for (int32 I = 0; I < 6; ++I) By[I] = FMath::Max(By[I], Other.By[I]); Turn = FMath::Max(Turn, Other.Turn); }
 };
+// The same man as the picture has him. A car that hit something is drawn further on than it is while it moves, and whoever hangs on it with it.
+static FNbSeen GNbShown;
+static FNbSeen NbShown(const APalmVehicle& Car, const FNbSeen& Seen)
+{
+    const FTransform Owed = UPalmCrashFx::Owed(Car);
+    FNbSeen Out = Seen;
+    for (FVector& At : Out.At) At = Owed.TransformPosition(At);
+    Out.Faces = float(Owed.TransformVectorNoScale(FRotator(0., Seen.Faces, 0.).Vector()).Rotation().Yaw);
+    return Out;
+}
 
 void FPalmBoardNewB::Drawn(const APalmVehicle& Car, const USkinnedMeshComponent& Body)
 {
     GNbSeen = NbSees(Body);
     GNbSeen.Car = &Car;
     if (Body.GetOwner() != &Car) GNbSeen.Goes = Body.GetOwner()->GetVelocity();
+    GNbShown = Body.GetOwner() == &Car ? NbShown(Car, GNbSeen) : GNbSeen;
+    NbOwes(Car, Body.GetOwner() != &Car);
 }
 
 void FPalmBoardNewB::TookOver(const APalmVehicle& Car)
@@ -1261,9 +1502,13 @@ void FPalmBoardNewB::TookOver(const APalmVehicle& Car)
     for (FVector& At : Then.At) At += From.Goes * Car.GetWorld()->GetDeltaSeconds();
     Car.Rider->RefreshBoneTransforms();
     const FNbSeen Now = NbSees(*Car.Rider);
-    const FNbHop Hop(Then, Now), Still(From, Now);
-    UE_LOG(LogTemp, Display, TEXT("PALM_BOARD_SEAM id=%s out=0 hip=%.1f head=%.1f foot_l=%.1f foot_r=%.1f yaw=%.1f hands=%.1f/%.1f speed=%.0f"), *Car.ModelId, Hop.By[0], Hop.By[1], FMath::Min(Hop.By[2], Still.By[2]), FMath::Min(Hop.By[3], Still.By[3]),
-        Hop.Turn, Hop.By[4], Hop.By[5], From.Goes.Size2D());
+    const FNbSeen Shown = NbShown(Car, Now);
+    FNbHop Hop(Then, Now), Still(From, Now);
+    Hop.Or(FNbHop(Then, Shown));
+    Still.Or(FNbHop(From, Shown));
+    if (GNbOwes > .5f) { Hop.Or(GNbOwes); Still.Or(GNbOwes); }
+    UE_LOG(LogTemp, Display, TEXT("PALM_BOARD_SEAM id=%s out=0 hip=%.1f head=%.1f foot_l=%.1f foot_r=%.1f yaw=%.1f hands=%.1f/%.1f speed=%.0f owed=%.1f"), *Car.ModelId, Hop.By[0], Hop.By[1], FMath::Min(Hop.By[2], Still.By[2]), FMath::Min(Hop.By[3], Still.By[3]),
+        Hop.Turn, Hop.By[4], Hop.By[5], From.Goes.Size2D(), GNbOwes);
 }
 
 void FPalmBoardNewB::HandOver(APalmVehicle& Car, ACharacter& Who)
@@ -1276,8 +1521,8 @@ void FPalmBoardNewB::HandOver(APalmVehicle& Car, ACharacter& Who)
     auto* const Motion = Leader && Shown ? Cast<UPalmMotionAnimInstance>(Leader->GetAnimInstance()) : nullptr;
     const AGulfCharacter* const Hero = Cast<AGulfCharacter>(&Who);
     if (!Mine || !His || !Motion || GNbSeen.Car.Get() != &Car || (Hero && Hero->IsDead())) return;
-    const FNbSeen Last = GNbSeen;
-    GNbSeen = FNbSeen();
+    const FNbSeen Last = GNbSeen, Pictured = GNbShown;
+    GNbSeen = GNbShown = FNbSeen();
     // All his layers begin anew, with his shoes on the ground; the first round also tells them where the ground is.
     const auto Anew = [&]
     {
@@ -1376,9 +1621,14 @@ void FPalmBoardNewB::HandOver(APalmVehicle& Car, ACharacter& Who)
             }
         }
     }
+    Left.Or(FNbHop(Pictured, NbSees(*Shown)));
+    if (GNbOwes > .5f) Left.Or(GNbOwes);
+    // off: how much air there is between him and the box his car drives with; less than nothing is inside it.
+    const FVector In = Car.Hull->GetComponentTransform().InverseTransformPosition(Who.GetActorLocation()), Box = Car.Hull->GetScaledBoxExtent();
+    const double Off = FMath::Max(FMath::Abs(In.X) - Box.X, FMath::Abs(In.Y) - Box.Y) - Who.GetCapsuleComponent()->GetScaledCapsuleRadius();
     // own: how far his own stance is from it, which he goes over in the next third of a second.
-    UE_LOG(LogTemp, Display, TEXT("PALM_BOARD_SEAM id=%s out=1 hip=%.1f head=%.1f foot_l=%.1f foot_r=%.1f yaw=%.1f hands=%.1f/%.1f rounds=%d own=%.1f/%.1f/%.1f/%.1f:%.1f"), *Car.ModelId, Left.By[0], Left.By[1], Left.By[2], Left.By[3], Left.Turn, Left.By[4], Left.By[5], Rounds,
-        Own.By[0], Own.By[1], Own.By[2], Own.By[3], Own.Turn);
+    UE_LOG(LogTemp, Display, TEXT("PALM_BOARD_SEAM id=%s out=1 hip=%.1f head=%.1f foot_l=%.1f foot_r=%.1f yaw=%.1f hands=%.1f/%.1f rounds=%d own=%.1f/%.1f/%.1f/%.1f:%.1f owed=%.1f off=%.1f"), *Car.ModelId, Left.By[0], Left.By[1], Left.By[2], Left.By[3], Left.Turn, Left.By[4], Left.By[5], Rounds,
+        Own.By[0], Own.By[1], Own.By[2], Own.By[3], Own.Turn, GNbOwes, Off);
 }
 
 bool FPalmBoardNewB::ShutOut(const APalmVehicle& Car)

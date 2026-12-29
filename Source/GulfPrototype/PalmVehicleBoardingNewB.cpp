@@ -1826,7 +1826,7 @@ bool FPalmBoardNewB::Plan(APalmVehicle& Car)
     // has the same ground.
     struct FTread { float Floor; FVector On, Lies, Ankle; };
     constexpr float NbThing = 30.f;         // what is so much higher or lower than the ground about is a bench or a wall, and no step
-    const auto Tread = [&](const FVector2D& Want, float Toe, float Guess)
+    const auto Tread = [&](const FVector2D& Want, float Toe, float Guess, const FNbFoot* Landing = nullptr)
     {
         const FVector2D Points(FMath::Cos(FMath::DegreesToRadians(Toe)), FMath::Sin(FMath::DegreesToRadians(Toe)));
         const auto Beside = [&](FVector2D Point)
@@ -1853,21 +1853,36 @@ bool FPalmBoardNewB::Plan(APalmVehicle& Car)
         FGround G = GroundAt(Point, Guess);
         const bool bThing = FMath::Abs(G.High - Guess) > NbThing;
         if (bThing) G = FGround{Guess, S.Street.Put(FVector(Point.X, Point.Y, Guess)), S.Street.Up};
+        // A shallow lip can pass the corner probes yet leave the ball hanging over its edge.
+        // Use the planned shoe rotation and the same ground plane as the planted ankle.
+        const auto Supported = [&](const FGround& Pad)
+        {
+            if (!Landing || !S.bTouch || !bBalls || S.bOut) return true;
+            const FQuat Rotation = FQuat::FindBetweenNormals(S.Street.Up, Pad.Lies) * S.Street.Tip * Landing->Flat(Toe);
+            const FVector Ball = Pad.At + Pad.Lies * (Raised + AnkleUp) + Rotation.RotateVector(Landing->BallLocal);
+            const FVector Key = S.Street.Key(Ball);
+            const FGround Under = GroundAt(FVector2D(Key), Pad.High);
+            return FMath::Abs(FVector::DotProduct(Under.At - Pad.At, Pad.Lies)) <= .65;
+        };
         float Top;
-        if (Edge(Point, G, &Top) > 3. || bThing)
+        const bool bEdge = Edge(Point, G, &Top) > 3. || bThing;
+        if (bEdge || !Supported(G))
         {
             bool bFound = false;
-            for (int32 I = 0; !bFound && I < 32; ++I)
+            for (int32 I = 0; !bFound && I < (bEdge ? 32 : 16); ++I)
             {
                 const double Round = I * UE_DOUBLE_PI / 4., Far = 6. + 4. * (I / 8);
                 const FVector2D Try = Beside(Point + FVector2D(FMath::Cos(Round), FMath::Sin(Round)) * Far);
+                // When only a small lip is at issue, keep the step outside the door swing.
+                // The planner works in left-door space even when he approaches from the right.
+                if (!bEdge && (Try.Y > Point.Y + 1.e-4 || (Try - FVector2D(Hinge)).SizeSquared() < (Point - FVector2D(Hinge)).SizeSquared())) continue;
                 const FGround There = GroundAt(Try, Guess);
-                if (FMath::Abs(There.High - Guess) > NbThing || Edge(Try, There, nullptr) > 3.) continue;
+                if (FMath::Abs(There.High - Guess) > NbThing || Edge(Try, There, nullptr) > 3. || (!bEdge && !Supported(There))) continue;
                 Point = Try;
                 G = There;
                 bFound = true;
             }
-            if (!bFound)
+            if (!bFound && bEdge)
             {
                 G.At += S.Street.Up * (Top - G.High);
                 G.High = Top;
@@ -1924,7 +1939,7 @@ bool FPalmBoardNewB::Plan(APalmVehicle& Car)
             Pc.P[0] = FVector(Point.X, Point.Y, Floor + Raised + AnkleUp);
             return Floor;
         }
-        const FTread Down = Tread(Point, Toe, Near);
+        const FTread Down = Tread(Point, Toe, Near, &F);
         Pc.P[0] = Down.Ankle;
         Pc.Lies = Down.Lies;
         Pc.Rise = S.Street.Up;

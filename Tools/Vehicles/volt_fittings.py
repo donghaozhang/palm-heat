@@ -20,15 +20,31 @@ def forged(t,c,side,h,rim,angle):
             t.quad(PIANO,ai,bi,bi-axis*thickness,ai-axis*thickness,normal,lod=1)
         return pts
     if t.su:
-        cut(BRIGHT,[(-.47,5.,.994),(-.172,11.,1.049),(-.103,21.,1.051),(-.146,rim-.28,1.),
-                (.146,rim-.28,1.),(.103,21.,1.051),(.172,11.,1.049),(.47,5.,.994)])
+        # Five dark aero petals, with turned shoulders and a real gap
+        # around the centre. The narrow rim lip continues around each fan.
+        # Each side of the wheel is machined instead of painted onto a disc.
+        # Narrow machined shoulders surround deep pentagonal inserts.
+        cone=[(.277,5.,1.016),(.269,8.7,1.05),(.451,15.2,1.046),
+              (.424,17.6,1.036),(.295,rim-1.15,1.012)]
+        cut(PIANO,[(-a,r,d) for a,r,d in cone]+list(reversed(cone)),.17,1.8)
         for j in (-1.,1.):
-            # Wind-cheating inserts either side of the milled silver arm.
-            cut(GRAPHITE,[(j*.209,11.,1.001),(j*.148,20.,1.006),
-                          (j*.185,rim-1.1,.98),(j*.38,rim-1.13,.964),
-                          (j*.33,18.,.957),(j*.35,13.,.948)])
-            v=[p(j*.214,11.8,1.014),p(j*.155,20.,1.015),p(j*.19,rim-1.57,.99)]
-            t.tube(ALLOY,v,.21,5,lod=1)
+            edge=[p(j*q,r,d+.016) for q,r,d in cone]
+            lip=[p(j*q,r,d) for q,r,d in [(.538,5.,1.034),(.386,8.7,1.076),
+                    (.528,15.2,1.068),(.482,17.6,1.057),(.351,rim-1.06,1.031)]]
+            t.strip(BRIGHT,edge,lip,axis)
+            t.tube(BRIGHT,edge,.115,5,lod=1)
+            t.strip(GRAPHITE,lip,np.asarray(lip)-axis*1.26,axis*.4+X*math.cos(angle+j*1.56)+Z*math.sin(angle+j*1.56),lod=1)
+            lower=[p(j*f,d,.855) for f,d in ((.538,4.92),(.386,8.6),(.53,15.),(.483,17.38),(.36,rim-.62))]
+            upper=[p(j*.61,d,.844) for d in (4.99,8.59,15.,17.35,rim-.57)]
+            t.strip(BLACK,lower,upper,axis,lod=1)
+        lip=[p(q,rim-1.05,1.029)for q in np.linspace(-.332,.332,10)]
+        t.tube(BRIGHT,lip,.48,6)
+        t.tube(METAL,[p(q,rim-1.75,1.022)for q in np.linspace(-.268,.268,9)],.155,5,lod=1)
+        # The petal has an inner black fillet and two recessed centre studs.
+        for sign in (-1.,1.):
+            fillet=[p(sign*alpha,r,d) for alpha,r,d in
+                    [(.115,8.3,1.048),(.317,16.9,1.059),(.202,rim-2.1,1.028)]]
+            t.tube(GRAPHITE,fillet,.165,5,lod=1)
         t.rod(PIANO,p(math.pi/5,5.1,.952),p(math.pi/5,5.1,1.051),1.29,10,lod=1)
         t.rod(METAL,p(math.pi/5,5.1,1.05),p(math.pi/5,5.1,1.087),.78,6,lod=1)
     else:
@@ -41,7 +57,33 @@ def forged(t,c,side,h,rim,angle):
         t.tube(GRAPHITE,edge,.26,6,lod=1)
         t.panel(PIANO,[pts[4],pts[5],pts[6],p(.393*qs,18.,.811),p(.422*qs,rim-1.8,.908)],axis,lod=1)
 
+def sidewall(t,c,axis,h,rim,r):
+    # The short embossed lines are geometry. Their bases are sunk into the
+    # sidewall so the edges catch light without a floating white texture.
+    band=(rim+3.+r-4.)*.5
+    sign=-1. if axis[1]>0 else 1.
+    height=2.58 if t.truck else 1.72
+    for shift,text in ((1.49,'PALM HEAT'),(4.66,'ALL TERRAIN' if t.truck else 'SPORT')):
+        def arc(x,z):
+            u=shift+sign*x/band
+            return c+axis*(h+.08)+(X*math.cos(u)+Z*math.sin(u))*(band+z)
+        letters(t,text,arc,height*1.17,height,.174 if t.truck else .13,GRAPHITE,0)
+        for side in (-1,1):
+            p=height*(len(text)*.63+1.52)*side
+            t.tube(GRAPHITE,[arc(p+z,0.) for z in (-1.36,0.,1.36)],.132,5,lod=0)
+            t.tube(GRAPHITE,[arc(p+z,.51) for z in (-.54,.0,.54)],.121,5,lod=0)
+    if t.truck:
+        for rad in (rim+3.61,r-4.58):
+            t.ring(GRAPHITE,c+axis*(h-.041),X*rad,Z*rad,.162,64,4,lod=1)
+    # A dark valve, its hexagonal collar and cap sit in the lip of the wheel.
+    u=.694 if t.su else .29
+    at=c+(math.cos(u)*X+math.sin(u)*Z)*(rim-1.)
+    t.rod(ALLOY,at+axis*h*.86,at+axis*h*1.014,.59,6,lod=1)
+    t.rod(BLACK,at+axis*h*1.01,at+axis*h*1.14,.41,8,lod=0)
+    t.rod(GRAPHITE,at+axis*h*1.12,at+axis*h*1.155,.47,8,lod=0)
+
 def rubber(t,c,axis,h,rim,r):
+    sidewall(t,c,axis,h,rim,r)
     # Moulded rings near the bead, short tread ribs in alternating directions.
     if not t.truck:
         for rad in (rim+1.46,r-4.1):
@@ -62,6 +104,7 @@ def rubber(t,c,axis,h,rim,r):
 
 # The word is a series of separate die-cast strokes, in the panel's local frame.
 LETTERS={
+'R':('04 00 40 42 02','22 44'),'H':('00 04','40 44','02 42'),'N':('04 00 44 40',),
    'A':('04 20 44','13 33'),'E':('40 00 04 44','02 32'),'T':('00 40','20 24'),
    'L':('00 04 44',),'S':('40 00 02 42 44 04',),'X':('00 44','04 40'),
    'I':('20 24',),'O':('10 30 41 43 34 14 03 01 10',),'M':('04 00 22 40 44',),
@@ -91,12 +134,8 @@ def markings(f):
         t.rod(PIANO,p+X*1.14,p-X*.45,1.36,10,lod=1)
         t.rod(METAL,p-X*.45,p-X*.64,.74,9,lod=1)
     for s in (-1.,1.):
-        for u,h in ([(40.,40.),(87.,48.)] if d>0 else [(37.,44.6),(88.,47.)]):
+        for u,h in (([(38.,42.),(81.,47.)] if t.su else [(40.,40.),(87.,48.)]) if d>0 else [(37.,44.6),(88.,47.)]):
             p=f.skin(u*s,h);q=f.face(u*s,h,.71)
             n=norm(q-p)
             t.rod(GRAPHITE,p-n*.48,p+n*.38,1.11,12,lod=1)
             t.rod(PAINT,p+n*.38,p+n*.43,.896,12,lod=1)
-        # Reflector moulded into rear of the wheel-arch lip, where fitted.
-        if d>0 and not t.su:
-            path=[f.face(u*s,h,.87) for u,h in [(94.,66.),(97.,66.9),(101.,67.9)]]
-            t.tube(SIGNAL,path,.46,6,lod=1)

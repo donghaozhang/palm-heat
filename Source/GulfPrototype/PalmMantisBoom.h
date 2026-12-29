@@ -480,7 +480,7 @@ struct FPalmMantisBoom
                 {
                     // The post is still between the lens and its boom: on past it, or wherever there is room.
                     Reach = Goal0; Aside = Now;
-                    if (!Clear(A, From, Sweep) && !Any(A, From, Was, Now, 1., Hard, Sweep)) 
+                    if (!Clear(A, From, Sweep) && !Any(A, From, Was, Now, 1., Hard, Sweep))
                     {
                         // Its boom is free. As far beside it as there is room.
                         Reach = FMath::Min(Goal0, Hard); Aside = 0.;

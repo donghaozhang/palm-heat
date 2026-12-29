@@ -1069,7 +1069,12 @@ void UPalmSquad::Try(int32 Number, int32 Stars, bool bSwat)
 {
     UWorld* const World = GetWorld();
     const APlayerController* const PC = World->GetFirstPlayerController();
-    AGulfCharacter* const Hero = PC ? Cast<AGulfCharacter>(PC->GetPawn()) : nullptr;
+    // Possession moves to the car while the driver stays seated. Staging
+    // an encounter from the road must still reach the same wanted system.
+    APawn* const OccupiedPawn = PC ? PC->GetPawn() : nullptr;
+    const APalmVehicle* const Car = Cast<APalmVehicle>(OccupiedPawn);
+    if (Car && Car->GetVehicleKind() != EPalmVehicleKind::Car) return;
+    AGulfCharacter* const Hero = Car ? Cast<AGulfCharacter>(Car->GetDriverCharacter()) : Cast<AGulfCharacter>(OccupiedPawn);
     if (!Hero) return;
     TArray<APalmPed*> Police;
     for (const TWeakObjectPtr<ACharacter>& Each : UPalmRoster::People(World))
@@ -1077,7 +1082,7 @@ void UPalmSquad::Try(int32 Number, int32 Stars, bool bSwat)
     const EPalmRole First = bSwat ? EPalmRole::Swat : EPalmRole::Officer;
     Police.StableSort([First](const APalmPed& A, const APalmPed& B) { return (A.GetRole() == First) > (B.GetRole() == First); });
     Number = FMath::Clamp(Number, 1, 8);
-    const FVector Here = Hero->GetActorLocation(), Ahead = Hero->GetActorForwardVector().GetSafeNormal2D();
+    const FVector Here = OccupiedPawn->GetActorLocation(), Ahead = OccupiedPawn->GetActorForwardVector().GetSafeNormal2D();
     int32 Put = 0;
     for (int32 I = 0; I < Police.Num() && Put < Number; ++I)
     {

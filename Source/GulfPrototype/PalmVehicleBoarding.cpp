@@ -2262,7 +2262,18 @@ bool APalmVehicle::BeginCarExit(APlayerController* PC)
                 else CalimaTransfer::Stand(Stance,Model,Floor.ImpactPoint.Z,CalimaTransfer::LowShoe(Ref,StandingBones),GExit.bFarPlace ? 60. : 12.);     // a far landing has a height of its own
             }
         }
-        if (Falls > 25.) BoardingDoor.AddToTranslation(Model.InverseTransformVectorNoScale(FVector(0., 0., Falls)));
+        if (Falls > 25.)
+        {
+            BoardingDoor.AddToTranslation(Model.InverseTransformVectorNoScale(FVector(0., 0., Falls)));
+            // The takeoff is nearer the seat than the landing. His feet
+            // cross the sill before he moves back outside the swing arc.
+            if (bHangs && PackRow)
+            {
+                const FVector Launch = BoardingDoor.GetLocation();
+                BoardingDoor.AddToTranslation(FVector(FMath::Clamp(-60. - Launch.X, 0., 43.),
+                    -DoorSide * FMath::Clamp(FMath::Abs(Launch.Y) - 142., 0., 36.), 0.));
+            }
+        }
         ApproachPoints = {BoardingStart.GetLocation(), BoardingDoor.GetLocation()};
         ApproachLength = FVector::Dist(ApproachPoints[0], ApproachPoints[1]);
         const bool Low = !PackRow && LowCockpit(ModelId);
@@ -2550,62 +2561,83 @@ bool APalmVehicle::BeginCarExit(APlayerController* PC)
         }
     }
     if (!bDoor && !((bLift || bHangs) && bOwnFeet)) bDoor = SelectDoor(Driver, OwnSide, ExitCapsule, DoorSide);
-    // A capsule just grazing a raised kerb can be clear with one shoe still
-    // over the street. Use the stance he actually hands over to the walk.
+    // At a kerb test the same collision channel and height interval as
+    // the walking layer. A tall road probe alone will miss a shoe hanging
+    // over the edge and can hit street furniture above him instead.
     if (bDoor && bOwnFeet && !bLift && !bHangs && !bAskew && !PackRow && LowCockpit(ModelId)
         && FPalmBoardNewB::StepsOverKerb() && Rider && Rider->GetSkinnedAsset()
         && StandingBones.Num() == Rider->GetSkinnedAsset()->GetRefSkeleton().GetNum())
     {
         const FReferenceSkeleton& Ref = Rider->GetSkinnedAsset()->GetRefSkeleton();
-        const FVector Outward = FRotator(0., Yaw, 0.).RotateVector(FVector(0., DoorSide, 0.));
+        const FRotator Face(0., Yaw, 0.);
+        const FVector Outward = Face.RotateVector(FVector(0., DoorSide, 0.)), Along = Face.Vector();
         const double FromZ = ExitCapsule.Z - Probe.Half - 4.;
+        FCollisionQueryParams StepQuery(SCENE_QUERY_STAT(PalmKerbExit), false, this);
+        StepQuery.AddIgnoredActor(Driver);
+        StepQuery.IgnoreMask = Lets;
+        const FCollisionResponseParams Answer(Driver->GetCapsuleComponent()->GetCollisionResponseToChannels());
+        const auto UnderShoe = [&](const FVector& At, FHitResult& Hit)
+        {
+            return GetWorld()->LineTraceSingleByChannel(Hit, At + FVector(0., 0., 40.), At - FVector(0., 0., 58.),
+                ECC_Pawn, StepQuery, Answer) && !Hit.bStartPenetrating && Hit.ImpactNormal.Z > .72;
+        };
         const auto IsSupported = [&](const FVector& Center)
         {
             const double Z = Center.Z - Probe.Half - 4.;
             FHitResult Under;
-            if (!Surface(FVector(Center.X, Center.Y, Z), Under) || Under.ImpactNormal.Z < .72 ||
-                FMath::Abs(Under.ImpactPoint.Z - Z) > 3.) return false;
-            const FTransform Stand = StandingOnActor * FTransform(FRotator(0., Yaw, 0.), Center);
+            if (!UnderShoe(FVector(Center.X, Center.Y, Z), Under) || FMath::Abs(Under.ImpactPoint.Z - Z) > 3.) return false;
+            const auto Fits = [&](const FVector& XY)
+            {
+                FHitResult Sole;
+                return UnderShoe(FVector(XY.X, XY.Y, Z), Sole) &&
+                    FMath::Abs(FVector::DotProduct(Sole.ImpactPoint - Under.ImpactPoint, Under.ImpactNormal)) < 2.5;
+            };
+            // Leave room for the first shift of weight into the idle cycle.
+            for (double Offset : {-19., 19.})
+                if (!Fits(Center + Outward * Offset)) return false;
+            const FTransform Stand = StandingOnActor * FTransform(Face, Center);
             for (const TCHAR* Bone : {TEXT("foot_l"), TEXT("ball_l"), TEXT("foot_r"), TEXT("ball_r")})
             {
                 const FVector At = Stand.TransformPosition(CalimaTransfer::Held(Ref, StandingBones, Bone).GetLocation());
-                for (double Offset : {-4., 4.})
-                {
-                    FHitResult Sole;
-                    if (!Surface(FVector(At.X, At.Y, Z) + Outward * Offset, Sole) || Sole.ImpactNormal.Z < .72 ||
-                        FMath::Abs(FVector::DotProduct(Sole.ImpactPoint - Under.ImpactPoint, Under.ImpactNormal)) > 2.5) return false;
-                }
+                for (double Offset : {-5., 5.})
+                    if (!Fits(At + Outward * Offset)) return false;
             }
             return true;
         };
-        if (!IsSupported(ExitCapsule))
+        const bool bFlat = IsSupported(ExitCapsule);
+        if (GPalmBoardWalkTrace) UE_LOG(LogTemp, Display, TEXT("PALM_KERB_TEST id=%s side=%s at=%.1f,%.1f,%.1f flat=%d"),
+            *ModelId, DoorSide < 0 ? TEXT("L") : TEXT("R"), ExitCapsule.X, ExitCapsule.Y, FromZ, int(bFlat));
+        if (!bFlat)
         {
-            FCollisionQueryParams StepQuery(SCENE_QUERY_STAT(PalmKerbExit), false, this);
-            StepQuery.AddIgnoredActor(Driver);
-            StepQuery.IgnoreMask = Lets;
             const FCollisionShape StepShape = FCollisionShape::MakeCapsule(Probe.Radius, Probe.Half);
-            for (int32 Step = 1; Step <= 8; ++Step)
+            const auto ClearStep = [&](double SideStep, double AlongStep)
             {
-                const FVector There = ExitCapsule + Outward * (5. * Step);
+                const FVector There = ExitCapsule + Outward * SideStep + Along * AlongStep;
                 FHitResult Pad;
                 if (!GroundAt(FVector(There.X, There.Y, FromZ), Pad) || Pad.ImpactNormal.Z < .72 ||
-                    FMath::Abs(Pad.ImpactPoint.Z - FromZ) > 24.) continue;
+                    FMath::Abs(Pad.ImpactPoint.Z - FromZ) > 24.) return false;
                 const FVector StepEnd(There.X, There.Y, Pad.ImpactPoint.Z + Probe.Half + 4.);
-                if (!DoorIsClear(Driver, StepEnd) || !IsSupported(StepEnd) ||
-                    StandsOnPost(Probe, Lets, Pad.ImpactPoint, false, [this](const FVector& At, FHitResult& Hit) { return Surface(At, Hit); })) continue;
-                // Keep the whole step and the last turn clear of a post, a
-                // passing vehicle or a bystander, even over a change in height.
+                if (!IsSupported(StepEnd) || !DoorIsClear(Driver, StepEnd) ||
+                    StandsOnPost(Probe, Lets, Pad.ImpactPoint, false, [this](const FVector& At, FHitResult& Hit) { return Surface(At, Hit); })) return false;
+                // Clear the riser, then sweep the whole route at the higher level.
                 const double SweepZ = FMath::Max(StepEnd.Z, ExitCapsule.Z);
                 const FVector A(ExitCapsule.X, ExitCapsule.Y, SweepZ), B(StepEnd.X, StepEnd.Y, SweepZ);
                 const auto Blocked = [&](const FVector& From, const FVector& To)
                 {
-                    return !From.Equals(To, .01) && GetWorld()->SweepTestByChannel(From, To, FQuat::Identity, ECC_Pawn, StepShape, StepQuery);
+                    return !From.Equals(To, .01) && GetWorld()->SweepTestByChannel(From, To, FQuat::Identity, ECC_Pawn, StepShape, StepQuery, Answer);
                 };
-                if (Blocked(ExitCapsule, A) || Blocked(A, B) || Blocked(B, StepEnd)) continue;
-                UE_LOG(LogTemp, Display, TEXT("PALM_KERB_EXIT id=%s side=%s step_cm=%d rise_cm=%.1f"), *ModelId,
-                    DoorSide < 0 ? TEXT("L") : TEXT("R"), Step * 5, StepEnd.Z - ExitCapsule.Z);
+                if (Blocked(ExitCapsule, A) || Blocked(A, B) || Blocked(B, StepEnd)) return false;
+                UE_LOG(LogTemp, Display, TEXT("PALM_KERB_EXIT id=%s side=%s step_cm=%.0f along_cm=%.0f rise_cm=%.1f"), *ModelId,
+                    DoorSide < 0 ? TEXT("L") : TEXT("R"), SideStep, AlongStep, StepEnd.Z - ExitCapsule.Z);
                 ExitCapsule = StepEnd;
-                break;
+                return true;
+            };
+            // Next to a bin or a bollard, try a short diagonal step towards
+            // the back of the door before walking towards its open panel.
+            for (int32 N = 1; N <= 9; ++N)
+            {
+                const double Out = N * 6.;
+                if (ClearStep(Out, 0.) || (N >= 3 && (ClearStep(Out, -16.) || ClearStep(Out, 12.)))) break;
             }
         }
     }
@@ -2775,6 +2807,46 @@ bool APalmVehicle::BeginCarExit(APlayerController* PC)
         PlaceFromDoor = Plan.Why == 2 ? Moved : 0.f;
     }
     else Plan.DoorPoint = ExitCapsule;
+    // With the car on top of another, a low pavement can be well inside
+    // the closing arc in plan view. Land behind the trailing edge. A
+    // checked drop is preferable to a slide to a distant exit afterwards.
+    if (bOwnFeet && bHangs && PackRow && Plan.Where == 0 && PlaceFromDoor <= 60.f)
+    {
+        const auto* Panel = DoorSide < 0.f ? LeftDoor.Get() : RightDoor.Get();
+        const FVector At = Model.InverseTransformPosition(ExitCapsule);
+        const double Reach = LeafReach(DoorSide);
+        if (Panel && Reach > 0. && At.Z < Probe.Half - 21.)
+        {
+            const FVector Hinge = Panel->GetRelativeLocation();
+            const double Behind = Hinge.X - Reach - 30.;
+            // This is a two-dimensional search along the street, including
+            // the roll and pitch needed to put the point back on the ground.
+            const auto SafePad = [&](double X, double Width)
+            {
+                const FVector Near = Model.TransformPosition(FVector(X, DoorSide * Width, At.Z));
+                if (FVector::DistSquared2D(Near, ExitCapsule) > FMath::Square(145.) ||
+                    InOwnBox(Probe.Own, Probe.Box, Probe.Radius, Near)) return false;
+                FHitResult Pad;
+                if (!GroundAt(Near - FVector(0., 0., Probe.Half), Pad) || Pad.ImpactNormal.Z < .72 ||
+                    FMath::Abs(Pad.ImpactPoint.Z + Probe.Half + 4. - ExitCapsule.Z) > 29.) return false;
+                const FVector End(Near.X, Near.Y, Pad.ImpactPoint.Z + Probe.Half + 4.);
+                if (!DoorIsClear(Driver, End) || StandsOnPost(Probe, Lets, Pad.ImpactPoint, false,
+                        [this](const FVector& Test, FHitResult& Hit) { return Surface(Test, Hit); }) ||
+                    !WayIsOpen(DoorSide, End)) return false;
+                UE_LOG(LogTemp, Display, TEXT("PALM_DROP_PAD id=%s back=%.1f width=%.1f reach=%.1f step=%.1f"),
+                    *ModelId, At.X - X, Width, Reach, FVector::Dist2D(End, ExitCapsule));
+                ExitCapsule = End;
+                Plan.DoorPoint = End;
+                return true;
+            };
+            if (At.X > Behind)
+            {
+                const double Width = FMath::Max(FMath::Abs(At.Y), FMath::Abs(Hinge.Y) + 64.);
+                for (double Across : {0., 16., 32., 48.})
+                    if (SafePad(Behind, Width + Across) || SafePad(Behind + 18., Width + Across)) break;
+            }
+        }
+    }
     Plan.Car = this;
     Plan.Began = GetWorld()->GetTimeSeconds();
     Plan.bFarPlace = Plan.Why == 2 && (PlaceFromDoor > 60.f || Plan.Where >= 2);
@@ -2937,7 +3009,7 @@ void APalmVehicle::PoseBoarding(float IntoSeat)
     // short drop outside the door. The collision rehearsal takes this path too.
     const bool bDrop = PackRow && GExit.bHangs && GExit.Car.Get() == this && ApproachLength > 25.f &&
         (CalimaTransfer::Rehearses || BoardingPhase != EBoardingPhase::Enter);
-    float Opening = bDrop ? Ramp(IntoSeat, .02f, ApproachFraction * .78f) *
+    float Opening = bDrop ? Ramp(IntoSeat, .006f, ApproachFraction * .54f) *
         (1.f - Ramp(SeatPhase, .64f, .99f)) : BoardingDoorFraction(IntoSeat);
     if (Lift && BoardingPhase==EBoardingPhase::Exit) Opening=FMath::Min(Opening,GExit.DoorMax);
     SetDoorOpening(DoorSide,Opening);
@@ -2949,7 +3021,8 @@ void APalmVehicle::PoseBoarding(float IntoSeat)
         const float Through = Ramp(SeatPhase, .09f, .87f);
         const float Braced = Ramp(SeatPhase, .015f, .3f) * (1.f - Ramp(SeatPhase, .68f, .94f));
         Root = Mix(BoardingDoor, BoardingSeat, Through);
-        Root.AddToTranslation(FVector(-23.f * Braced, 0., -10.f * Braced));
+        const double Back = FMath::Clamp(BoardingDoor.GetLocation().X + 58., 0., 25.);
+        Root.AddToTranslation(FVector(-Back * Braced, 0., -10.f * Braced));
         if (IntoSeat < ApproachFraction)
         {
             // Accelerate under gravity, then bend the knees as the shoes
@@ -2957,7 +3030,10 @@ void APalmVehicle::PoseBoarding(float IntoSeat)
             const float T = 1.f - IntoSeat / ApproachFraction;
             const float Fall = FMath::Min(1.f, T / .71f);
             Root = Mix(BoardingDoor, BoardingStart, Ramp(T, .03f, 1.f));
-            Root.SetLocation(FMath::Lerp(BoardingDoor.GetLocation(), BoardingStart.GetLocation(), Fall * Fall));
+            const FVector Up = ModelRoot->GetComponentTransform().InverseTransformVectorNoScale(FVector::UpVector);
+            const FVector Step = BoardingStart.GetLocation() - BoardingDoor.GetLocation();
+            const FVector Down = Up * FVector::DotProduct(Up, Step);
+            Root.SetLocation(BoardingDoor.GetLocation() + (Step - Down) * Ramp(Fall, 0.f, 1.f) + Down * (Fall * Fall));
         }
     }
     else if (IntoSeat < ApproachFraction)
@@ -3862,6 +3938,16 @@ bool APalmVehicle::AdvanceBoarding(float Dt)
         FCollisionQueryParams Underfoot(SCENE_QUERY_STAT(PalmBoardSoles), false, this);
         Underfoot.AddIgnoredActor(Driver);
         KeepSolesUp(Rider, ModelRoot->GetComponentTransform().TransformPosition(BoardingDoor.GetLocation()).Z - 4., Ramp(IntoSeat, 0.f, .08f) * (1.f - Ramp(IntoSeat, .86f, .98f)), Underfoot);
+    }
+    if (GPalmBoardWalkTrace && !Enter && GExit.bHangs && PackRow && Rider)
+    {
+        const FTransform At = Rider->GetRelativeTransform();
+        const auto Point = [&](const TCHAR* Key) { return At.TransformPosition(Rider->GetBoneLocationByName(Key, EBoneSpaces::ComponentSpace)); };
+        const FVector Pelvis = Point(TEXT("pelvis")), Foot = Point(DoorSide > 0 ? TEXT("foot_r") : TEXT("foot_l"));
+        const auto* Panel = DoorSide < 0.f ? LeftDoor.Get() : RightDoor.Get();
+        const FVector Edge = Panel ? Panel->GetRelativeTransform().InverseTransformPosition(Pelvis) : FVector::ZeroVector;
+        UE_LOG(LogTemp, Display, TEXT("PALM_DROP_TRACE t=%.3f phase=%.3f hip=%.1f,%.1f,%.1f shoe=%.1f,%.1f,%.1f panel=%.1f,%.1f,%.1f"),
+            BoardingTime, IntoSeat, Pelvis.X, Pelvis.Y, Pelvis.Z, Foot.X, Foot.Y, Foot.Z, Edge.X, Edge.Y, Edge.Z);
     }
     if (GPalmBoardWalkTrace != 0 && Enter)
     {

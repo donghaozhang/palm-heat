@@ -28,9 +28,9 @@ class Fascia:
         # longitudinal separation from extremity, breadth and shoulder height
         if d>0:
             if t.su:
-                keys=[(0,0,0,59.1),(19,1.2,19,59.45),(39,3.9,39,61.85),
-                      (53,7.95,53,67.1),(65,13.3,64.8,73.45),(79,21.4,77.2,76.89),
-                      (91,30.5,85.6,78.35),(101,39.8,91.4,80.86)]
+                keys=[(0,0,0,64.82),(19,1.2,19,64.92),(39,3.9,39,66.01),
+                      (53,7.95,53,67.63),(65,13.3,64.8,69.88),(79,21.4,77.2,74.04),
+                      (91,30.5,85.6,75.94),(101,39.8,91.4,77.2)]
             else:
                 keys=[(0,0,0,67.4),(20,1.,20,67.1),(40,3.1,40,67.),
                       (54,5.1,54,69.9),(66,9.4,66,73.7),(80,16.,78.8,76.5),
@@ -50,11 +50,34 @@ class Fascia:
             section=[(0.,6.),(.04,4.),(.16,4.6),(.35,3.9),(.55,1.),(.697,0.),
                      (.82,1.31),(.92,3.9),(1,9.8 if t.su else 8.6)]
         else:
-            section=[(0.,10.),(.085,5.65),(.21,2.),(.39,0.),(.51,.15),(.62,2.5),
-                     (.765,3.45),(.835,3.7),(.94,2.73),(1.,3.1)] if t.su else [
+            section=[(0.,15.4),(.085,8.9),(.21,3.11),(.39,0.),(.51,.15),(.62,3.53),
+                     (.765,5.24),(.835,6.26),(.94,6.91),(1.,7.18)] if t.su else [
                      (0.,12.),(.15,4.7),(.28,2.8),(.39,.1),(.463,0.),(.54,1.74),
                      (.654,4.58),(.777,4.24),(.86,4.12),(.94,3.18),(1.,3.89)]
         self.roll=Profile(section)
+        if d>0:
+            # Each headlight has its own opening in the original pressing.
+            # The station numbers follow the vertical sections of the wing.
+            if t.su:
+                lamp=[(36,52.4,36,53.1),(38.5,51.7,38.5,55.3),
+                      (46,50.3,46,61.3),(56.,50.5,56,67.1),
+                      (68,52.61,68,71.1),(76,55.1,76,73.3),(79.,60.4,79,72.9),
+                      (80.,64.8,80.,68.8)]
+                running=[(37.7,53.2),(49.,56.89),(63.,60.85),(73.,64.21),(78.05,65.73)]
+                lower=[(38.4,53.3),(45.,52.28),(55.,51.96),(64.,53.41)]
+            else:
+                lamp=[(43.,60.4,43.,60.96),(48.,58.7,48.,63.4),
+                      (56,57.,56,67.3),(65.,57.4,65.,70.3),(75.,56.87,75,72.),
+                      (80,59.1,80.,73.1),(85.,65.4,85.,74.1),(89.,72.36,89.,72.91)]
+                running=[(50.9,61.68),(58.,64.8),(67.,67.2),(77.,69.13),(82.4,70.1)]
+                lower=[(82.4,69.9),(79.1,64.7),(75.,60.11),(69.,59.),(66.,59.19)]
+            self.lamp=lamp,running,lower
+            key=np.asarray(lamp).T[0]
+            stations=([46.,50.,59.,73.,88.,98.,102.,104.] if t.su else
+                      [42.,48.3,58.,70.,82.,88.,93.,98.])
+            self.station=Profile(np.column_stack((key,stations)))
+            self.border=trace(lamp,6)
+            self.limits=[Profile(self.border[:,[0,j]]) for j in (1,3)]
 
     def skin(self,u,z):
         t=self.t;d=self.d
@@ -75,17 +98,122 @@ class Fascia:
             # The wheel-arch brow sweeps around each outer lamp tip.
             x-=np.exp(-((k-77)/12.3)**2)*ramp(.6,1.,h)*(2.4 if t.su else 1.14)
             x+=np.exp(-((h-.38)/.088)**2)*np.exp(-((k-73.)/19.)**2)*1.20
+            if t.su:
+                x-=2.8*ramp(15.7,21.,z)*ramp(39.,33.,z)*ramp(73.,61.,k)
+            else:
+                x+=2.46*ramp(94.,68.,k)*np.exp(-((k-56.)/29.)**2)*np.exp(-((h-.078)/.105)**2)
+                x-=2.07*ramp(51.,39.,k)*ramp(33.,28.,z)*ramp(17.,20.,z)
         else:
             x-=face*np.exp(-((h-.689)/.034)**2)*.53
+            # The corner of the bumper curls inward below the reflector and
+            # the tailgate narrows above it, especially on the fastback.
+            turn=ramp(21.,80.,k)*ramp(112.,78.,k)
+            x-=turn*(6.6 if t.su else 4.8)*(ramp(.43,.01,h)+.77*ramp(.59,.97,h))
+            y-=turn*(3.35 if t.su else 2.12)*ramp(.49,.04,h)
             if not t.su:
                 x-=face*(.68*np.exp(-((h-.527)/.024)**2)+1.9*ramp(49.,22.,k)*ramp(45.,53.,z)*ramp(70.,66.,z))
+        if d>0:
+            if t.su:
+                # A high shoulder on the lamp side of the drawn wing, falling
+                # back to the original hard point at the wheel opening.
+                rise=(5.72+1.21*np.exp(-((k-77.)/19.)**2))*ramp(112.,84.,k)
+                # The lens is high but the corner must roll down and back
+                # into the top of the wheel arch without a raised horn.
+                rise*=1.-.72*ramp(61.,83.,k)*ramp(.779,1.,h)
+                z=z+rise*(.13+.87*ramp(0.,.47,h))
+                y+=1.18*ramp(54.,84.,k)*ramp(112.,101.,k)*ramp(.18,.63,h)
+            else:
+                # Fill out the corner between the lower blade and the lamp.
+                corner=ramp(45.,83.,k)*ramp(112.,96.,k)
+                y+=corner*(1.25-.33*ramp(.46,1.,h))
+                z=z+corner*1.92*ramp(.0,.61,h)*(1.-.78*ramp(.763,1.,h))
+                x-=corner*1.28*ramp(.58,1.,h)
         return xyz(x*d,np.sign(u)*y,z)
 
+    def aperture(self,u):
+        k=abs(u)
+        g=self.station(k)
+        # Parameter heights before the shoulder is drawn upwards.
+        if self.t.su:
+            shift=2.29-.97*ramp(45.,68.,k)+.92*ramp(71.,80.,k)
+        else:
+            shift=2.08-.42*ramp(43.,67.,k)+.42*ramp(62.,87.,k)
+        z0,z1=[fn(k) for fn in self.limits]
+        roof=self.tall(g)
+        return (np.sign(u)*g,z0,z1,z0+shift,
+                np.minimum(roof-.56,z1+shift+.47*ramp(48.,76.,k)))
+
+    def optic(self,u,z):
+        # Keep the polycarbonate under the rolled edge. Its two edges
+        # interpolate precisely the same points as the enamel above and below.
+        v,z0,z1,b,h=self.aperture(u)
+        q=(z-z0)/(z1-z0)
+        a,b=self.skin(v,b),self.skin(v,h)
+        n=norm(xyz(1.-ramp(72.,106.,abs(v))*.74,np.sign(u)*ramp(30.,99.,abs(v)),.08))
+        return lerp(a,b,q[...,None])+n*(.056*(z1-z0)*q*(1.-q))[...,None]
+
+    def press(self,panel,guide,u,h):
+        t=self.t
+        # Leave the bottom valance and the bonnet on their original knots.
+        # Split only the two wing sections, with a common edge for every
+        # gasket sample. The upper surface continues into the folded bonnet.
+        j=12; top=len(h)-1
+        start,end=self.station(self.border[[0,-1],0])
+        assert np.isclose(u, start).any() and np.isclose(u,end).any()
+        low,high=np.where(np.isclose(u,start))[0][0],np.where(np.isclose(u,end))[0][0]
+        a,b=len(u)-1-high,len(u)-1-low
+        def keep(s,e):
+            t.grid(PAINT,panel[s,e],guide[s,e],normal=guide[s,e],reduce=(2,1))
+        keep(slice(None),slice(None,j+1));keep(slice(None),slice(top,None))
+        for span in (slice(None,a+1),slice(b,low+1),slice(high,None)):
+            keep(span,slice(j,top+1))
+        for side in (-1,1):
+            source=self.border[:,0]*side
+            g,_,_,lo,hi=self.aperture(source)
+            lim=self.tall(abs(g))-t.lip
+            h0,h1=(lo-t.lip)/lim,(hi-t.lip)/lim
+            assert (h0>h[j]).all() and (h1>h0).all() and (h1<1.).all()
+            for edge,start,end,m in ((0,h[j],h0,10),(-1,h1,1.,5)):
+                v=lerp(np.broadcast_to(start,h0.shape)[:,None],
+                       np.broadcast_to(end,h0.shape)[:,None],samples(0,1,m))
+                z=t.lip+lim[:,None]*v
+                p=self.skin(g[:,None],z)
+                # Derive the tangent from the uninterrupted body, never across the gap.
+                gx=self.skin(g[:,None]+.032,z)-self.skin(g[:,None]-.032,z)
+                gz=self.skin(g[:,None],z+.032)-self.skin(g[:,None],z-.032)
+                n=norm(np.cross(gx,gz))
+                col=j if edge==0 else top
+                # Join the two vertical seams to exactly the same polygonal
+                # cross section as the untouched centre and the wheel end.
+                for at in (0,-1):
+                    station=int(np.flatnonzero(np.isclose(u,g[at]))[0])
+                    for dst,ref in ((p,panel),(n,guide)):
+                        dst[at]=np.array([np.interp(v[at],h,k) for k in ref[station,:len(h)].T]).T
+                p[:,edge]=np.array([np.interp(g,u,k) for k in panel[:,col].T]).T
+                n[:,edge]=norm(np.array([np.interp(g,u,k) for k in guide[:,col].T]).T)
+                t.grid(PAINT,p,n,normal=n,reduce=(1,2))
+
     def face(self,u,z,depth=.0):
-        p=self.skin(u,z)
+        if getattr(self,'wide_mouth',False):
+            # Fan the painted lips into the corners. The centre radar pod
+            # keeps its width and the plenum ends before the vertical duct.
+            u=u+np.sign(u)*ramp(9.,52.,abs(u))*8.41
+            z=z-1.96*ramp(17.,36.,z)*ramp(32.,61.,abs(u))
+        if getattr(self,"lamps",None)=='duct' and not self.t.su:
+            # The reflector in the lower valance has a shallow camber of
+            # its own, bridging the crease behind the vertical air inlet.
+            u,z=np.broadcast_arrays(u,z)
+            n=ramp(53.,96.,abs(u))
+            y=np.sign(u)
+            guide=norm(xyz(.97-.36*n,y*(.19+.64*n),-.036*(1.-n)))
+            p=lerp(self.skin(u,21.),self.skin(u,43.),((z-21.)/22.)[...,None])
+            return p+guide*(np.asarray(depth)[...,None]+.81)
+        stamp=self.optic if getattr(self,'lamps',False) is True else self.skin
+        p=stamp(u,z)
         if np.max(abs(np.asarray(depth)))<1.e-8:return p
-        a=self.skin(u+.049,z)-self.skin(u-.049,z)
-        b=self.skin(u,z+.049)-self.skin(u,z-.049)
+        if stamp==self.optic:depth-=2.43 if self.t.su else 2.01
+        a=stamp(u+.049,z)-stamp(u-.049,z)
+        b=stamp(u,z+.049)-stamp(u,z-.049)
         return p+np.asarray(depth)[...,None]*self.d*norm(np.cross(a,b))
 
     def hood(self,u,q):
@@ -125,7 +253,8 @@ class Fascia:
         guide[:,-2]=norm(.52*join+.48*guide[:,-2])
         guide[:,-3]=norm(.24*join+.76*guide[:,-3])
         guide[0,len(h):]=guide[1,len(h):];guide[-1,len(h):]=guide[-2,len(h):]
-        t.grid(PAINT,panel,guide,normal=guide,reduce=(2,2))
+        if d>0:self.press(panel,guide,u,h)
+        else:t.grid(PAINT,panel,guide,normal=guide,reduce=(2,2))
         floor=face[:,0]
         t.strip(GRAPHITE,floor,xyz(self.cut,u*.72,t.lip+1.),-Z,reduce=(2,1))
         self.flash(PIANO,[(-103,t.lip+1.),(-78,t.lip+1.8),(-62,t.lip+2.3),
@@ -143,7 +272,11 @@ class Fascia:
 
     def sweep(self,u,z):
         # Wrap the lens along the cheek. Keep the central, painted nose broad.
-        return np.sign(u)*(abs(u)+ramp(34.,79.,abs(u))*9.39+2.5*ramp(60.,35.,abs(u))),z+2.43
+        w=abs(u)
+        if self.lamps=='duct':
+            corner=(19.78 if self.t.su else 8.06)
+            return np.sign(u)*(w+corner),z+(4.06 if self.t.su else .02)
+        return u,z
 
     def flash(self,m,p,depth,r,n=4,lod=2):
         u,z=trace(p,n).T
@@ -171,40 +304,43 @@ class Fascia:
                 uv=[(0,1.),(27,1.),(43,1.),(52.,.90),(63.,.64),(77.,.31),(87.,0.)]
             u,q=trace(uv,6).T
             p=self.hood(s*u,q)
-            self.t.tube(BLACK,p+Z*.085,.234,6)
+            self.t.tube(GRAPHITE,p+Z*.108,.216,6)
             # Hinge line continues all the way back to the cowl.
             x=samples(self.cut,t.frontwindow,25)
             v=lerp(u[-1]/112.,.86,(x-self.cut)/(t.frontwindow-self.cut))
             self.t.tube(BLACK,t.deck(x,v*s)+Z*.112,.252,6)
         if t.su:
-            p=self.hood(0.,.756)
+            p=self.hood(0.,.71)
             axis=norm((self.hood(0.,.76)-self.hood(0.,.75)))
             v=norm(np.cross(axis,Y))
             t.box(PIANO,p+v*.20,(4.53,4.86,.38),frame=(axis,Y,v),rounding=.31)
-            t.box(BRIGHT,p+v*.59,(3.98,4.58,.22),frame=(axis,Y,v),rounding=.19)
+            t.box(LIGHT,p+v*.59,(3.98,4.58,.22),frame=(axis,Y,v),rounding=.19)
             for y in (-2.2,-.83,.75,2.46):
-                t.rod(PIANO,p+v*.88+Y*y-X*.32-axis*1.92,p+v*.88+Y*y+axis*1.65,.32,5,lod=1)
-            t.rod(PIANO,p+v*.88+Y*(-2.2)-axis*1.85,p+v*.88+Y*.75-axis*1.85,.31,5,lod=1)
+                t.rod(PIANO,p+v*1.03+Y*y-X*.32-axis*2.07,p+v*1.03+Y*y+axis*1.65,.394,5,lod=1)
+            t.rod(PIANO,p+v*1.03+Y*(-2.2)-axis*1.85,p+v*1.03+Y*.75-axis*1.85,.398,5,lod=1)
 
     def front_lamps(self):
         t=self.t
         for s in (-1.,1.):
-            if t.su:
-                lamp=[(36,52.4,36,53.1),(38.5,51.7,38.5,55.3),
-                      (46,51.,46,60.4),(56.,51.3,56,65.6),
-                      (68,53.3,68,69.5),(76,56.,76,71.4),(79.,60.6,79,70.2),
-                      (80.,66.,80.,68.)]
-                running=[(37.3,53.6),(49.,56.65),(63.,60.3),(73.,63.8),(78.05,66.9)]
-                lower=[(38.4,53.3),(43.,52.6),(55.,53.5),(64.,55.3)]
-            else:
-                lamp=[(43.,60.7,43.,61.3),(48.,58.7,48.,63.4),
-                      (56,56.8,56,66.2),(65.,57.5,65.,68.6),(75.,58.6,75,70.3),
-                      (80,61.3,80.,71.7),(85.,67.4,85.,73.),(89.,73.1,89.,73.15)]
-                running=[(50.9,61.68),(58.,64.3),(67.,66.54),(77.,68.23),(82.4,68.78)]
-                lower=[(82.4,68.78),(79.1,64.7),(75.,61.1),(69.,60.12),(66.,60.31)]
-            self.lamps=t.su
+            lamp,running,lower=self.lamp
+            self.lamps=True
             lens=np.array(lamp)*[s,1.,s,1.]
-            p=self.patch(PIANO,lens,.71,n=5)
+            p=self.patch(PIANO if t.su else BLACK,lens,.92,n=6)
+            # A deep return into the fender closes grazing views on both
+            # sides of the gasket. Give the cover its own perimeter lip.
+            rim=trace(lens,6)
+            for j in (0,2):
+                u,z=rim[:,j:j+2].T
+                outer=self.face(u,z,1.14)
+                inner=self.face(u,z,-.26)
+                t.strip(GRAPHITE,inner,outer,-Z if j==0 else Z)
+                t.strip(PIANO,outer,self.face(u,z,2.46),-Z if j==0 else Z)
+                t.tube(GRAPHITE,self.face(u,z,2.34),.38,6)
+            for at in (0,-1):
+                ends=rim[at].reshape(2,2)
+                u,z=ends.T
+                t.strip(PIANO,self.face(u,z,.78),self.face(u,z,2.45),X*(-1 if at==0 else 1))
+                t.rod(GRAPHITE,*self.face(u,z,2.25),.39,6)
             for ln in (p[:,0],p[:,-1]):t.tube(BLACK,ln,.56,6)
             for i in (.13,.87):
                 ln=lerp(lens[:,:2],lens[:,2:],i)
@@ -212,9 +348,8 @@ class Fascia:
             # Recessed projectors above and below the running light.
             for u,z,r in ([(56.,61.4,2.83),(65.,65.35,2.61),(73.,67.3,2.08),
                            (69.7,58.6,1.82),(75.,60.8,1.67)] if t.su else
-                          [(69.,64.9,2.98),(76.,66.7,2.41)]):
-                if t.su:u,z=self.sweep(u,z)
-                n=norm(self.face(u*s,z,1.)-self.skin(u*s,z))
+                          [(69.,64.9,2.47),(76.,66.7,2.06)]):
+                n=norm(self.face(u*s,z,2.)-self.face(u*s,z,1.))
                 a=norm(np.cross(Z,n));b=norm(np.cross(n,a))
                 c=self.face(u*s,z,1.2)
                 t.rod(METAL if t.su else ALLOY,c-n*.72,c+n*.15,r,14,lod=1)
@@ -226,18 +361,18 @@ class Fascia:
                 self.flash(METAL,np.array([(48.,61.2),(57.,62.65),(64.,64.25)])*[s,1],1.95,.27,n=5,lod=1)
                 for u in np.arange(54.,62.,1.33):
                     self.flash(ALLOY,np.array([(u,59.9+(u-54.)*.144),(u-.31,61.1+(u-54.)*.16)])*[s,1],1.6,.29,n=3,lod=0)
-            for p,r in ((running,.87 if t.su else .54),(lower,.43 if t.su else .57)):
+            for p,r in ((running,.733 if t.su else .47),(lower,.348 if t.su else .86)):
                 self.flash(DRL if t.su or p is running else LIGHT,np.array(p)*[s,1],1.67,r,n=6)
             if t.su:
-                self.flash(LIGHT,np.array([(42.,54.6),(52.,52.6),(58.,53.8)])*[s,1],1.89,.56,n=4,lod=1)
+                self.flash(LIGHT,np.array([(43.,53.3),(50.,52.4),(55.,52.2),(61.4,53.5)])*[s,1],1.89,.56,n=4,lod=1)
                 for u,z in ((64.,56.8),(70.,58.5),(74.25,60.1),(65.,65.),(70.3,66.44),(74.31,68.)):
                     # Paired chips within a metallic U-shaped projector.
                     self.flash(METAL,np.array([(u-1.6,z+1.2),(u-1.7,z-.96),(u+.8,z-1.15),(u+.92,z+1.42)])*[s,1],2.14,.286,n=3,lod=1)
                     self.flash(LIGHT,np.array([(u-1.42,z-.71),(u-1.37,z+1.11)])*[s,1],2.34,.27,n=3,lod=1)
             else:
-                self.flash(SIGNAL,np.array([(81.,68.1),(84.,71.3)])*[s,1],1.2,.43,lod=1)
+                self.flash(SIGNAL,np.array([(81.4,68.3),(84.,71.6)])*[s,1],1.2,.43,lod=1)
             # One clear cover over the reflectors and die-cast light blades.
-            self.patch(WINDOW,lens,2.91,n=5,lod=1)
+            self.patch(WINDOW,lens,2.72 if t.su else 2.28,n=6,lod=1)
         self.lamps=False
         if not t.su:
             # A single, shallow moustache following the upper bumper fold.
@@ -255,53 +390,81 @@ class Fascia:
             def mirror(p):return np.array(p)*[s,1,s,1]
             def line(p):return np.array(p)*[s,1]
             if t.su:
-                mouth=[(0,16.,0,36.1),(30.,16.4,30.,36.1),(44.,16.7,44.,35.65),
-                       (53.,17.,53.,33.),(59.,17.6,59.,28.6),(66.,19.,66.,20.)]
+                mouth=[(0,16.,0,38.21),(30.,16.4,30.,38.4),(44.,16.7,44.,37.8),
+                       (53.,17.,53.,34.7),(59.,17.6,59.,30.1),(68.,19.,68.,20.)]
+                self.lamps='duct'
                 duct=[(68.,43.6,68.,44.6),(69.4,36.,69.4,45.7),(74.5,24.3,74.5,46.7),
                       (77.5,23.3,77.5,47.5),(80.,28.,80.,47.9),(83.,44.,83.,46.9)]
                 p=self.patch(PIANO,mirror(duct),.71,n=5)
-                self.patch(BLACK,mirror([(71.,42.,71.,44.),(76.,26.5,76.,45.3),
+                self.patch(FLOCK,mirror([(71.,42.,71.,44.),(76.,26.5,76.,45.3),
                          (80.,39.,80.,46.),(81.9,44.6,81.9,45.9)]),1.02,n=6)
                 t.tube(BLACK,p[:,0],.72,6)
                 t.tube(BLACK,p[:,-1],.68,6)
                 self.flash(METAL,line([(69.8,43.),(72.,34.),(76.,25.)]),1.28,.31,lod=1)
             else:
-                mouth=[(0,18.1,0,29.2),(24.,18.7,24.,29.2),(42.,19.3,42.,28.9),
-                       (48.,19.7,48.,27.2),(51.,20.1,51.,21.)]
+                mouth=[(0,18.1,0,32.1),(23.,18.3,23.,32.1),(41.,18.6,41.,31.7),
+                       (46.,18.7,46.,29.7),(49.,19.,49.,24.),(50.,20.,50.,20.9)]
+                self.lamps='duct'
                 duct=[(56.,34.,56.,34.4),(62.,34.9,62.,36.9),(76.,36.5,76.,41.4),
                       (83.,37.,83.,42.4),(85.,38.,85.,42.)]
-                self.patch(PIANO,mirror(duct),.65,n=4)
-                self.patch(BLACK,mirror([(82,23.,82,38.),(83.,22.3,83,39.),(85,34.,85,42.)]),.62)
-                self.flash(METAL,line([(59.,34.7),(72.,36.),(84.1,37.4)]),1.,.39,lod=1)
-                self.flash(METAL,line([(75.,38.6),(83.,40.)]),1.2,.43,lod=1)
+                for aperture in [duct,[(81.87,25.6,81.87,37.3),(82.57,22.7,82.57,38.74),
+                                      (84.11,27.5,84.11,39.),(85.,35.,85.,42.)]]:
+                    face=self.patch(BLACK,mirror(aperture),.72,n=5)
+                    for j,sign in ((0,-1),(-1,1)):
+                        rail=face[:,j]
+                        behind=rail-(X+Y*s)*2.3
+                        t.strip(GRAPHITE,rail,behind,Z*sign)
+                        t.tube(PIANO,rail,.31,6)
+                self.flash(METAL,line([(59.,34.7),(72.,36.),(84.1,37.4)]),.94,.185,lod=1)
+                self.flash(GRAPHITE,line([(75.,38.6),(83.,40.)]),1.08,.29,lod=1)
                 for u in (67.,70.,73.,76.,79.):
-                    self.flash(GRAPHITE,line([(u,36.7),(u+.22,38.3)]),1.2,.32,lod=0)
+                    self.flash(ALLOY,line([(u,36.7),(u+.31,38.3)]),1.,.35,lod=0)
+            self.lamps=False
+            self.wide_mouth=t.su
             p=self.patch(BLACK,mirror(mouth),.83,n=6)
             t.tube(PIANO,p[:,-1],.98,8)
             t.tube(PIANO,p[:,0],1.01,6)
             if t.su:
                 # Body-colour claws wrap around the two gloss-black air ducts.
-                arc=[(34.,22.5),(33.,18.6),(38.,18.9),(48.,19.5),(57.,20.5),
-                     (57.,22.8),(51.,28.1),(46.,30.9),(35.,31.4)]
-                self.flash(PAINT,line(arc[:5]),2.17,1.54,n=4)
-                self.flash(PIANO,line(arc[4:]),2.17,1.18,n=5)
-                self.patch(PAINT,mirror([(33.,17.4,33.,25.7),(39.,17.62,39.,21.8),(50.,18.,50.,21.33),
-                                   (57.,19.53,57.,20.25)]),1.86,n=3)
-                self.flash(BLACK,line([(33.,24.),(48.,24.4),(54.,24.8)]),2.2,.42,n=3,lod=1)
-                self.flash(GRAPHITE,line([(0,29.),(18,29.),(31.,29.)]),1.57,.46,n=6)
-                for z in (18.7,21.75,24.8,27.85,30.9,33.95):
-                    self.flash(BLACK,line([(0,z),(14.,z),(30.5,z)]),1.33,.41,n=6,lod=1)
+                arc=[(32.5,24.3),(31.7,18.4),(39.,18.5),(48.,19.15),(59.1,20.45),
+                     (58.9,22.5),(51.,28.81),(46.,31.92),(33.2,32.4)]
+                self.flash(PAINT,line(arc[:5]),2.21,1.41,n=6)
+                self.flash(PIANO,line(arc[4:]),2.43,1.36,n=6)
+                self.flash(PAINT,line([(32.1,31.8),(33.5,32.64),(44.,32.95),(50.,30.7),
+                                       (57.5,24.6),(59.6,22.)]),2.78,.41,n=6)
+                self.patch(PAINT,mirror([(31.95,17.4,31.95,25.71),(37.,17.62,37.,23.65),(50.,18.,50.,22.11),
+                                   (59.,19.53,59.,20.21)]),2.36,n=5)
+                # An inner wall behind the painted fins catches a thin blue line at grazing angles.
+                for edge,rise in ((31.9,.32),(57.9,-.31)):
+                    box=self.face(np.full(7,edge*s),samples(20.74,31.4 if edge<50. else 23.4,6),2.46)
+                    t.strip(PIANO,box,box-X*3.46+Y*rise*s,Y*np.sign(rise)*s,lod=1)
+                self.flash(PIANO,line([(0,29.),(18,29.),(31.,29.)]),1.57,.32,n=6)
+                for z in (19.4,24.8,30.9,35.1):
+                    self.flash(BLACK,line([(0,z),(14.,z),(30.5,z)]),1.33,.31,n=6,lod=1)
                 # The lip rolls back and darkens under the two large ducts.
-                self.flash(PIANO,line([(34.,26.),(35.9,29.),(47.,28.1),(53.,24.)]),1.74,.88,n=7,lod=1)
-                for u in (12.,28.):
+                self.flash(BLACK,line([(34.,26.),(35.9,29.),(47.,28.1),(53.,24.)]),1.74,.48,n=7,lod=1)
+                # Recessed intake vanes and enamel rolled back into the corner.
+                for end in (21.4,26.4,31.1):
+                    span=mirror([(9.6,end-1.7,9.6,end),(30.9,end-1.64,30.9,end)])
+                    rib=self.patch(BLACK,span,1.58,n=9,lod=1)
+                    t.strip(BLACK,rib[:,-1],rib[:,-1]-X*1.6,Z,lod=1)
+                wing=self.patch(PAINT,mirror([(31.8,17.7,31.8,24.91),(36.,18.,36.,22.32),
+                        (44.,18.3,44.,21.77),(59.,19.7,59.,21.79)]),2.88,n=4)
+                t.strip(PAINT,wing[:,-1],wing[:,-1]-X*1.72+Z*1.94,Z)
+                for u in (10.,27.):
                     self.flash(BLACK,line([(u,17.),(u,33.8)]),1.63,.79,lod=1)
-                self.patch(GRAPHITE,mirror([(0.,21.,0.,35.),(8.3,21.,8.3,35.)]),2.63,n=3,lod=1)
+                self.patch(GRAPHITE,mirror([(0.,21.,0.,36.9),(8.3,21.,8.3,36.9)]),2.27,n=3,lod=1)
+                self.wide_mouth=False
+                # Follow the bottom edge right round to the wheel.
+                blade=self.patch(BLACK,mirror([(57,15.7,57,16.),(67.,15.75,67.,18.45),
+                          (89.,15.73,89.,19.2),(106.,15.43,106.,19.13),(111.,15.12,111.,18.37)]),.76,n=7)
+                t.strip(GRAPHITE,blade[:,0],blade[:,0]+Z*.52+Y*s*2.,X+Y*s)
                 self.flash(BLACK,line([(0,15.4),(23,15.73),(44.,16.2),(62.,18.),(77.,17.2),(91.1,16.)]),1.67,1.41,n=10)
             else:
-                for z in (20.75,23.29,25.83,28.37):
+                for z in (20.75,23.84,26.97,30.31):
                     self.flash(BLACK,line([(0,z),(23,z),(48.-(z-21)*.6,z)]),1.31,.37,n=7,lod=1)
                 for u in (6.,13.,20.,27.,34.,41.):
-                    self.flash(BLACK,line([(u,19.6),(u+.05,29.2)]),1.23,.23,n=4,lod=0)
+                    self.flash(BLACK,line([(u,19.6),(u+.05,31.35)]),1.23,.23,n=4,lod=0)
                 self.flash(GRAPHITE,line([(1.,17.),(33.,17.75),(62.,18.5),(84.,18.65),(92.,16.5)]),1.18,.31,n=10,lod=1)
 
     def tail(self):
@@ -370,17 +533,25 @@ class Fascia:
     def tag(self):
         t=self.t;d=self.d
         # Flat mount on a curved fascia. Short raised characters cast shadows.
-        z=(39.55 if t.su else 36.9) if d>0 else (31. if t.su else 59.)
-        center=self.face(0.,z,2.02)
+        z=(41.87 if t.su else 37.2) if d>0 else (31. if t.su else 59.)
+        center=self.face(0.,z,1.36 if d>0 else 2.02)
         a=norm(X*d+Z*(-.09 if d>0 else .055))
         v=norm(np.cross(a,Y))*d
         axis=(a,Y,v)
         t.box(BLACK,center,(1.84,19.6,6.03),frame=axis,rounding=.68)
         t.box(BRIGHT,center+a*1.87,(.25,19.03,5.57),frame=axis)
-        t.box(PIANO,center+a*2.16,(.14,18.52,5.09),frame=axis)
+        # Black silk-screen on a porcelain plate up front on the blue
+        # car. The two black dealer inserts use recessed satin lettering.
+        porcelain=d>0 and t.su
+        t.box(LIGHT if porcelain else FLOCK,center+a*2.16,(.14,18.52,5.09),frame=axis)
+        if not porcelain:
+            t.rod(METAL,center+a*2.31-Y*17.32-v*3.54,center+a*2.31+Y*17.32-v*3.54,.105,5,lod=0)
         def dot(y,h):return center+a*2.33+v*h+Y*y*d
         for y in (-17.,17.):
             t.rod(BRIGHT,dot(y,3.6),dot(y,3.6)+a*.29,.38,7,lod=1)
         from volt_fittings import letters
-        letters(t,'SU7' if t.su else 'MODEL S',lambda y,h:dot(-y,h),6.21 if t.su else 4.21,
-                4.96 if t.su else 4.03,.34 if t.su else .29)
+        if porcelain:
+            letters(t,'XIAOMI SU7',lambda y,h:dot(-y,h),3.33,2.85,.255,BLACK)
+        else:
+            letters(t,'SU7' if t.su else 'MODEL S',lambda y,h:dot(-y,h),6.13 if t.su else 4.67,
+                    4.82 if t.su else 3.79,.322 if t.su else .272,LIGHT)

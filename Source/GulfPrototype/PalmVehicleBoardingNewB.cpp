@@ -1857,7 +1857,7 @@ bool FPalmBoardNewB::Plan(APalmVehicle& Car)
         // Use the planned shoe rotation and the same ground plane as the planted ankle.
         const auto Supported = [&](const FGround& Pad)
         {
-            if (!Landing || !S.bTouch || !bBalls || S.bOut) return true;
+            if (!Landing || !S.bTouch || !bBalls || (S.bOut && GPalmBoardFlat == 0)) return true;
             const FQuat Rotation = FQuat::FindBetweenNormals(S.Street.Up, Pad.Lies) * S.Street.Tip * Landing->Flat(Toe);
             const FVector Ball = Pad.At + Pad.Lies * (Raised + AnkleUp) + Rotation.RotateVector(Landing->BallLocal);
             const FVector Key = S.Street.Key(Ball);
@@ -1875,9 +1875,9 @@ bool FPalmBoardNewB::Plan(APalmVehicle& Car)
                 const FVector2D Try = Beside(Point + FVector2D(FMath::Cos(Round), FMath::Sin(Round)) * Far);
                 // When only a small lip is at issue, keep the step outside the door swing.
                 // The planner works in left-door space even when he approaches from the right.
-                if (!bEdge && (Try.Y > Point.Y + 1.e-4 || (Try - FVector2D(Hinge)).SizeSquared() < (Point - FVector2D(Hinge)).SizeSquared())) continue;
+                if ((!bEdge || (Landing && S.bOut)) && (Try.Y > Point.Y + 1.e-4 || (Try - FVector2D(Hinge)).SizeSquared() < (Point - FVector2D(Hinge)).SizeSquared())) continue;
                 const FGround There = GroundAt(Try, Guess);
-                if (FMath::Abs(There.High - Guess) > NbThing || Edge(Try, There, nullptr) > 3. || (!bEdge && !Supported(There))) continue;
+                if (FMath::Abs(There.High - Guess) > NbThing || Edge(Try, There, nullptr) > 3. || ((!bEdge || S.bOut) && !Supported(There))) continue;
                 Point = Try;
                 G = There;
                 bFound = true;
@@ -1904,7 +1904,9 @@ bool FPalmBoardNewB::Plan(APalmVehicle& Car)
             for (int32 Leg = 0; Leg < 2; ++Leg)
             {
                 FNbFoot& F = S.Foot[Leg];
-                Stood[Leg] = Tread(FVector2D(S.Street.Key(A0[Leg])), Yaw0[Leg], FloorStart);
+                // Sample the ball as well as the heel on his last stride.
+                // The same transform will carry the shoe after he lets go.
+                Stood[Leg] = Tread(FVector2D(S.Street.Key(A0[Leg])), Yaw0[Leg], FloorStart, &F);
                 F.Start = Stood[Leg].On + Stood[Leg].Lies * (Raised + Tall(A0[Leg] - Start.GetLocation()));
                 F.Lies0 = Stood[Leg].Lies;
                 const FVector Ball = F.Rot0.RotateVector(F.BallLocal);

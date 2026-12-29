@@ -61,6 +61,7 @@
 #include "Sound/SoundBase.h"
 #include "TimerManager.h"
 #include "PalmCalimaLift.inl"
+#include "PalmSolanoRail.inl"
 
 namespace
 {
@@ -534,6 +535,7 @@ bool APalmVehicle::ConfigureDoors(const FString& MeshPrefix)
         };
         LeftDoor = AddDoor(TEXT("Door_L"), Left, Hinges.Left);
         RightDoor = AddDoor(TEXT("Door_R"), Right, Hinges.Right);
+        if (ModelId==TEXT("Meteora")) PalmSolanoRail::Prepare(GetWorld(),Cabin);
         return true;
     }
     return false;
@@ -553,6 +555,8 @@ void APalmVehicle::SetDoorOpening(float Side, float Fraction)
             // long panel swings. Always evaluate from the closed position.
             if (const auto* Mount = PalmDoorMount::Find(ModelId))
             {
+                if (Body && LeftDoor && RightDoor)
+                    PalmSolanoRail::Swing(*this,*Body,*LeftDoor,*RightDoor,Mount->Left,Mount->Right,Side,Degrees);
                 const FVector Shut = Side < 0.f ? Mount->Left : Mount->Right;
                 const float Link = FMath::SmoothStep(0.f, 3.f, Degrees);
                 Door->SetRelativeLocationAndRotation(Shut + FVector(0., Side < 0.f ? -7. : 7., 1.8) * Link, Swing);

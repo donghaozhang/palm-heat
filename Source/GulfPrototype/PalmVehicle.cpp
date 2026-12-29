@@ -62,6 +62,7 @@
 #include "TimerManager.h"
 #include "PalmCalimaLift.inl"
 #include "PalmSolanoRail.inl"
+#include "PalmPilot.inl"
 
 namespace
 {
@@ -262,10 +263,11 @@ bool APalmVehicle::Configure(const FString& Requested)
         UE_LOG(LogTemp,Error,TEXT("PALM_FLEET_ERROR id=%s what=pack-seat-row-missing body=%s"),*Id,PackRow->Body);
     const FString Prefix=TEXT("/Game/PalmVehicles/")+Id+TEXT("/SM_")+Id;
     const bool bCalima=Id==TEXT("Calima");
-    if (bCalima)
+    const bool bEV=PalmCalima::Electric(Id);
+    if (bCalima || bEV)
     {
         PalmCalima::FPackage Kit;
-        if (!PalmCalima::Assemble(this,Kit) || Model->Parts.Num()!=4) return false;
+        if (!PalmCalima::Assemble(this,Kit,Id) || Model->Parts.Num()!=4) return false;
         const auto Attach=[this,&Kit](FName Name,int32 K)
         {
             auto* Piece=NewObject<UPalmCarPart>(this,Name);
@@ -282,8 +284,8 @@ bool APalmVehicle::Configure(const FString& Requested)
         Body->SetStaticMesh(Kit.Mesh[0]);
         LeftDoor=Attach(TEXT("Door_L"),1);
         RightDoor=Attach(TEXT("Door_R"),2);
-        if (!PalmCalimaLift::Install(*this,*LeftDoor,-1.f) ||
-            !PalmCalimaLift::Install(*this,*RightDoor,1.f)) return false;
+        if (bCalima && (!PalmCalimaLift::Install(*this,*LeftDoor,-1.f) ||
+            !PalmCalimaLift::Install(*this,*RightDoor,1.f))) return false;
         for (int32 K=0; K<4; ++K)
         {
             const FPartDescription& Wheel=Model->Parts[K];
@@ -298,8 +300,8 @@ bool APalmVehicle::Configure(const FString& Requested)
         Extras.Add(Attach(TEXT("CalimaSteering"),7));
         for (int32 K=0; K<4; ++K)
             Extras.Add(Attach(FName(*FString::Printf(TEXT("CalimaCalliper_%d"),K)),K+8));
-        Tags.AddUnique(TEXT("Calima"));
-        PalmCalima::Drive(Body,Parts,Extras,0.f,false,false);
+        Tags.AddUnique(bEV ? TEXT("PalmEV") : TEXT("Calima"));
+        PalmCalima::Drive(Body,Parts,Extras,0.f,false,false,bEV);
     }
     else if (!PackRow && !ConfigureDoors(Prefix))
     {
@@ -319,7 +321,7 @@ bool APalmVehicle::Configure(const FString& Requested)
     HullExtentOld=FVector(Dimensions.X*.43f,Dimensions.Y*.43f,FMath::Max(12.f,GroundOffset-SkinClearance));
     Hull->SetBoxExtent(FPalmHullFit::Extent(*this));
     ModelRoot->SetRelativeLocation(FVector(0,0,-GroundOffset));
-    if (!bCalima) for(const FPartDescription& Part:Model->Parts)
+    if (!bCalima && !bEV) for(const FPartDescription& Part:Model->Parts)
     {
         if (PackRow)
         {
@@ -727,13 +729,17 @@ bool APalmVehicle::TryEnter(ACharacter* C)
     ViewPitch=-11.f; ViewYaw=0.f;
     Boom->SetRelativeRotation(FRotator(ViewPitch,ViewYaw,0));
     if (!(Kind==EPalmVehicleKind::Helicopter && FPalmHeliPort::OnEnter(*this)))
-    { PlayCue(Kind==EPalmVehicleKind::Helicopter?TEXT("heli_start"):TEXT("car_start"),.45f); SetEngine(true); }
+    {
+        if (!ActorHasTag(TEXT("PalmEV"))) PlayCue(Kind==EPalmVehicleKind::Helicopter?TEXT("heli_start"):TEXT("car_start"),.45f);
+        SetEngine(true);
+    }
     return true;
 }
 
 // While it still rolls it brakes to a stop first. A new touch on the throttle calls that off, and so do 5 s.
 void APalmVehicle::ExitPressed()
 {
+    if (Pilot) Pilot->Change(*this,FPalmPilot::EState::Manual,TEXT("exit"));
     const bool bRolls = IsRoadVehicle() && (GetSpeedKmh() > BoardingMaxSpeedKmh || !FPalmRide::Hushed(*this) || UPalmCrashFx::InAir(*this));
     WantsOutUntil = bRolls ? GetWorld()->GetTimeSeconds() + 5. : -1.;
     if (!bRolls) TryExit();
@@ -744,6 +750,7 @@ bool APalmVehicle::TryExit()
     if(!Driver||GetWorld()->GetTimeSeconds()<ExitUnlockTime) return false;
     auto* PC=Cast<APlayerController>(Controller);
     if(!PC || IsBoarding()) return false;
+    if (Pilot && Pilot->Active()) Pilot->Change(*this,FPalmPilot::EState::Manual,TEXT("exit"));
     if(Kind==EPalmVehicleKind::Car) return BeginCarExit(PC);
     ACharacter* C=Driver;
     FHitResult Floor;
@@ -815,6 +822,11 @@ void APalmVehicle::SetupPlayerInputComponent(UInputComponent* In)
     In->BindKey(EKeys::H,IE_Pressed,this,&APalmVehicle::Horn);
     In->BindKey(EKeys::Home,IE_Pressed,this,&APalmVehicle::CenterView);
     if (UPalmCarGrenade::Asked()) In->BindKey(EKeys::G,IE_Pressed,this,&APalmVehicle::GrenadePressed);
+    if (ActorHasTag(TEXT("PalmEV")))
+    {
+        In->BindKey(EKeys::Y,IE_Pressed,this,&APalmVehicle::TogglePilot);
+        In->BindKey(EKeys::N,IE_Pressed,this,&APalmVehicle::NextPilotRoute);
+    }
     FPalmHeliPort::BindInput(*this, In);
     FPalmDriveCamPort::BindInput(*this, In);
 }
@@ -1434,10 +1446,11 @@ void APalmVehicle::Animate(float Dt)
             Parts[Wheel.Part]->SetRelativeRotation(Bent * Parts[Wheel.Part]->GetRelativeRotation().Quaternion());
         }
     }
-    if (ActorHasTag(TEXT("Calima")))
+    const bool bElectric=ActorHasTag(TEXT("PalmEV"));
+    if (bElectric || ActorHasTag(TEXT("Calima")))
     {
         const bool bSlowing=bBrake || (Speed>120.f && Throttle<-.1f);
-        PalmCalima::Drive(Body,Parts,Extras,Road.SteerAngle,bSlowing,Driver!=nullptr);
+        PalmCalima::Drive(Body,Parts,Extras,Road.SteerAngle,bSlowing,Driver!=nullptr,bElectric);
         if (Rider && Driver && !IsBoarding() && FPalmDriverFit::On())
             FPalmDriverFit::Steer(*Rider,GetBodyKey(),Road.SteerAngle*3.2f);
     }
@@ -1468,7 +1481,26 @@ void APalmVehicle::Tick(float Dt)
         FPalmRide::Wheels(*this);
     }
     if (IsBoarding()) UPalmCrashFx::LayNow(*this);          // he goes by the car as one sees it, and a crash has moved that on into its dent
+    if (IsBoarding() && Pilot)
+    {
+        Pilot->Change(*this,FPalmPilot::EState::Manual,TEXT("boarding"));
+        Pilot->Display.Next=-1.;
+        Pilot->Draw(*this);
+        Pilot.Reset();
+    }
     if (AdvanceBoarding(Dt)) return;
+    // Borrow the stick for this one integration interval only. The next tick
+    // must see the human inputs even when an input axis did not fire.
+    const float PlayerGas=Throttle,PlayerSteer=Steering;
+    const bool PlayerBrake=bBrake;
+    if (!Pilot && Driver && ActorHasTag(TEXT("PalmEV")) && IsPlayerControlled()) Pilot=MakeShared<FPalmPilot>();
+    if (Pilot)
+    {
+        Pilot->Tick(*this,Dt);
+        Pilot->Draw(*this);
+        if (!Driver) Pilot.Reset();
+    }
+    const bool bAssisted=Pilot && Pilot->Active();
     Clock+=Dt;
 
     // Equal steps: a frame a hair longer than 1/30 s must not cost a third step that moves the car by a few microseconds.
@@ -1483,6 +1515,7 @@ void APalmVehicle::Tick(float Dt)
         if (bStands || !Driver || (Throttle > .1f && ThrottleWas <= .1f) || GetWorld()->GetTimeSeconds() > WantsOutUntil) WantsOutUntil = -1.;
         if (bStands) TryExit();
     }
+    if (bAssisted) { Throttle=PlayerGas; Steering=PlayerSteer; bBrake=PlayerBrake; }
     ThrottleWas = Throttle;
     if (IsRoadVehicle() && !Driver && Route.IsEmpty() && !bResponding && !bPatrolUnit &&
         Road.Velocity.IsNearlyZero() && FMath::Abs(VerticalSpeed) < .1f && Road.HasSettled() && FPalmRide::Settled(*this))

@@ -1301,6 +1301,73 @@ double FPalmChase::Look(FUnit& U, const FLine& L, const FAsk& Ask)
                 for (const double By : { N.D - N.Wide - 12., N.D + N.Wide + 12. }) if (By > Low && By < High) Tries(By);
         if (Ask.bTouch) { U.Push = FUnit::Drops; U.PushAt = SeenAt; }
     }
+    // Once blocked at walking pace the lane approximation can reject every
+    // offset, even a clear way past a parked bumper. Try the actual swept
+    // footprint at low speed before committing to another reversing turn.
+    if (BestMost < 210. && Ask.Pace > 310. && Fast < 340. && !Ask.bTouch &&
+        (U.Part == EPart::Tail || U.Part == EPart::Cut || U.Part == EPart::Flank) &&
+        (U.Way | Way) > .65 && !Him.bLost && (Him.At - U.At).SizeSquared() > FMath::Square(1350.))
+    {
+        const double Wheelbase = FMath::Max(120., U.Axles), Speed = 285.;
+        const double MaxBend = FMath::Tan(FMath::DegreesToRadians(U.Lock * .88)) / Wheelbase;
+        const double RollSpeed = FMath::Max(250., Fast);
+        double BestPath = -Never;
+        // Separate the two oriented hulls on either pair of axes,
+        // allowing for the motion between consecutive samples.
+        const auto Passes = [&](const FVector2D& At, const FVector2D& Facing, const FVector2D& Other,
+            const FVector2D& Along, const FVector2D& Half, double Pad)
+        {
+            const FVector2D D = Other - At;
+            if (D.SizeSquared() > FMath::Square(U.Half.X + Half.X + U.Half.Y + Half.Y + Pad)) return true;
+            double A = 0., B = 0.;
+            Reaches(Half, Along, Facing, A, B);
+            if (FMath::Abs(D | Facing) > U.Half.X + A + Pad || FMath::Abs(D ^ Facing) > U.Half.Y + B + Pad) return true;
+            Reaches(U.Half, Facing, Along, A, B);
+            return FMath::Abs(D | Along) > Half.X + A + Pad || FMath::Abs(D ^ Along) > Half.Y + B + Pad;
+        };
+        FVector2D Aim, Parallel;
+        L.At(U.S + 460., Aim, Parallel);
+        const auto Creep = [&](double Target)
+        {
+            const FVector2D Offset = Aim + RightOf(Parallel) * Target - U.At + U.Way * (Wheelbase * .5);
+            const double Bend = FMath::Clamp(2. * (U.Way ^ Offset) / FMath::Max(Offset.SizeSquared(), 1.e4), -MaxBend, MaxBend);
+            double Free = 0.;
+            for (int32 K = 1; K <= 12; ++K)
+            {
+                const double Travel = K * 46.;
+                const double Seconds = Travel / RollSpeed;
+                const double Angle = Bend * Travel;
+                const FVector2D Facing = Turned(U.Way, Angle);
+                const FVector2D At = U.At + Turned(U.Way, Angle * .5) * Travel + (Facing - U.Way) * (Wheelbase * .5);
+                const double Side = U.D + (Way ^ (At - U.At));
+                if (Side < Low - 15. || Side > High + 15.) break;
+                bool bFits = true;
+                for (const FThing& T : Things)
+                {
+                    if (T.Id == U.Id) continue;
+                    const double Margin = (T.Kind == FThing::Man ? 108. : 21.) + T.Goes.Size() * .10;
+                    if (!Passes(At, Facing, T.At + T.Goes * Seconds, T.Way, T.Half, Margin))
+                    {
+                        bFits = false;
+                        break;
+                    }
+                }
+                if (!bFits || !Passes(At, Facing, Him.At + Him.Goes * Seconds, Him.Way, Him.Half,
+                    (Him.bDrives ? 115. : 180.) + Him.Goes.Size() * .10)) break;
+                Free = Travel;
+            }
+            // Prefer the previous opening if another is only marginally better.
+            const double Score = Free - .14 * FMath::Abs(Target - U.Held) - .055 * FMath::Abs(Target - Ask.Aside);
+            if (Free >= 230. && Score > BestPath)
+            {
+                BestPath = Score;
+                BestAside = Target;
+                BestMost = FMath::Min(Speed, (Free - 100.) * 1.5);
+            }
+        };
+        Creep(FMath::Clamp(U.Held, Low, High));
+        for (int32 K = 0; K <= 5; ++K) Creep(FMath::Lerp(Low, High, K / 5.));
+    }
     U.Held = BestAside;
     return BestMost;
 }
@@ -1474,26 +1541,29 @@ void FPalmChase::Drive(FUnit& U, double Now)
     const auto BackSafely = [&]()
     {
         if (U.Pace >= 0.) return;
-        double Room = RoomBehind ? RoomBehind(U, 520.) : 520.;
+        double Room = RoomBehind ? RoomBehind(U, 740.) : 740.;
         const double Back = FMath::Max(-Fast, 0.);
         const double Ahead = FMath::Clamp(Back / 720. + .18, .25, .8);
-        for (const FThing& T : Things)
+        const auto AllowFor = [&](const FVector2D& At, const FVector2D& Along, const FVector2D& Goes,
+            const FVector2D& Half, bool bPerson)
         {
-            if (T.Id == U.Id) continue;
-            const FVector2D Delta = T.At - U.At;
+            const FVector2D Delta = At - U.At;
             const double Behind = -(Delta | U.Way);
-            if (Behind < .60 * U.Half.X || Behind > 1600.) continue;
+            if (Behind < .60 * U.Half.X || Behind > 1600.) return;
             double Length = 0., Breadth = 0.;
-            Reaches(T.Half, T.Way, U.Way, Length, Breadth);
-            const double Side = U.Way ^ Delta, Later = Side + (U.Way ^ T.Goes) * Ahead;
+            Reaches(Half, Along, U.Way, Length, Breadth);
+            const double Side = U.Way ^ Delta, Later = Side + (U.Way ^ Goes) * Ahead;
             // Vehicles beside the front doors clear the tail as it moves away.
             // Count the extra sweep only on the side the tail moves towards.
-            const double Margin = T.Kind == FThing::Man ? 60. : 8.;
+            const double Margin = bPerson ? 60. : 8.;
             const double Sweep = FMath::Max(0., (Side > 0. ? 1. : -1.) * U.Wheel) * 48.;
             const double Clearance = U.Half.Y + Breadth + Margin + Sweep;
-            if (Side * Later > 0. && FMath::Min(FMath::Abs(Side), FMath::Abs(Later)) > Clearance) continue;
-            Room = FMath::Min(Room, Behind - Length - U.Half.X - FMath::Max(0., T.Goes | U.Way) * Ahead);
-        }
+            if (Side * Later > 0. && FMath::Min(FMath::Abs(Side), FMath::Abs(Later)) > Clearance) return;
+            Room = FMath::Min(Room, Behind - Length - U.Half.X - FMath::Max(0., Goes | U.Way) * Ahead);
+        };
+        for (const FThing& T : Things)
+            if (T.Id != U.Id) AllowFor(T.At, T.Way, T.Goes, T.Half, T.Kind == FThing::Man);
+        if (!(Him.bLost && Him.bSpread)) AllowFor(Him.At, Him.Way, Him.bLost ? FVector2D::ZeroVector : Him.Goes, Him.Half, !Him.bDrives);
         const double Limit = FMath::Sqrt(2. * 360. * FMath::Max(0., Room - 42. - .14 * Back));
         U.Pace = FMath::Max(U.Pace, -Limit);
         if (Limit < 50.)
@@ -1608,7 +1678,7 @@ void FPalmChase::Drive(FUnit& U, double Now)
                     U.BackSide = -Sign * FMath::Clamp((Width + 45.) / 230., .32, 1.);
                 }
             }
-            U.BackUntil = Now + (U.Backed == 0 ? 1.05 : 1.38);
+            U.BackUntil = Now + (U.Backed == 0 ? 1.38 : 2.1);
             U.BackedAt = Now;
             ++U.Backed;
         }

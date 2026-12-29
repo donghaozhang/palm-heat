@@ -2293,8 +2293,11 @@ bool APalmVehicle::BeginCarExit(APlayerController* PC)
         }
         if (Falls > 25.)
         {
-            const float Seated = PackRow && bHangs ? 1.43f : BoardingDuration * (1.f - ApproachFraction);
-            const float Down = .32f + float(Falls) / 260.f;
+            const float Seated = PackRow && bHangs ? 1.31f : BoardingDuration * (1.f - ApproachFraction);
+            // Let the trailing shoe clear the car, then give the knees a
+            // separate recovery beat. Fall time varies with the height.
+            const float Down = PackRow && bHangs ? .18f + FMath::Sqrt(float(Falls) / 745.f)
+                : .32f + float(Falls) / 260.f;
             BoardingDuration = Seated + Down;
             ApproachFraction = Down / BoardingDuration;
         }
@@ -3012,6 +3015,17 @@ void APalmVehicle::PoseBoarding(float IntoSeat)
     // short drop outside the door. The collision rehearsal takes this path too.
     const bool bDrop = PackRow && GExit.bHangs && GExit.Car.Get() == this && ApproachLength > 25.f &&
         (CalimaTransfer::Rehearses || BoardingPhase != EBoardingPhase::Enter);
+    // Ease off the seat while the hand is still braced. With no step
+    // under the open door, the leading foot cannot hold a standing pose.
+    const FVector UpInCar = bDrop ? ModelRoot->GetComponentTransform().InverseTransformVectorNoScale(FVector::UpVector)
+        : FVector::UpVector;
+    const FVector Landing = BoardingStart.GetLocation() - BoardingDoor.GetLocation();
+    const double Height = FMath::Max(0., -FVector::DotProduct(UpInCar, Landing));
+    const double Release = FMath::Min(Height * .36, 31.);
+    const float Shoulder = FMath::Clamp(1.f - SeatPhase / .365f, 0.f, 1.f);
+    const double Slip = Release * Shoulder * Shoulder * (1.85 - .85 * Shoulder);
+    const float Travel = bDrop ? FMath::Clamp(1.f - IntoSeat / ApproachFraction, 0.f, 1.f) : 0.f;
+    const float Contact = bDrop ? FMath::Clamp(1.f - .18f / (BoardingDuration * ApproachFraction), .51f, .83f) : 1.f;
     float Opening = bDrop ? Ramp(IntoSeat, .006f, ApproachFraction * .54f) *
         (1.f - Ramp(SeatPhase, .64f, .99f)) : BoardingDoorFraction(IntoSeat);
     if (Lift && BoardingPhase==EBoardingPhase::Exit) Opening=FMath::Min(Opening,GExit.DoorMax);
@@ -3026,17 +3040,20 @@ void APalmVehicle::PoseBoarding(float IntoSeat)
         Root = Mix(BoardingDoor, BoardingSeat, Through);
         const double Back = FMath::Clamp(BoardingDoor.GetLocation().X + 58., 0., 25.);
         Root.AddToTranslation(FVector(-Back * Braced, 0., -10.f * Braced));
-        if (IntoSeat < ApproachFraction)
+        Root.AddToTranslation(-UpInCar * Slip);
+        if (Travel > 0.f)
         {
-            // Accelerate under gravity, then bend the knees as the shoes
-            // take the weight. The final transform stays on the checked pad.
-            const float T = 1.f - IntoSeat / ApproachFraction;
-            const float Fall = FMath::Min(1.f, T / .71f);
-            Root = Mix(BoardingDoor, BoardingStart, Ramp(T, .03f, 1.f));
-            const FVector Up = ModelRoot->GetComponentTransform().InverseTransformVectorNoScale(FVector::UpVector);
-            const FVector Step = BoardingStart.GetLocation() - BoardingDoor.GetLocation();
-            const FVector Down = Up * FVector::DotProduct(Up, Step);
-            Root.SetLocation(BoardingDoor.GetLocation() + (Step - Down) * Ramp(Fall, 0.f, 1.f) + Down * (Fall * Fall));
+            // Preserve the downward velocity on release. Drive only the
+            // vertical part ballistically, even on a tilted vehicle.
+            const float Fall = FMath::Min(1.f, Travel / Contact);
+            const double Along = Ramp(Fall, 0.f, 1.f);
+            const double Velocity = 1.15 * Release / (.365 * (1. - ApproachFraction) * BoardingDuration);
+            const double Lead = FMath::Min((Height - Release)*.65, Velocity * Contact * ApproachFraction * BoardingDuration);
+            const double Descent = Release + Fall * (Lead + (Height - Release - Lead) * Fall);
+            const FVector Vertical = UpInCar * FVector::DotProduct(UpInCar, Landing);
+            Root = Mix(BoardingDoor, BoardingStart, Along);
+            Root.SetLocation(BoardingDoor.GetLocation() + (Landing - Vertical) * Along +
+                (Height > .01 ? Vertical * (Descent / Height) : Vertical * Along));
         }
     }
     else if (IntoSeat < ApproachFraction)
@@ -3126,7 +3143,7 @@ void APalmVehicle::PoseBoarding(float IntoSeat)
         T.SetRotation(FQuat(Axis, FMath::DegreesToRadians(Degrees)) * T.GetRotation());
         Rider->SetBoneTransformByName(Bone, T, EBoneSpaces::ComponentSpace);
     };
-    if (!Steps && Approach > 0.f && Approach < 1.f && ApproachLength > 15.f)
+    if (!Steps && !bDrop && Approach > 0.f && Approach < 1.f && ApproachLength > 15.f)
     {
         const float Swing = FMath::Sin(Approach * ApproachLength * PI / 55.f) * FMath::Sin(Approach * PI);
         Twist(TEXT("thigh_l"), FVector::XAxisVector, Swing * 20.f);
@@ -3151,7 +3168,7 @@ void APalmVehicle::PoseBoarding(float IntoSeat)
         Twist(TEXT("spine_01"), FVector::XAxisVector, -Duck * (Low ? 23.f : 15.f));
         if (Low) Twist(TEXT("neck_01"), FVector::XAxisVector, -Duck * 10.f);
     }
-    const float OpenReach = Ramp(Approach, .42f, .96f) * (1.f - Ramp(SeatPhase, .04f, .55f));
+    const float OpenReach = (bDrop ? 1.f - Ramp(Travel, .0f, .34f) : Ramp(Approach, .42f, .96f)) * (1.f - Ramp(SeatPhase, .04f, .55f));
     const float CloseReach = .80f * Ramp(SeatPhase, .48f, .68f) * (1.f - Ramp(SeatPhase, .81f, .98f));
     // The Scythe has a narrow cutout and a powered latch. Keep the hand
     // on the wheel as the panel comes home, clear of the outside skin.
@@ -3181,20 +3198,26 @@ void APalmVehicle::PoseBoarding(float IntoSeat)
     }
     if (bDrop && SeatPhase > 0.f)
     {
-        FPalmBoardNewB::Guest(*Rider, BoardingDoor, StandingBones, BoardingSeat, SeatedBones, SeatPhase);
+        // Hold the inner foot up for the sill, letting it follow the
+        // pelvis only once the heel is clear. Use the same motion in the
+        // swept rehearsal above, including the motion of the open door.
+        FTransform ReleasePose = BoardingDoor;
+        ReleasePose.AddToTranslation(-UpInCar * (Release * (1.f - Ramp(SeatPhase, 0.f, .195f))));
+        Twist(TEXT("spine_01"), FVector::XAxisVector, -9.f * FMath::Sin(Shoulder * PI));
+        FPalmBoardNewB::Guest(*Rider, ReleasePose, StandingBones, BoardingSeat, SeatedBones, SeatPhase);
     }
     else if (bDrop && IntoSeat > 0.f)
     {
-        const float T = 1.f - IntoSeat / ApproachFraction;
-        const float Bend = Ramp(T, .54f, .75f) * (1.f - Ramp(T, .75f, 1.f));
+        const float Bend = Ramp(Travel, Contact - .15f, Contact + .085f)
+            * (1.f - Ramp(Travel, Contact + .085f, 1.f));
         if (Bend > .001f)
         {
             FTransform Shoes[2];
             for (int32 I = 0; I < 2; ++I)
                 Shoes[I] = Rider->GetBoneTransformByName(I ? TEXT("foot_r") : TEXT("foot_l"), EBoneSpaces::ComponentSpace) * Root;
-            Root.AddToTranslation(ModelRoot->GetComponentTransform().InverseTransformVectorNoScale(FVector(0., 0., -10. * Bend)));
+            Root.AddToTranslation(ModelRoot->GetComponentTransform().InverseTransformVectorNoScale(FVector(0., 0., -15. * Bend)));
             Rider->SetRelativeTransform(Root);
-            Twist(TEXT("spine_01"), FVector::XAxisVector, -11.f * Bend);
+            Twist(TEXT("spine_01"), FVector::XAxisVector, -15.f * Bend);
             for (int32 I = 0; I < 2; ++I)
             {
                 const FName Shoe = I ? TEXT("foot_r") : TEXT("foot_l");
@@ -3991,6 +4014,15 @@ bool APalmVehicle::AdvanceBoarding(float Dt)
         const FVector Pelvis = Point(TEXT("pelvis")), Foot = Point(DoorSide > 0 ? TEXT("foot_r") : TEXT("foot_l"));
         const auto* Panel = DoorSide < 0.f ? LeftDoor.Get() : RightDoor.Get();
         const FVector Edge = Panel ? Panel->GetRelativeTransform().InverseTransformPosition(Pelvis) : FVector::ZeroVector;
+        if (GPalmBoardWalkTrace > 1)
+        {
+            const FTransform HullPose = ModelRoot->GetComponentTransform();
+            const FVector H = HullPose.TransformPosition(Pelvis);
+            const FVector A = HullPose.TransformPosition(Point(TEXT("foot_l")));
+            const FVector B = HullPose.TransformPosition(Point(TEXT("foot_r")));
+            UE_LOG(LogTemp, Display, TEXT("PALM_DROP_WORLD t=%.3f h=%.1f left=%.1f right=%.1f"),
+                BoardingTime, H.Z, A.Z, B.Z);
+        }
         UE_LOG(LogTemp, Display, TEXT("PALM_DROP_TRACE t=%.3f phase=%.3f hip=%.1f,%.1f,%.1f shoe=%.1f,%.1f,%.1f panel=%.1f,%.1f,%.1f"),
             BoardingTime, IntoSeat, Pelvis.X, Pelvis.Y, Pelvis.Z, Foot.X, Foot.Y, Foot.Z, Edge.X, Edge.Y, Edge.Z);
     }

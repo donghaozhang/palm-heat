@@ -20,6 +20,8 @@
 #include "ImageUtils.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/Crc.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Serialization/MemoryReader.h"
@@ -60,6 +62,8 @@ constexpr int32 DepthAgain[] = {Shop::TeeWall, Shop::Shelves, Shop::CoverWall, S
 constexpr int32 DepthAgainMany = UE_ARRAY_COUNT(DepthAgain);
 /** The shape that a cast is one of; the second ones come after all others. */
 int32 DepthShape(int32 Cast) { return Cast < Shop::Shapes ? Cast : DepthAgain[Cast - Shop::Shapes]; }
+
+#include "PalmRecordBins.inl"
 
 // Cards, hours and names in two languages, laid over the picture before its smaller sizes are made: x and y there, how wide and how high, x and y on Shop_zh.jpg. ZH in Tools/ShopDepth/atlas.py.
 constexpr int32 DepthWords[][6] = {{512, 512, 256, 256, 0, 0}, {1792, 768, 256, 128, 0, 256}, {1536, 768, 256, 384, 256, 0}, {0, 1536, 512, 256, 512, 0}, {512, 1536, 512, 256, 512, 256}, {1024, 1536, 512, 256, 512, 512},
@@ -215,6 +219,7 @@ struct UPalmShopDepth::FStock
     TArray<FPalmCast> Casts;
     TArray<FBox> Sizes;
     PalmPicture::FSizes Colour, Bumps, Mask, Shade;
+    FRecordPrint Records;
     bool bRead = false, bAgain = false, bWords = false;     // Casts: all shapes, then the second of each of DepthAgain
     TArray<TPair<FPalmModel, FVector>> Feet;                // the dark on the floor of each shop, and where that is
     // What the map has there.
@@ -481,6 +486,14 @@ bool UPalmShopDepth::Build()
     }
     if (Places[At].Num() == 0) return false;
     const int32 K = DepthShape(At);
+    if (FParse::Param(FCommandLine::Get(), TEXT("PalmShopSurvey")) &&
+        (K == Shop::CoverWall || K == Shop::RecordBin || K == Shop::DeckRecords || K == Shop::Shelves))
+        for (const FTransform& Fixture : Places[At])
+        {
+            const FVector Centre = Fixture.GetLocation();
+            UE_LOG(LogTemp, Display, TEXT("PALM_SHOP_RACK kind=%d variant=%d at=%.1f,%.1f,%.1f yaw=%.1f"),
+                K, At, Centre.X, Centre.Y, Centre.Z, Fixture.Rotator().Yaw);
+        }
     UMaterialInterface* const By[] = {Wears(K)};
     UStaticMesh* const Mesh = Stock->Casts[At].Mesh(this, MakeArrayView(By));
     if (!Mesh) return false;
@@ -518,7 +531,7 @@ bool UPalmShopDepth::Step()
         bSeven = CVarDepthKinds.GetValueOnGameThread() != 0;
         bStocked = CVarDepthStock.GetValueOnGameThread() != 0;
         Stock = MakeShared<FStock, ESPMode::ThreadSafe>();
-        Reading = Async(EAsyncExecution::ThreadPool, [Into = Stock, bNew = bStocked]()
+        Reading = Async(EAsyncExecution::ThreadPool, [Into = Stock, bNew = bStocked, bHasRecords = bSeven]()
         {
             Into->bRead = ReadShop(TEXT("Shop.phs"), Shop::FloorDark, Into->Casts, Into->Sizes) && ReadShop(TEXT("Kinds.phs"), Shop::Shapes - Shop::FloorDark, Into->Casts, Into->Sizes) && OpenShop(TEXT("Shop_col.jpg"), DepthSide, PalmPicture::EUse::Colour, false, Into->Colour, bNew ? &Into->bWords : nullptr)
                 && OpenShop(TEXT("Shop_nor.jpg"), DepthMaps, PalmPicture::EUse::Data, false, Into->Bumps) && OpenShop(TEXT("Shop_arm.jpg"), DepthMaps, PalmPicture::EUse::Data, true, Into->Mask);
@@ -528,9 +541,14 @@ bool UPalmShopDepth::Step()
             TArray<FPalmCast> Casts;
             TArray<FBox> Sizes;
             Into->bAgain = ReadShop(TEXT("Restock.phs"), DepthAgainMany * 2, Casts, Sizes);
-            if (!Into->bAgain) return;
             // What the plan knows of them is the size of the old ones, and the new ones are inside that.
-            for (int32 K = 0; K < DepthAgainMany; ++K) { Into->Casts[DepthAgain[K]] = MoveTemp(Casts[K * 2]); Into->Casts.Add(MoveTemp(Casts[K * 2 + 1])); }
+            if (Into->bAgain)
+                for (int32 K = 0; K < DepthAgainMany; ++K)
+                {
+                    Into->Casts[DepthAgain[K]] = MoveTemp(Casts[K * 2]);
+                    Into->Casts.Add(MoveTemp(Casts[K * 2 + 1]));
+                }
+            if (bHasRecords) Into->Records.Press(Into->Casts, Into->Colour, Into->Bumps, Into->Mask);
         });
         Stage = EStage::Reads;
         return true;
@@ -552,7 +570,9 @@ bool UPalmShopDepth::Step()
         Tube = PaintShop(this, Colour, nullptr, nullptr);
         DaySkin = PaintShop(this, Colour, Bumps, Mask);
         DayLamp = PaintShop(this, Colour, nullptr, nullptr);
-        RoseSkin = PaintShop(this, Colour, Bumps, Mask);
+        FRecordPrint& LP = Stock->Records;
+        RoseSkin = LP.Used ? PaintShop(this, Picture(LP.Ink), Picture(LP.Bumps), Picture(LP.Mask))
+            : PaintShop(this, Colour, Bumps, Mask);
         if (UMaterialInterface* const Stain = bStocked ? LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/PalmDetail/M_PalmStain.M_PalmStain"), nullptr, LOAD_NoWarn | LOAD_Quiet) : nullptr)
             if (UTexture2D* const Dark = Picture(Stock->Shade))
             {

@@ -20,6 +20,13 @@ namespace PalmClips
     PALMCLIPS_API bool Start(const FString& Path);
     PALMCLIPS_API void Stop();
 
+    /** The script is through: nothing new is filmed. Says whether everything that was filmed is written, or lost; until then the game has to go on ticking. */
+    PALMCLIPS_API bool Rests();
+    /** How many films were asked for since the start and did not get whole. */
+    PALMCLIPS_API int32 Lost();
+    /** Something is being filmed, or is still on its way to the disk. */
+    PALMCLIPS_API bool IsBusy();
+
     /** The program is about to end: what is being written is finished first. */
     PALMCLIPS_API void Finish();
 

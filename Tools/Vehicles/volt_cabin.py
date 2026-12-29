@@ -31,11 +31,11 @@ def wheels(t):
             t.ring(BLACK,c+axis*dist*h,X*(rad-.31),Z*(rad-.31),.30,40,4,lod=1)
         if t.truck:
             # Split tread shoulders with alternating sipes.
-            for a in np.linspace(0.,math.tau,42,endpoint=False):
+            for j,a in enumerate(np.linspace(0.,math.tau,42,endpoint=False)):
                 r=X*math.cos(a)+Z*math.sin(a)
                 along=norm(np.cross(axis,r))
                 for off in (-1.,1.):
-                    p=norm(axis*.95+along*.31*off)
+                    p=norm(axis*.95+along*(.26 if j%2 else -.19)*off)
                     t.box(BLACK,c+r*(rad-2.38)+axis*off*8.4,(5.23,2.76,2.18),
                           frame=(p,np.cross(r,p),r),lod=0)
         lathe(GRAPHITE,[(-h*.9,rim),(h*.93,rim),(h*.96,rim-1.2)])
@@ -71,7 +71,9 @@ def wheels(t):
                     t.ring(BLACK,c+axis*h*1.003,X*31.37,Z*31.37,.312,48,5,lod=1)
                     t.rod(PIANO,c+axis*h*.998,c+axis*h*1.01,8.1,24)
                 t.rod(BLACK,pol(a,6.35,.98),pol(a,6.35,1.065),1.62,12)
-                t.rod(METAL,pol(a,6.35,1.06),pol(a,6.35,1.096),1.12,6,lod=1)
+                t.rod(ALLOY,pol(a,6.35,1.05),pol(a,6.35,1.072),1.47,9,lod=1)
+                t.rod(METAL,pol(a,6.35,1.07),pol(a,6.35,1.106),1.11,6,lod=1)
+                t.rod(PIANO,pol(a,6.35,1.106),pol(a,6.35,1.11),.55,6,lod=0)
                 # Short broad fins link the two prongs to a recessed lug pocket.
                 centre=[pol(a+q,r,d) for q,r,d in
                     [(-.33,8.6,1.01),(-.243,14.83,1.079),(0.,18.1,1.12),(.243,14.83,1.079),(.33,8.6,1.01)]]
@@ -121,8 +123,11 @@ def chair(t,x,y,z,rear):
     forward=norm(np.cross(Y,up))
     frame=(forward,Y,up)
     p=np.array([x,y,z])
-    lean=p-X*13.5
-    t.box(FLOCK,p+X*9.-Z*11.8,(23.,25.,5.5),rounding=3.)
+    if not rear:
+        p-=X*2.28+Z*(5.02 if t.truck else 4.53)
+    lean=p-X*(13.5 if rear else (19.4 if t.truck else 17.6))
+    if not rear:lean+=Z*3.39
+    t.box(FLOCK,p+X*8.56-Z*11.8,(23.,25.,5.5),rounding=3.)
     t.ellipsoid(SEAT,p+X*10.4-Z*6.7,(26.,24.,7.2),n=22,h=10,k=.61)
     back=lean+up*32.-X*2.2
     t.ellipsoid(SEAT,back,(7.5,24.,31.3),frame=frame,n=22,h=10,k=.62)
@@ -133,7 +138,7 @@ def chair(t,x,y,z,rear):
     for side in (-1.,1.):
         at=lean+Y*side*19.9+forward*5.
         t.ellipsoid(SEAT,at+up*30.,(7.4,6.1,26.),frame=frame,n=14,h=8,k=.66)
-        t.ellipsoid(SEAT,p+Y*side*20.+X*12.-Z*3.8,(23.,4.7,7.2),n=14,h=8,k=.73)
+        t.ellipsoid(SEAT,p+Y*side*20.+X*11.2-Z*4.21,(23.,4.7,7.2),n=14,h=8,k=.73)
         if not rear:
             t.tube(PIPING,[at+forward*6.+up*d for d in (9.,16.,33.,51.)],.34,5,lod=1)
             t.rod(PIPING,p+Y*side*17.5+X*4.+Z*1.8,p+Y*side*17.5+X*30.+Z*1.5,.28,5,lod=1)
@@ -163,7 +168,8 @@ def cabin(t):
         for z in range(4):t.box(FLOCK,(px+87.27,y,t.floor+10.3+2.4*z),(.17,4.,.35),lod=0)
     for side in (-1.,1.):
         t.box(CARPET,(px+47,side*40,t.floor+.29),(31,21,.26),lod=1)
-    dz=t.belt(t.hinge)-4.2
+    # Keep the console clear of the knees regardless of exterior shoulder height.
+    dz=t.pivots[1][2]+19.8
     dx=t.axle[0]+32.
     t.box(FLOCK,(dx+5.,0,dz-5.),(17.,79.,8.4),rounding=4.28)
     if t.truck:
@@ -188,6 +194,52 @@ def cabin(t):
     for y in (-69.,-14.,13.,64.):
         t.box(PIANO,(dx-13.59,y,dz-5.),(.47,7.,1.61),lod=1)
         for j in (-1.,1.):t.box(METAL,(dx-14.01,y,dz-5.+j*.77),(.28,7.,.16),lod=0)
+    # The cowl has a much longer run on the pickup. Keep the ends inside
+    # the pillar returns and taper the upper pad to meet the curved glass.
+    f=t.frontwindow
+    start=dx+1.8
+    span=f-start
+    def pad(x,v):
+        x,v=np.broadcast_arrays(x,v)
+        u=np.clip((x-start)/span,0.,1.)
+        wide=78.4+(t.rail(x)-81.7)*np.minimum(u*2.,1.)
+        skin=t.deck(x,v*wide/t.rail(x))
+        fall=.61*v**4
+        if t.truck:
+            rise=np.interp(u,[0.,.09,.19,.54,1.],[2.94,5.1,9.81,13.84,19.79])
+        else:
+            rise=np.interp(u,[0.,.29,.63,1.],[2.8,4.16,3.86,2.37])
+        h=dz+rise-fall
+        skin[...,2]=np.minimum(h,skin[...,2]-1.28)
+        return skin
+    x=np.linspace(start,f+1.4,25 if t.truck else 17)
+    v=np.linspace(-1.,1.,25)
+    padtop=pad(x[:,None],v[None,:])
+    t.grid(FLOCK,padtop,Z,reduce=(2,2))
+    upper=t.deck(f,v*(t.rail(f)-3.3)/t.rail(f))-Z*.06
+    t.strip(GRAPHITE,padtop[-1],upper,-X)
+    glass=t.deck(np.linspace(f-(7.0 if t.truck else 3.),f,5)[:,None],(v*.945)[None,:])
+    t.grid(BLACK,glass-.27*Z,-Z,reduce=(2,2))
+    for s in (-1.,1.):
+        edge=pad(x,s)
+        t.strip(BLACK,edge,edge-Z*6.2,-Y*s)
+        t.tube(GRAPHITE,edge,.57,5)
+        # Defroster vent and pressed louvers follow the actual surface.
+        slit=np.linspace(.046,.804,23)*s
+        x0=f-(29. if t.truck else 13.)
+        t.grid(GRAPHITE,pad(np.linspace(x0-1.66,x0+1.66,5)[:,None],slit[None,:])+.22*Z,Z,lod=1)
+        for j in range(-1,2):
+            t.tube(BLACK,pad(x0+1.08*j,slit)+Z*.293,.157,4,lod=0)
+        t.tube(GRAPHITE,pad(x0-2.09,slit)+.24*Z,.166,5,lod=1)
+    if t.truck:
+        # Broad rolled leading edge on the long tonneau-style instrument shelf.
+        t.tube(CARPET,pad(111.,v)+.23*Z,.68,6)
+        t.tube(GRAPHITE,pad(114.4,v)+.25*Z,.21,5,lod=1)
+        # Center speaker grille.
+        for j in range(16):
+            s=(j-7.5)/7.5
+            line=np.linspace(-.23,.23,9)*(1.-.28*abs(s)**4)
+            t.tube(GRAPHITE,pad(132.+s*5.85,line)+.215*Z,.178,4,lod=0)
     # Screen planes face the driver. The cyan telltale is linked to pilot state.
     def display(at,half,slot,yaw):
         center=np.asarray(at)

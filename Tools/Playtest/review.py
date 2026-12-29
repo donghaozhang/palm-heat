@@ -11,7 +11,7 @@ NEW and OLD are folders with game.log, run.json, results.json (its script beside
 Only reads. Standard library; pictures need Pillow and say so without it. Exit code: 0 all passed, 1 something failed, 2 something not measured.
 What has no data is "未测" and never a pass. The limits are those of the scripts named beside them.
 """
-import argparse, json, math, re, shlex, statistics as st, struct, sys
+import argparse, bisect, json, math, re, shlex, statistics as st, struct, sys
 from pathlib import Path
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -240,6 +240,8 @@ def camera(run):
     pairs = [(a, b) for a, b in zip(rows, rows[1:]) if b[1] - a[1] <= 1]
     put = {min(near, key=lambda q: abs(q[1][1] - at))[1][0] for at in moved(run) for near in [[q for q in pairs if abs(q[1][1] - at) <= 2 and abs(float(q[1][3]['boom']) - float(q[1][3]['wanted'])) < .05 and abs(float(q[1][3]['off_tail'])) < 3]] if near}
     traced = len(pairs) > 20
+    # Lines that come late in one lump all carry the same frame number: a mark then counts for the pictures next to it only, and not for the whole lump.
+    lines = [r[0] for r in rows]; order = {n: i for i, n in enumerate(lines)}; marked = [(f, bisect.bisect(lines, n)) for n, f in marks]
     if traced:
         def place(d):
             a, r = math.radians(float(d['off_tail'])), float(d['boom']) * 100
@@ -249,7 +251,7 @@ def camera(run):
         for i, (a, b) in enumerate(pairs):
             boom = abs(float(b[3]['boom']) - float(a[3]['boom'])) * 100; note = '%s 公里/时，杆 %s→%s 米' % (b[3]['kmh'], a[3]['boom'], b[3]['boom'])
             some = [Step('杆长', boom, ' 厘米', boom, 35., b[0], b[1], note), Step('镜头位置', far[i], ' 厘米', max(boom, alone(far, i)), 35., b[0], b[1], note), Step('镜头朝向', yaw[i], ' 度', alone(yaw, i), 5., b[0], b[1], note)]
-            cut = a[2] != b[2] or a[3]['id'] != b[3]['id'] or float(a[3]['blend']) < 1 or b[0] in put or any(a[1] <= f <= b[1] for _, f in marks)
+            cut = a[2] != b[2] or a[3]['id'] != b[3]['id'] or float(a[3]['blend']) < 1 or b[0] in put or any(a[1] <= f <= b[1] and abs(order[b[0]] - k) <= 1 for f, k in marked)
             (cuts if cut else real).extend(some)
     else:                                                        # one line a second: only the largest step of the boom in it is known
         last = 0

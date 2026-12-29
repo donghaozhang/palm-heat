@@ -28,6 +28,12 @@ public:
     /** Its corners as one sees them: top left, top right, bottom right, bottom left. */
     void Quad(const FVector& A, const FVector& B, const FVector& C, const FVector& D, EPalmInk Ink, float Light = 1.f, int32 Slot = Solid);
     void Quad(const FVector& A, const FVector& B, const FVector& C, const FVector& D, const FVector2f& TopLeft, const FVector2f& LowRight, int32 Slot);
+    /** Vary both texture axes at each corner, e.g. a label wrapped around an open centre. */
+    void PrintQuad(const FVector& A, const FVector& B, const FVector& C, const FVector& D,
+        const FVector2f& Ua, const FVector2f& Ub, const FVector2f& Uc, const FVector2f& Ud, int32 Slot = Solid)
+    {
+        Corners(A, B, C, D, Ua, Ub, Uc, Ud, Slot);
+    }
     void Tri(const FVector& A, const FVector& B, const FVector& C, EPalmInk Ink, float Light = 1.f, int32 Slot = Solid);
     void Box(const FVector& Middle, const FVector& Half, EPalmInk Ink, float Light = 1.f, int32 Slot = Solid);
     /** A picture that looks at the street. Lean: how far its top is behind its foot. Turn as Yaw. Left and Right: which part of it. */

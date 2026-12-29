@@ -1,12 +1,15 @@
 #include "PalmCarPaint.h"
+#include "PalmCarPart.h"
 #include "PalmVehicle.h"
 #include "PalmVehicleCabin.h"
 
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/Texture.h"
 #include "HAL/IConsoleManager.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "UObject/StrongObjectPtr.h"
 
 namespace
 {
@@ -15,27 +18,78 @@ TAutoConsoleVariable<int32> CVarCarPaint(TEXT("palm.CarPaint"), 1,
 TAutoConsoleVariable<int32> CVarSpareDoor(TEXT("palm.CarPaint.Door"), 1,
     TEXT("1: the door that an old car got from another one stands in primer, grey or red, or is an old white or black one. 0: it has any colour of the street, yellow on lilac, too. Read when a session starts."));
 
-// The paint of the time and the place, as light and not as numbers on a screen: how metallic, how often on an ordinary car, how often on a strong one.
-struct FPaint { FLinearColor Colour; float Metallic; int32 Plain, Strong; };
+int32 GSurface = 1;
+
+struct FKept
+{
+    struct FNumber { FName Name; float Was = 0.f, Is = 0.f; };
+    struct FColour
+    {
+        FName Name;
+        FLinearColor Was, Is;
+        int32 Parts = 4;
+        float Dim = 1.f;            // what the rain leaves of the new one
+        FLinearColor New() const { return FLinearColor(Is.R * Dim, Is.G * Dim, Is.B * Dim, Is.A); }
+    };
+    struct FPicture { FName Name; TStrongObjectPtr<UTexture> Was, Is; };
+    TWeakObjectPtr<UMaterialInstanceDynamic> Of;
+    TArray<FNumber> Numbers;
+    TArray<FColour> Colours;
+    TArray<FPicture> Pictures;
+
+    void Wear(bool bNew) const
+    {
+        UMaterialInstanceDynamic* const Mine = Of.Get();
+        if (!Mine) return;
+        // Whatever has been given another value since, by a fire for one, is left as it is.
+        for (const FNumber& Each : Numbers)
+            if (float Now = 0.f; Mine->GetScalarParameterValue(FHashedMaterialParameterInfo(Each.Name), Now) && FMath::IsNearlyEqual(Now, bNew ? Each.Was : Each.Is, 1.e-4f))
+                Mine->SetScalarParameterValue(Each.Name, bNew ? Each.Is : Each.Was);
+        for (const FColour& Each : Colours)
+        {
+            FLinearColor Now, Old = bNew ? Each.Was : Each.New(), New = bNew ? Each.New() : Each.Was;
+            if (!Mine->GetVectorParameterValue(FHashedMaterialParameterInfo(Each.Name), Now)) continue;
+            if (Each.Parts < 4) Old.A = New.A = Now.A;
+            if (Each.Parts < 3) Old.B = New.B = Now.B;
+            if (Now.Equals(Old, 1.e-4f)) Mine->SetVectorParameterValue(Each.Name, New);
+        }
+        for (const FPicture& Each : Pictures) if (UTexture* const Picture = (bNew ? Each.Is : Each.Was).Get()) Mine->SetTextureParameterValue(Each.Name, Picture);
+    }
+};
+// Never taken down: at the end of the game the pictures are gone before it would be.
+TArray<FKept>& Kept() { static TArray<FKept>* const All = new TArray<FKept>(); return *All; }
+
+FAutoConsoleVariableRef CVarSurface(TEXT("palm.CarSurface"), GSurface,
+    TEXT("1: deeper metallic paint, rubber with ribs and dust, tinted panes, hide and carbon with a sheen of their own. 0: the values before. Followed at once; the black border of the panes and the paint of the traffic when a car is made."),
+    FConsoleVariableDelegate::CreateLambda([](IConsoleVariable*)
+    {
+        int32 Told = 0;
+        for (const FKept& Each : Kept()) if (Each.Of.IsValid()) { Each.Wear(GSurface != 0); ++Told; }
+        UE_LOG(LogTemp, Display, TEXT("PALM_CARSURFACE on=%d materials=%d"), GSurface != 0 ? 1 : 0, Told);
+    }));
+
+// The paint of the time and the place, as light and not as numbers on a screen: how metallic, how often on an ordinary car, how often on a strong one, how metallic with palm.CarSurface.
+// The last goes no further than leaves the side in the shade nine tenths of the light it had: deep colours take the least, as the lacquer swallows most of theirs.
+struct FPaint { FLinearColor Colour; float Metallic; int32 Plain, Strong; float Finer; };
 const FPaint Paints[] = {
-    {{.80f, .77f, .66f, 0.f}, .05f, 10, 3},     // milk
-    {{.80f, .66f, .42f, 0.f}, .05f, 9, 2},      // cream
-    {{.44f, .46f, .48f, 0.f}, .60f, 9, 6},      // silver
-    {{.30f, .52f, .68f, 0.f}, .15f, 7, 3},      // sky
-    {{.36f, .64f, .48f, 0.f}, .10f, 6, 2},      // mint
-    {{.74f, .40f, .44f, 0.f}, .10f, 6, 3},      // pale pink
-    {{.15f, .16f, .175f, 0.f}, .50f, 6, 6},     // grey
-    {{.012f, .026f, .085f, 0.f}, .35f, 6, 6},   // navy
-    {{.42f, .008f, .012f, 0.f}, .20f, 5, 12},   // red
-    {{.105f, .007f, .015f, 0.f}, .35f, 5, 6},   // wine
-    {{.012f, .050f, .027f, 0.f}, .30f, 5, 4},   // dark green
-    {{.115f, .050f, .021f, 0.f}, .35f, 5, 3},   // brown
-    {{.66f, .145f, .085f, 0.f}, .10f, 5, 7},    // coral
-    {{.028f, .33f, .32f, 0.f}, .25f, 5, 8},     // turquoise
-    {{.40f, .30f, .17f, 0.f}, .45f, 5, 3},      // sand
-    {{.75f, .44f, .040f, 0.f}, .10f, 4, 9},     // yellow
-    {{.40f, .32f, .58f, 0.f}, .25f, 3, 6},      // lilac
-    {{.0075f, .0075f, .009f, 0.f}, .30f, 4, 11},// black
+    {{.80f, .77f, .66f, 0.f}, .05f, 10, 3, .05f},     // milk
+    {{.80f, .66f, .42f, 0.f}, .05f, 9, 2, .05f},      // cream
+    {{.44f, .46f, .48f, 0.f}, .60f, 9, 6, .76f},      // silver
+    {{.30f, .52f, .68f, 0.f}, .15f, 7, 3, .32f},      // sky
+    {{.36f, .64f, .48f, 0.f}, .10f, 6, 2, .10f},      // mint
+    {{.74f, .40f, .44f, 0.f}, .10f, 6, 3, .10f},      // pale pink
+    {{.15f, .16f, .175f, 0.f}, .50f, 6, 6, .63f},     // grey
+    {{.012f, .026f, .085f, 0.f}, .35f, 6, 6, .46f},   // navy
+    {{.42f, .008f, .012f, 0.f}, .20f, 5, 12, .34f},   // red
+    {{.105f, .007f, .015f, 0.f}, .35f, 5, 6, .46f},   // wine
+    {{.012f, .050f, .027f, 0.f}, .30f, 5, 4, .38f},   // dark green
+    {{.115f, .050f, .021f, 0.f}, .35f, 5, 3, .47f},   // brown
+    {{.66f, .145f, .085f, 0.f}, .10f, 5, 7, .10f},    // coral
+    {{.028f, .33f, .32f, 0.f}, .25f, 5, 8, .36f},     // turquoise
+    {{.40f, .30f, .17f, 0.f}, .45f, 5, 3, .59f},      // sand
+    {{.75f, .44f, .040f, 0.f}, .10f, 4, 9, .10f},     // yellow
+    {{.40f, .32f, .58f, 0.f}, .25f, 3, 6, .36f},      // lilac
+    {{.0075f, .0075f, .009f, 0.f}, .30f, 4, 11, .37f},// black
 };
 static_assert(UE_ARRAY_COUNT(Paints) <= 32);
 
@@ -47,6 +101,67 @@ const FName NameAhead(TEXT("PlateFront"));       // the piece itself
 
 // The next of a row of dice that never throws the same twice in a row, from 0 to 1.
 float Dice(int32 Car, double Step, double From) { return float(FMath::Frac(From + double(Car) * Step)); }
+}
+
+bool FPalmCarSurface::IsOn() { return GSurface != 0; }
+
+FPalmCarSurface::FPalmCarSurface(UMaterialInstanceDynamic* Of)
+{
+    check(IsInGameThread());
+    if (!Of) return;
+    TArray<FKept>& All = Kept();
+    All.RemoveAll([](const FKept& Each) { return !Each.Of.IsValid(); });
+    Index = All.AddDefaulted();
+    All[Index].Of = Of;
+}
+
+FPalmCarSurface::~FPalmCarSurface()
+{
+    if (Index != INDEX_NONE && IsOn()) Kept()[Index].Wear(true);
+}
+
+FPalmCarSurface& FPalmCarSurface::Number(const TCHAR* Name, float New)
+{
+    if (Index == INDEX_NONE) return *this;
+    FKept& Mine = Kept()[Index];
+    // A name that the material does not know is left alone.
+    if (float Was = 0.f; Mine.Of->GetScalarParameterValue(FHashedMaterialParameterInfo(Name), Was)) Mine.Numbers.Add({FName(Name), Was, New});
+    return *this;
+}
+
+FPalmCarSurface& FPalmCarSurface::Colour(const TCHAR* Name, const FLinearColor& New, int32 Parts)
+{
+    if (Index == INDEX_NONE) return *this;
+    FKept& Mine = Kept()[Index];
+    if (FLinearColor Was; Mine.Of->GetVectorParameterValue(FHashedMaterialParameterInfo(Name), Was)) Mine.Colours.Add({FName(Name), Was, New, Parts});
+    return *this;
+}
+
+FPalmCarSurface& FPalmCarSurface::Picture(const TCHAR* Name, UTexture* New)
+{
+    if (Index == INDEX_NONE || !New) return *this;
+    FKept& Mine = Kept()[Index];
+    if (UTexture* Was = nullptr; Mine.Of->GetTextureParameterValue(FHashedMaterialParameterInfo(Name), Was) && Was)
+        Mine.Pictures.Add({FName(Name), TStrongObjectPtr<UTexture>(Was), TStrongObjectPtr<UTexture>(New)});
+    return *this;
+}
+
+void FPalmCarSurface::Dim(UMaterialInstanceDynamic* Of, const TCHAR* Name, float Share)
+{
+    check(IsInGameThread());
+    if (!Of) return;
+    for (FKept& Each : Kept())
+    {
+        if (Each.Of.Get() != Of) continue;
+        for (FKept::FColour& One : Each.Colours)
+        {
+            if (One.Name != FName(Name) || One.Dim == Share) continue;
+            FLinearColor Now;
+            const bool bOurs = IsOn() && Of->GetVectorParameterValue(FHashedMaterialParameterInfo(One.Name), Now) && Now.Equals(One.New(), 1.e-4f);
+            One.Dim = Share;
+            if (bOurs) Of->SetVectorParameterValue(One.Name, One.New());
+        }
+    }
 }
 
 bool FPalmCarPaint::IsOn()
@@ -99,6 +214,7 @@ void FPalmCarPaint::Dress(APalmVehicle& V)
         if (!Piece) continue;
         const bool bStrange = bOther && Piece == (bLeftDoor ? V.LeftDoor.Get() : V.RightDoor.Get());
         FPaint Paint = Paints[bStrange ? DoorPaint : Mine];
+        if (FPalmCarSurface::IsOn()) Paint.Metallic = Paint.Finer;
         if (bStrange && CVarSpareDoor.GetValueOnGameThread() != 0) { Paint.Colour = Spares[Doors % int32(UE_ARRAY_COUNT(Spares))]; Paint.Metallic = 0.f; }
         UMaterialInterface* From = nullptr;
         UMaterialInstanceDynamic* Coat = nullptr;
@@ -132,7 +248,7 @@ void FPalmCarPaint::Dress(APalmVehicle& V)
     {
         UStaticMesh* const Mesh = LoadObject<UStaticMesh>(nullptr, *(FString(V.PackRow->MeshPrefix) + TEXT("_") + Name));
         if (!Mesh || !V.ModelRoot) return 0;
-        UStaticMeshComponent* const Piece = NewObject<UStaticMeshComponent>(&V, FName(Name));
+        UStaticMeshComponent* const Piece = NewObject<UPalmCarPart>(&V, FName(Name));
         V.AddInstanceComponent(Piece);
         Piece->SetupAttachment(V.ModelRoot);
         Piece->SetCollisionEnabled(ECollisionEnabled::NoCollision);

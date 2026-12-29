@@ -8,6 +8,8 @@ namespace TideShop
 {
 static TAutoConsoleVariable<int32> CVarPierDress(TEXT("palm.PierDress"),1,
     TEXT("0: flat paint around the two seats of the pier shop (as before). 1: slatted timber, boards, plaster, a glossy floor, a rug, curtains and plants. Read once, when the shop is built. The switch -NoPierDress does the same as 0"));
+static TAutoConsoleVariable<int32> CVarPierLampIn(TEXT("palm.PierDress.LampIn"),1,
+    TEXT("1: the light of the standing lamp beside the seats leans into the room and ends inside the wall. 0: it goes through the wall (as before). Only with palm.PierDress; read once, when the shop is built."));
 
 // What Tools/Interiors/lounge.py lays around the seats. All of it stands
 // against a wall or lies flat, and none of it stops a body or a bullet.
@@ -110,8 +112,11 @@ struct FPierDress
         Small(Detail,Has(Wood));
         const auto Cast=FPalmCast::Of(Detail);
         if (Place(Holder,Cast.Mesh(&Holder,Skins),Frame,false,2830.f)) { ++Count; Tris+=Cast.Tris; }
-        // The standing lamp only warms the corner. No shadow of its own.
-        Lamp(Holder,Frame,Local(669.,132.,-290.),Local(640.,0.,-272.),FLinearColor(1.f,.70f,.44f),13.f,236.f);
+        // The standing lamp only warms the corner. No shadow of its own, and the wall is a hand's breadth away, so it leans away from that.
+        if (CVarPierLampIn.GetValueOnGameThread()!=0)
+            Lamp(Holder,Frame,Local(669.,132.,-290.),Local(579.,0.,-281.),FLinearColor(1.f,.70f,.44f),12.4f,231.f,false,45.f,60.f);
+        else
+            Lamp(Holder,Frame,Local(669.,132.,-290.),Local(640.,0.,-272.),FLinearColor(1.f,.70f,.44f),13.f,236.f);
 
         // Soft darkness where things meet the floor, with the patch of the cars.
         int32 Soft=0;

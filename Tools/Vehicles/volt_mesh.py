@@ -8,6 +8,9 @@ import numpy as np
 # Material row numbers in the common PHV1 format.
 FLOCK, WINDOW, METAL, SEAT, CARPET, TREAD, BRIGHT, GRAPHITE, INSERT, SCREEN, PIANO, PAINT = range(12)
 LIGHT, BRAKE, DRL, SIGNAL, CALIPER, DISC, BLACK, PIPING, HUD, ALLOY, ASSIST = (*range(12,22),28)
+# EV kits have a separate privacy-glass row for the backlight and rear doors.
+# The shared PHV1 tablet slot stays at 28.
+PRIVACY = 22
 X,Y,Z=np.eye(3)
 def norm(x):
     return x / np.maximum(1.e-12,np.linalg.norm(x,axis=-1,keepdims=True))
@@ -27,7 +30,8 @@ def lerp(a,b,f):
 class Mesh:
     def __init__(self,pivots):
         self.pivots=np.array(pivots,float)
-        assert self.pivots.shape==(12,3)
+        # Twelve standard pieces with an optional two-part tail mechanism.
+        assert self.pivots.shape in ((12,3),(14,3))
         self.part=0
         self.parts=[defaultdict(list) for _ in self.pivots]
 
@@ -180,7 +184,17 @@ class Mesh:
         axis=np.eye(3) if frame is None else np.asarray(frame)
         p=scaled(q,k)*np.asarray(e)
         normals=norm(scaled(q,2.-k)/np.asarray(e))@axis
-        self.grid(slot,p@axis+c,normals,normal=normals,lod=lod,reduce=(2,4))
+        uv=None
+        if slot in (SEAT,INSERT):
+            # A planar diagonal projection smears the hide across the curved
+            # rear of the headrest. Compute U and V from centimetres along
+            # the equator and a mean meridian, with the join at the side.
+            def length(v):
+                return np.r_[0.,np.cumsum(np.linalg.norm(np.diff(v,axis=0),axis=-1))]
+            u=length(p[h//2])
+            v=.5*(length(p[:,0])+length(p[:,n//4]))
+            uv=np.stack(np.broadcast_arrays(u[None,:],v[:,None]),axis=-1)/14.4
+        self.grid(slot,p@axis+c,normals,normal=normals,uv=uv,lod=lod,reduce=(2,4))
 
     def packed(self):
         for k,parts in enumerate(self.parts):

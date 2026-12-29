@@ -1,0 +1,237 @@
+"""Folded stainless shell and black trim for the pickup."""
+import numpy as np
+from volt_form import xyz,samples
+from volt_mesh import (X,Y,Z,norm,lerp,FLOCK,WINDOW,METAL,SEAT,CARPET,
+                       TREAD,BRIGHT,GRAPHITE,INSERT,SCREEN,PIANO,PAINT,LIGHT,BRAKE,DRL,
+                       SIGNAL,CALIPER,DISC,BLACK,PIPING,HUD,ALLOY,ASSIST)
+
+def arch_trim(t,p,mid,s):
+    e=Y*s
+    # Top edge, bevel and the vertical mud flaps are independent planes.
+    q=p.copy()
+    q[:,1]=s*101.63
+    r=q.copy()
+    r[:,0]+=np.array([-9.9,-10.,-7.6,7.6,10.,9.9])
+    r[:,2]+=np.array([0.,1.,6.75,6.75,1.,0.])
+    r[:,1]=s*102.07
+    outline=r.copy()
+    outline[:,0]+=np.sign(r[:,0]-mid)*2.
+    outline[:,2]+=[0.,1.,.97,.97,1.,0.]
+    outline[:,1]=s*(t.wide(outline[:,0])-.74)
+    for j in range(len(q)-1):
+        section=slice(j,j+2)
+        inward=norm(np.array([mid,0,t.rad])-q[section].mean(axis=0)*[1,0,1])
+        if j in (0,4): # Short vertical extensions end in separate splash guards.
+            t.strip(BLACK,q[section],r[section],e)
+            continue
+        t.strip(BLACK,q[section],r[section],e)
+        t.strip(BLACK,q[section],p[section]-e*3.,inward)
+        t.strip(BLACK,r[section],outline[section],e*.62-inward)
+        t.strip(GRAPHITE,outline[section],outline[section]-e*5.,-inward)
+    t.tube(BLACK,q,.91,5)
+    t.tube(GRAPHITE,r,.56,5)
+    t.box(BLACK,(mid-51.9,87.*s,33.),(1.2,11.,9.2))
+    t.box(GRAPHITE,(mid+39.6,101.9*s,76.),(3.75,.49,.79),frame=(norm(X-3.*Z),Y,norm(Z+3.*X)),lod=1)
+    # The thin orange marker sits on the inclined front face.
+    t.rod(SIGNAL if mid>0 else BRAKE,(mid+38.6,102.6*s,79.),(mid+40.6,102.6*s,73.),.45,6,lod=1)
+
+def glass(t,s):
+    t.part=0
+    e=Y*s
+    def pane(x,f):
+        x,f=np.broadcast_arrays(x,f)
+        z=t.top(x)-t.belt(x)
+        v=np.maximum(0.,z-6.32-np.maximum(0.,x-139.)*.216)
+        h=np.minimum(np.where(v<9.,v,9.)+f*np.maximum(0.,v-9.),z)
+        return t.edge(x,s,h/np.maximum(z,.0001))
+    for a,b,mat,part in [(t.back,t.rearwindow,PAINT,0),(t.rearwindow,-125.,PAINT,0),
+                         (-125.,t.post-4.,WINDOW,0),(t.post-4.,t.post+.31,PIANO,0),
+                         (t.post+.31,t.hinge,WINDOW,1 if s<0 else 2),
+                         (t.hinge,186.,WINDOW,0),(186.,t.nose,PAINT,0)]:
+        t.part=part
+        x=samples(a+(1.26 if part else 0.),b-(1.94 if part else 0.),max(2,int((b-a)/6.)))
+        if a<13<b:x=np.unique(np.r_[x,13.])
+        base=t.edge(x,s,0.);top=t.edge(x,s,1.)
+        if mat==PAINT:
+            t.strip(PAINT,base,top,e)
+            if b<=-125.:
+                t.strip(FLOCK,base-e*1.4,top-e*1.4,-e)
+        else:
+            lower=pane(x,0.);upper=pane(x,1.)
+            t.strip(PAINT,base,lower,e)
+            t.strip(mat,lower,upper,e)
+            t.strip(PAINT,upper,top,e)
+            t.strip(FLOCK,upper-e*1.55,top-e*1.55-Z*.98,-e)
+            t.strip(FLOCK,base-e*1.8,lower-e*1.8,-e)
+            t.tube(PIANO,lower+e*.3,.92,6)
+            t.tube(PIANO,upper+e*.32,.82,6)
+            if mat==WINDOW:
+                for j in [0,-1]:
+                    t.rod(PIANO,lower[j]+e*.2,upper[j]+e*.2,.72 if part else 1.12,6)
+            if a==t.hinge:
+                t.rod(BLACK,lower[0]-e*2.+X*1.42,upper[0]-e*2.+X*1.42,1.36,6)
+        if part:
+            m=pane(t.hinge-5.,0.)
+            # Angular mirror, trim and camera move with the door.
+            c=m+e*18.3-X*6.3+Z*6.1
+            t.rod(BLACK,m-e*1.,c-e*8.-Z*2.1,2.54)
+            t.rod(PIANO,m-e*2.-Z*4.7,c-e*6.-Z*3.1,1.88)
+            rim=np.array([c+e*12.4-Z*5.,c-e*12.4-Z*5.2,c-e*11.3+Z*10.4,c-e*5.8+Z*9.1,c+e*12.4+Z*.1])
+            front=(rim-c)*.83+c+X*7.8
+            for j in range(len(rim)):
+                f=norm((rim[j]+rim[j-1])*.5-c)
+                t.quad(BLACK,rim[j],rim[j-1],front[j-1],front[j],X*.6+f)
+            t.panel(PIANO,front,X);t.panel(PIANO,rim,-X)
+            t.panel(METAL,c+(rim-c)*[1,.91,.835]-X*.31,-X)
+            t.tube(BLACK,rim,.71,5,loop=True)
+    t.part=0
+    for x in [t.post,-125.]:
+        offset=-X*3.24 if x==t.post else 0.
+        t.rod(FLOCK,t.edge(x,s,.0)-e*3.+offset,t.edge(x,s,1.)-e*3.+offset,3.45,7)
+    # Return from the rear shut line to the edge of the flare.
+    h=samples(.07,1.,22)
+    x=np.interp(h,[.07,.40,.68,.91,1.],[-104.,-103.,-113.,-124.,-125.])
+    path=t.side(x,h,s)
+    t.tube(BLACK,np.vstack([path,t.edge(-125.,s,.99)])+e*.28,.37,6)
+    q=t.edge(-125.,s,.0)+Z*.95+e*.39
+    t.box(PIANO,q,(4.91,.34,1.53),rounding=.31)
+    t.rod(BLACK,q+X*2.,q+X*2.+e*.79,.97,9,lod=1)
+
+    # Lamp and camera module on the forward wing.
+    q=t.side(130.,.86,s)+e*.45
+    t.box(GRAPHITE,q,(4.26,.51,1.13),rounding=.41)
+    t.rod(PIANO,q+X*1.4,q+X*1.4+e*.77,.89,8,lod=1)
+    t.rod(METAL,q+X*1.4+e*.76,q+X*1.4+e*.83,.43,8,lod=1)
+
+def tonneau(t):
+    t.part=0
+    t.box(GRAPHITE,(-186.,0,109.),(78.,86.,3.))
+    xx=samples(-t.L+3.,-115.,28)
+    vv=samples(-.873,.873,22)
+    t.grid(GRAPHITE,t.deck(xx[:,None],vv[None,:])+Z*.67,Z,reduce=(2,2))
+    for x in xx:
+        t.tube(BLACK,t.deck(x,vv)+Z*.81,.32,5,lod=1)
+    for s in (-1.,1.):
+        for v,m,r in ((.873,PIANO,.94),(.907,PAINT,1.24)):
+            t.tube(m,t.deck(xx,s*v)+Z*.66,r,6)
+    t.box(BLACK,(-116.,0,134.),(2.75,79.,18.5))
+    t.strip(WINDOW,t.deck(-115.,vv)-Z*1.1,t.deck(-115.,vv)-Z*28.,X)
+    # Single full-length windshield wiper, located on the driver's A pillar.
+    w=t.deck(samples(39.,183.,20),np.linspace(-.91,-.889,21))+Z*1.5
+    t.tube(BLACK,w,1.39,7)
+    t.tube(BLACK,w[10:]+Z*1.49,.93,6,lod=1)
+    t.rod(PIANO,w[-1],w[-1]+Z*2.4,2.16,10,lod=1)
+
+def trim(t):
+    t.part=0
+    for s in (-1.,1.):
+        e=s*Y
+        pts=t.side(samples(t.rear+t.ext,t.front-t.ext,17)[:,None],np.array([[0.,.18]]),s)
+        a,b=pts[:,0]+e*4.57-Z*3.,pts[:,1]+e*4.
+        t.strip(BLACK,a,a-e*15.,-Z)
+        t.strip(GRAPHITE,a,b,e)
+        t.strip(BLACK,b,b-e*6.,Z)
+        t.tube(PIANO,b,.8,6)
+        t.tube(BLACK,a+Z,.44,5,lod=1)
+    for d in (-1.,1.):
+        axis=X*d
+        x=t.L*d
+        edge=t.deck(x,samples(-1,1,32))
+        panel=lerp(t.side(x,np.array([0.,.28,1.]),-1.)[:,None],
+                   t.side(x,np.array([0.,.28,1.]),1.)[:,None],samples(0.,1.,32)[None,:,None])
+        panel[-1]=edge
+        t.grid(PAINT,panel,axis,reduce=(1,2))
+        t.strip(GRAPHITE,panel[0],panel[0]-axis*28.,-Z)
+        def cross(m,z1,z2,w1,w2,push1,push2):
+            a=xyz(x+push1*d,np.array([-1.,1.])*w1,z1)
+            b=xyz(x+push2*d,np.array([-1.,1.])*w2,z2)
+            t.strip(m,a,b,axis)
+            t.strip(BLACK,a,a-axis*1.4,-Z)
+            t.strip(GRAPHITE,b,b-axis*1.4,Z)
+            for j in (0,1):
+                v=Y*(2.*j-1.)
+                t.quad(m if z1>57. else GRAPHITE,a[j],b[j],b[j]-axis*1.5-v*1.32,
+                       a[j]-axis*1.5-v*1.32,v)
+        if d>0:
+            cross(PIANO,97.1,103.75,93.9,94.,.35,.42)
+            cross(DRL,99.07,103.58,93.95,93.95,.7,.73)
+            cross(WINDOW,98.88,103.72,94.,94.,1.12,1.15)
+            # A folded steel frunk with a gentle camber. The rim catches a very
+            # thin highlight instead of a perfectly flat grey rectangle.
+            eta=samples(-1.,1.,30)[:,None]
+            f=np.array([[0.,.035,.12,.48,.83,.973,1.]])
+            steel=xyz(x+.51+.84*(1.-eta*eta)+.98*np.sin(f*np.pi)+f*.12,
+                      eta*(92.51+f*1.15),60.1+37.0*f)
+            t.grid(PAINT,steel,axis,reduce=(2,1))
+            t.tube(METAL,steel[:,0],.38,5,lod=1)
+            for i in (0,-1):t.tube(GRAPHITE,steel[i],.33,5,lod=1)
+            cross(PIANO,54.,60.1,92.,92.,1.,.9)
+            cross(BLACK,29.4,41.,74.,88.,2.,5.)
+            cross(GRAPHITE,37.,55.1,88.,94.,5.,5.2)
+            cross(GRAPHITE,55.1,57.,94.,94.3,5.21,3.)
+            cross(BLACK,34.2,47.,54.,59.,5.5,5.78)
+            for i in range(3):
+                t.box(BLACK,(x+5.92,0,36.+i*4.22),(.81,53.+i*1.64,.61),lod=1)
+            for y in np.arange(-50.,51.,5):
+                t.box(BLACK,(x+6.4,y,41.),(.18,.23,5.37),lod=1)
+            t.box(PIANO,(x+6.5,0,46.),(1.21,5.3,3.3))
+            t.rod(BLACK,(x+7.,0,46.),(x+8.5,0,46.),2.14,11)
+            t.rod(METAL,(x+8.5,0,46.),(x+8.7,0,46.),1.13,11,lod=1)
+        else:
+            cross(PIANO,116.3,130.3,94.,94.,.53,.61)
+            cross(BRAKE,122.45,123.52,92.8,92.8,1.,1.)
+            cross(WINDOW,116.65,129.94,93.6,93.7,1.33,1.54)
+            edge=samples(-1.,1.,28)[:,None]
+            f=np.array([[0.,.05,.3,.73,.96,1.]])
+            gate=xyz(x-.73-(1.-edge*edge)*.92-.52*np.sin(f*np.pi),
+                     edge*(91.+f),59.+57.*f)
+            t.grid(PAINT,gate,axis,reduce=(2,1))
+            t.tube(METAL,gate[:,0],.48,6,lod=1)
+            for end in (0,-1):
+                t.tube(BLACK,gate[end]-X*.11,.45,6)
+            t.box(PIANO,(x-1.77,0.,62.14),(.44,7.45,1.49),rounding=.39,lod=1)
+            body=np.array([x-2.21,0.,62.14])
+            t.rod(METAL,body,body-X*.35,1.19,12,lod=1)
+            t.rod(WINDOW,body-X*.35,body-X*.45,.88,12,lod=1)
+            t.tube(GRAPHITE,gate[:,-1],.42,6,lod=1)
+            cross(PIANO,47.5,59.,90.,91.,1.,1.)
+            cross(BLACK,24.,40.,69.,84.,2.,4.)
+            cross(GRAPHITE,36.,46.,81.,89.,6.,6.)
+            t.box(PIANO,(x-.96,0,125.),(1.,6.,2.81),rounding=.72)
+            t.box(BLACK,(x-3.,0,50.),(1.11,16.,6.7),rounding=.81)
+            t.box(BRIGHT,(x-4.2,0,50.),(.21,15.4,6.18))
+            from volt_fittings import letters
+            letters(t,'PALM',lambda y,h:np.array([x-4.61,y,50.+h]),6.4,5.7,.46,PIANO)
+            for y in (-12.,12.):
+                t.rod(ALLOY,[x-4.29,y,54.],[x-4.75,y,54.],.42,7,lod=0)
+        for s in (-1.,1.):
+            side=Y*s
+            inner=(t.front+t.ext-1. if d>0 else t.rear-t.ext+1.)
+            p=np.array([x+5.12*d,s*94.,55.])
+            a=np.array([x+4.8*d,s*88.,36.])
+            b=np.array([inner,98.8*s,54.])
+            c=np.array([inner,98.3*s,32.4])
+            t.quad(GRAPHITE,p,a,c,b,side)
+            t.quad(BLACK,p,b,b-side*17.,p-side*17.,Z)
+            t.quad(BLACK,a,c,c-side*23.,a-side*23.,-Z)
+            if d>0:
+                # Lower returns beneath the lamp. Continue the dark
+                # undertray up to the splash guard at the end of the arch.
+                tip=np.array([x+2.,s*74.,29.4])
+                tail=np.array([inner+5.4,s*90.2,24.3])
+                t.quad(BLACK,tip,a,c,tail,side)
+                t.quad(BLACK,tip,tail,tail-side*29.,tip-side*29.,-Z)
+                t.panel(GRAPHITE,[c,tail,np.array([inner+5.4,s*96.9,31.])],side)
+                t.box(GRAPHITE,(x+2.16,s*81.,57.96),(1.39,11.,2.46))
+                t.box(LIGHT,(x+3.71,s*80.,58.56),(.23,9.41,.79))
+                t.box(SIGNAL,(x+3.69,s*90.22,58.38),(.21,.8,.83))
+            else:
+                t.box(PIANO,(x-1.78,s*85.8,122.52),(.44,7.66,5.57),rounding=.35)
+                for hz in (120.2,123.):
+                    t.box(BRAKE,(x-2.28,s*85.82,hz),(.13,7.51,.54),rounding=.11)
+                t.box(WINDOW,(x-2.47,s*85.8,122.52),(.14,7.69,5.59),rounding=.13)
+                t.rod(PIANO,(x-.76,78.*s,116.5),(x-.76,78.*s,130.3),.37,5)
+                t.rod(BLACK,(x-1.,90.5*s,58.),(x-1.,92.*s,116.7),.55,5)
+                t.box(BRAKE,(x-1.26,s*75.3,54.87),(.33,7.,1.82),lod=1)
+                t.box(GRAPHITE,(x-4.7,s*57.,46.25),(3.77,32.,7.5))
+                t.box(BLACK,(x-8.26,s*56.,28.3),(.43,14.,3.87))

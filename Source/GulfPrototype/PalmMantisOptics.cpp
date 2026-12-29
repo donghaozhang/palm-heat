@@ -112,14 +112,22 @@ void APalmMantisPawn::CalcCamera(float Dt, FMinimalViewInfo& View)
     const auto* Pad = Stand ? Stand->Foundation() : nullptr;
     const double Canopy = (Pad && !Scope && !bRear)
         ? 1. - FMath::SmoothStep(65.,745.,FVector::Dist2D(Foot,Pad->GetComponentLocation())) : 0.;
+    const bool bBoom = PalmMantisOptics::CVarBoom.GetValueOnGameThread()!=0;
     float Want = Scope ? 155.f : float(1120.+Pace*99.-Canopy*153.);
+    // A sudden stop can take the whole speed bonus away in one frame.
+    // Ease that request before the boom tests for obstructions. Otherwise it
+    // mistakes the shorter request for a post and also dodges sideways.
+    if (bBoom && !Scope && Canopy <= 0. && Trail.Reach > Want)
+    {
+        const double Step = FMath::Clamp(420. * double(Dt), 0., 14.);
+        Want = float(FMath::Max(double(Want), Trail.Reach - Step));
+    }
     const double Lift = Scope ? 30. : 285.-Canopy*174.;
     const FVector Away = -FRotator(0.,Yaw,0.).Vector() + FVector::UpVector*(Lift/Want);
     const FVector Delta = Want*Away;
     FCollisionQueryParams Q(SCENE_QUERY_STAT(PalmTreadView),false,this);
     if (Driver) Q.AddIgnoredActor(Driver);
     const float Whole = Want;
-    const bool bBoom = PalmMantisOptics::CVarBoom.GetValueOnGameThread()!=0;
     if (bBoom)
     {
         // Where the turret will be is known: it follows the sight. Only the lens uses this. SightPoint and Fire never ask for it.

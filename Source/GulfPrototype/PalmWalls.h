@@ -101,10 +101,13 @@ private:
     void Watch(double Time);            // whether they have what others build before them and on them, and whether that is another than it was
     FWall& Add(UPrimitiveComponent& House, const FVector& Out, const FVector& At);
     void Renew(FWall& Wall);            // as it was before the first ray
+    void Murals();                      // tells every wall which large paintings it gets, so that none has its like in sight
     bool FindGarden();                  // its walls stand only after the picture has opened; true when they have been found
     void Shops(FWall& Wall) const;      // keeps clear of the small shops and what they hang beside them
     int32 Nearest(const FVector& Eye, bool bFar, bool bStreets = true) const;       // the next one to ask; bFar: garden walls however far off; bStreets: pavements without walls, too
     bool Look(FWall& Wall, double Until);       // asks with rays; true when all is known, or it is no wall
+    float OffOf(const FWall& Wall) const;                   // how far before it the pictures lie
+    bool IsFlat(const FWall& Wall, float Out) const;        // a place that far out still belongs to its plane
     bool Survey(FWall& Wall);           // the ground, the plane and the upper edge; false: nobody can stand before it
     void FindStreets();                 // the pavements that none of the garden walls looks after, as soon as others know where people walk there
     bool Tread(FWall& Wall, double Until);      // from there to all sides, as far as it is level and paved with the same; true when all is known
@@ -152,6 +155,8 @@ private:
     int32 Now = INDEX_NONE, Turn = 0, Rays = 0, Seen = 0;
     float Soaked = -1.f;
     double RushTill = 0., SoakAt = 0., SeekAt = 0., GardenAt = 0., StreetsAt = 0., StandAt = 0., OpenAt = 0., HangAt = 0., TellAt = 0., OffAt = 0., Took = 0., Slowest = 0., Seconds = 0.;
+    bool bMurals = false;               // which large paintings, told once at the start,
+    bool bDealt = false;                // and whether each wall knows which of them are its own
     bool bFailed = false, bHidden = false, bHouses = false, bGarden = false, bStand = false, bBuilt = false, bOnWall = true, bKept = false, bGrows = false;
     uint32 Raised = 0;
 };

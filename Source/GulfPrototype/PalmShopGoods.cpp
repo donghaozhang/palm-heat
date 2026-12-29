@@ -20,10 +20,12 @@ struct FWindow
 void Can(FPalmModel& M, const V& Foot, double R, double High, I Ink, int32 Label)
 {
     const float W = float(R), H = float(High);
-    // Rolled seams around a recessed lid. The print stops below the lip.
+    // The printed half shell starts at -90 degrees. Use a multiple
+    // of four on the lathe so its ridges and the label coincide.
+    constexpr int32 Sides = 20;
     M.Lathe(Foot, {{W + .25f, 0.f}, {W + .25f, .48f}, {W, .69f}, {W, H - .66f},
-        {W + .26f, H - .44f}, {W + .26f, H}, {W - .77f, H}, {W - .83f, H - .4f}, {0.f, H - .4f}}, 14, Ink, 1.f, .54f);
-    M.Wrap(Foot, R + .18, .94, High - 1.16, 7, P::Pack, Label);
+        {W + .26f, H - .44f}, {W + .26f, H}, {W - .77f, H}, {W - .83f, H - .4f}, {0.f, H - .4f}}, Sides, Ink, 1.f, .54f);
+    M.Wrap(Foot, R + .085, .94, High - 1.16, Sides/2, P::Pack, Label);
     M.Pipe(Foot + V(-R * .32, High - .08, 0.), Foot + V(R * .32, High - .08, 0.), .27, I::Chrome, 1.f, 4);
 }
 
@@ -36,11 +38,12 @@ void Bottle(FPalmModel& M, const V& Foot, double High, I Glass, I Cap, int32 Lab
         M.Lathe(Foot + V(0., High * .93, 0.), {{R * .42f, 0.f}, {R * .42f, H * .07f}, {0.f, H * .072f}}, 5, Cap, 1.f, .3f);
         return;
     }
+    constexpr int32 Sides = 16;
     M.Lathe(Foot, {{R * .88f, 0.f}, {R, .54f}, {R, H * .54f}, {R * .87f, H * .62f},
-        {R * .44f, H * .716f}, {R * .35f, H * .77f}, {R * .35f, H * .955f}}, 10, Glass, 1.03f, .81f);
+        {R * .44f, H * .716f}, {R * .35f, H * .77f}, {R * .35f, H * .955f}}, Sides, Glass, 1.03f, .81f);
     M.Lathe(Foot + V(0., H * .92, 0.), {{R * .42f, 0.f}, {R * .46f, H * .018f}, {R * .42f, H * .076f},
         {R * .34f, H * .08f}, {0.f, H * .08f}}, 8, Cap, 1.06f, .45f);
-    M.Wrap(Foot, R + .12, H * .071, H * .52, 5, P::Label, Label);
+    M.Wrap(Foot, R + .065, H * .071, H * .52, Sides/2, P::Label, Label);
 }
 
 void Television(FPalmModel& M, const V& Middle, double Half, int32 Show, I Body, bool bEars)
@@ -283,9 +286,27 @@ void Records(FWindow& W)
         // The stock below it can have several copies of a title.
         for (int32 K = 0; K < 11; ++K)
         {
-            const V Sleeve = W.At(-172. + K * 34.4, Up - .30, 13. + .45 * ((Row + K) % 3));
-            M.Pack(Sleeve, V(15.4, 15.4, .6), P::Cover, (Row * 11 + K) * 7 + int(W.Side > 0.) * 5, I::Bone);
+            // Two runs of stock in a different order. A straight offset
+            // between rows used to produce a repeating diagonal stripe.
+            constexpr int32 Stock[4][11] = {
+                {14,  4, 19,  7,  3, 12,  1,  9, 22, 17,  5},
+                { 0, 23, 10, 15, 21, 16, 11,  6,  2,  8, 20},
+                { 2, 13, 17,  5, 14,  4, 19, 23,  0, 12,  3},
+                {16,  9, 22,  8, 11, 20, 18,  1, 15, 21,  7}};
+            const int32 Title = (Stock[Row][K] + int(W.Side > 0.) * 5) % 24;
+            const double Shift = double((Title*3+K+Row)%7-3);
+            const V Sleeve = W.At(-172. + K * 34.4 + Shift*.26, Up - .30, 13. + .43 * ((Row + K) % 3));
+            M.Pack(Sleeve, V(15.4, 15.4, .6), P::Cover, Title, I::Bone);
             M.Box(Sleeve + V(0., -15., .91), V(15.4, .4, .22), I::Ash, .91f);
+            // A turned seam in the clear film and small handwritten price tabs.
+            M.Box(Sleeve + V(15.26, 0., .68), V(.07, 15.24, .045), I::Steel);
+            M.Box(Sleeve + V(0., 15.23, .67), V(15.12, .045, .04), I::Bone);
+            if ((K*7+Row*5)%6==2)
+            {
+                const V Tag = Sleeve + V(11.5+Shift*.16, -10.75, .76);
+                M.Picture(Tag,2.89,1.48,P::Door,6,FPalmModel::Solid);
+                M.Box(Tag+V(0.,-1.52,.01),V(2.89,.055,.04),I::Slate);
+            }
         }
     }
     // Bins to leaf through.

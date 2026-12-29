@@ -1260,10 +1260,13 @@ double FPalmChase::Look(FUnit& U, const FLine& L, const FAsk& Ask)
             else if (!bBeside) continue;
             if (To <= 0. || From >= Horizon || From > To) continue;
             double Hits = -1.;
+            double Previous = At(From) - N.Then(From);
             for (int32 K = 0; K <= 4 && Hits < 0.; ++K)
             {
                 const double T = FMath::Lerp(From, To, K / 4.);
-                if (FMath::Abs(At(T) - N.Then(T)) < N.Wide) Hits = T;
+                const double Side = At(T) - N.Then(T);
+                if (FMath::Abs(Side) < N.Wide || Side * Previous < 0.) Hits = T;
+                Previous = Side;
             }
             if (Hits < 0.) continue;
             if (bBeside)
@@ -1276,7 +1279,9 @@ double FPalmChase::Look(FUnit& U, const FLine& L, const FAsk& Ask)
                 continue;
             }
             if (Gap < 0.) { if (FMath::Abs(Over) > 60.) Cost += 5.; continue; }      // it comes from behind: do not turn out in front of it
-            const double Free = FMath::Max(0., Gap - N.Long - 90.);
+            const double Crossing = FMath::Abs(N.Slips) > FMath::Max(150., FMath::Abs(N.Goes) * .55) ? .24 :
+                FMath::Clamp((Fast - N.Goes) / 5200., .035, .14);
+            const double Free = FMath::Max(0., Gap - N.Long - 90. - Crossing * Fast);
             if (N.Goes < -200.) { Cost += 14.; Most = FMath::Min(Most, FMath::Sqrt(2. * Slows * Free * .45)); }
             // So fast that it could still stop behind it if that one braked now.
             else Most = FMath::Min(Most, FMath::Sqrt(2. * .75 * U.Brakes * (Free + FMath::Square(FMath::Max(0., N.Goes)) / 1800.)));
@@ -1308,7 +1313,7 @@ void FPalmChase::Steer(FUnit& U, const FLine& L) const
     FVector2D Where, Way;
     L.At(U.S + Ahead, Where, Way);
     L.Room(U.S + Ahead, Left, Right);
-    const double Own = U.Half.Y + 15., Aside = Left + Right > 2. * Own ? FMath::Clamp(U.Held, Own - Left, Right - Own) : 0.;
+    const double Own = U.Half.Y + 15. + FMath::Clamp((Fast - 720.) * .037, 0., 55.), Aside = Left + Right > 2. * Own ? FMath::Clamp(U.Held, Own - Left, Right - Own) : 0.;
     const FVector2D To = Where + RightOf(Way) * Aside - (U.At - U.Way * (U.Axles * .5));
     const double Holds = .95 * U.Grip / FMath::Max(Fast * Fast, 250. * 250.);
     const double Curve = FMath::Clamp(2. * (U.Way ^ To) / FMath::Max(To.SizeSquared(), 1.e4), -Holds, Holds);
@@ -1419,18 +1424,20 @@ bool FPalmChase::GoesAbout(FUnit& U, double Off, double Now)
         U.Pace = 520.;
         if (FMath::Abs(Off) < 55.) U.About = FUnit::None;
         // Whoever stands where the bonnet swings to in the next half second counts as well as who is right before it.
-        else if (In > .35 && (bOut || Anybody(U.At, U.Way, U.Half.X + 130., U.Half.Y, 0., U.Id, false) || (In > 1. && FMath::Abs(Fast) < 40.) ||
+        else if (In > .35 && ((bOut && Fast > 125.) || Anybody(U.At, U.Way, U.Half.X + 130., U.Half.Y, 0., U.Id, false) || (In > 1. && FMath::Abs(Fast) < 40.) ||
             (Fast > 120. && Anybody(U.At + U.Way * 150. + Side * 50., (U.Way + Side * .55).GetSafeNormal(), U.Half.X + 60., U.Half.Y, 0., U.Id, false))))
             Then(!RoomBehind || RoomBehind(U, 700.) > 180. ? FUnit::Backs : FUnit::Arcs);
         break;
     }
     case FUnit::Backs:
     {
-        const bool bOut = Tail < Low || Tail > High;
+        // The tail can start over the line. Only cut a reversing arc
+        // short when it is travelling farther out of the street.
+        const bool bOut = (Tail < Low && Tail < Nose) || (Tail > High && Tail > Nose);
         U.Wheel = -U.AboutSide;
         U.Pace = -480.;
         if (FMath::Abs(Off) < 50.) U.About = FUnit::None;
-        else if (In > 1.7 || (In > .5 && (bOut || (In > .9 && FMath::Abs(Fast) < 40.)))) Then(FUnit::Arcs);
+        else if (In > 1.7 || (In > .5 && ((bOut && Fast < -165.) || (In > 1.1 && FMath::Abs(Fast) < 40.)))) Then(FUnit::Arcs);
         break;
     }
     default: break;
@@ -1462,15 +1469,50 @@ void FPalmChase::Drive(FUnit& U, double Now)
     FVector2D Where, Way;
     L.At(U.S, Where, Way);
     const double Off = Between(U.Way, Way), Fast = U.Goes | U.Way;
+    // The gap can close during a recovery. Brake for the space left behind the
+    // bumper, including the outside corner as the wheel turns.
+    const auto BackSafely = [&]()
+    {
+        if (U.Pace >= 0.) return;
+        double Room = RoomBehind ? RoomBehind(U, 520.) : 520.;
+        const double Back = FMath::Max(-Fast, 0.);
+        const double Ahead = FMath::Clamp(Back / 720. + .18, .25, .8);
+        for (const FThing& T : Things)
+        {
+            if (T.Id == U.Id) continue;
+            const FVector2D Delta = T.At - U.At;
+            const double Behind = -(Delta | U.Way);
+            if (Behind < .60 * U.Half.X || Behind > 1600.) continue;
+            double Length = 0., Breadth = 0.;
+            Reaches(T.Half, T.Way, U.Way, Length, Breadth);
+            const double Side = U.Way ^ Delta, Later = Side + (U.Way ^ T.Goes) * Ahead;
+            // Vehicles beside the front doors clear the tail as it moves away.
+            // Count the extra sweep only on the side the tail moves towards.
+            const double Margin = T.Kind == FThing::Man ? 60. : 8.;
+            const double Sweep = FMath::Max(0., (Side > 0. ? 1. : -1.) * U.Wheel) * 48.;
+            const double Clearance = U.Half.Y + Breadth + Margin + Sweep;
+            if (Side * Later > 0. && FMath::Min(FMath::Abs(Side), FMath::Abs(Later)) > Clearance) continue;
+            Room = FMath::Min(Room, Behind - Length - U.Half.X - FMath::Max(0., T.Goes | U.Way) * Ahead);
+        }
+        const double Limit = FMath::Sqrt(2. * 360. * FMath::Max(0., Room - 42. - .14 * Back));
+        U.Pace = FMath::Max(U.Pace, -Limit);
+        if (Limit < 50.)
+        {
+            U.Pace = 0.;
+            U.BackUntil = Now;
+            if (U.About == FUnit::Backs) { U.About = FUnit::Arcs; U.AboutAt = Now; }
+        }
+    };
     if (Now < U.BackUntil)
     {
         U.Wheel = U.BackSide;
         U.Pace = -480.;
+        BackSafely();
         if (FMath::Abs(Fast) < 30. && U.BackUntil - Now < .4) U.BackUntil = Now;
         return;
     }
-    if (GoesAbout(U, Off, Now)) return;
-    if (U.Part == EPart::Front && BacksUp(U, Off)) return;
+    if (GoesAbout(U, Off, Now)) { BackSafely(); return; }
+    if (U.Part == EPart::Front && BacksUp(U, Off)) { BackSafely(); return; }
     FAsk Ask = Asks(U, Now);
     // A pursuing car gradually unwinds its previous offset before a
     // tight bend. Going three abreast through it tends to lock the street.
@@ -1501,6 +1543,20 @@ void FPalmChase::Drive(FUnit& U, double Now)
     }
     U.Pace = FMath::Min(FMath::Min(Ask.Pace, U.Top), FMath::Min(U.Most, Bends(U, L)));
     if (FMath::Abs(Off) > 45.) U.Pace = FMath::Min(U.Pace, 750.);
+    // Ease off before a wide swing carries a tyre beyond the kerb.
+    // Keep the steering alive when following a corner or rejoining.
+    if (Fast > 560. && !Ask.bTouch && FMath::Abs(Off) < 80.)
+    {
+        double Left = 0., Right = 0.;
+        L.Room(U.S, Left, Right);
+        const double Drift = Way ^ U.Goes;
+        const double Spare = (Drift > 0. ? Right - U.D : Left + U.D) - U.Half.Y;
+        if (FMath::Abs(Drift) > 140. && Spare < FMath::Abs(Drift) * .36)
+        {
+            const double Scale = FMath::Clamp(Spare / FMath::Abs(Drift) + .46, .44, .82);
+            U.Pace = FMath::Min(U.Pace, FMath::Max(Fast * Scale, 510.));
+        }
+    }
     Steer(U, L);
     // It shuts the street: the last bit across it, if there is room for that.
     if (U.Part == EPart::Hold && U.Stop - U.S < 520. && Fast > 90. && FMath::Abs(Off) < 36.)
@@ -1522,8 +1578,37 @@ void FPalmChase::Drive(FUnit& U, double Now)
         if (U.Backed >= 3) U.bStuck = true;
         else if (!RoomBehind || RoomBehind(U, 600.) > 160.)
         {
-            U.BackUntil = Now + 1.25;
-            U.BackSide = U.Held > U.D + 20. ? -1. : U.Held < U.D - 20. ? 1. : (U.Backed & 1) ? .6 : -.6;
+            // Pick the exit before backing. Prefer open tarmac on the same
+            // road and avoid swinging into the next car in the queue.
+            double Left = 0., Right = 0.;
+            L.Room(U.S, Left, Right);
+            const double Want = FMath::Clamp((U.Held - U.D) / 180., -1., 1.);
+            double Best = -Never;
+            for (double Sign : {-1., 1.})
+            {
+                const double Width = (Sign < 0. ? Left + U.D : Right - U.D) - U.Half.Y;
+                double Score = FMath::Min(Width, 320.) + 70. * Sign * Want;
+                if (U.Backed && U.BackSide * Sign < 0.) Score -= 115.;
+                for (const FThing& T : Things)
+                {
+                    if (T.Id == U.Id) continue;
+                    const FVector2D Here = T.At - U.At;
+                    const double On = Here | Way, Across = (Way ^ Here) * Sign;
+                    if (On < -600. || On > 1050. || FMath::Abs(Across) > 700.) continue;
+                    double Length = 0., Breadth = 0.;
+                    Reaches(T.Half, T.Way, Way, Length, Breadth);
+                    const double Gap = Across - Breadth - U.Half.Y;
+                    if (Across > 0. && On > -Length)
+                        Score -= FMath::Clamp(295. - Gap, 0., 350.) * FMath::Clamp((1050. - On) / 500., .25, 1.);
+                    if (On < -Length && Across < 0. && -Across < Breadth + U.Half.Y + 75.) Score -= 180.;
+                }
+                if (Score > Best)
+                {
+                    Best = Score;
+                    U.BackSide = -Sign * FMath::Clamp((Width + 45.) / 230., .32, 1.);
+                }
+            }
+            U.BackUntil = Now + (U.Backed == 0 ? 1.05 : 1.38);
             U.BackedAt = Now;
             ++U.Backed;
         }

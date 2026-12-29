@@ -1,10 +1,13 @@
 // Included from PalmArmory.cpp. An open-sided service bench at the blank
 // rear of the showroom. Same hand and units as FFitout, but facing out back.
 // The access aisle remains open between the trolley and the storage cart.
+#include "PalmDelivery.inl"
+
 namespace TideShop
 {
 struct FServiceBay
 {
+    FDelivery Stock;
     enum EItem : int32
     {
         RackFrame, ToolChest, Toolbox, Trolley, FieldBox, Tube, Can, Basket, Switch,
@@ -19,6 +22,7 @@ struct FServiceBay
     {
         bEnabled = !FParse::Param(FCommandLine::Get(), TEXT("PalmNoServiceBay"));
         if (!bEnabled) return;
+        Stock.Begin();
         const TCHAR* const Names[] = {TEXT("BayRack"), TEXT("BayToolChest"), TEXT("BayToolbox"), TEXT("BayTrolley"),
             TEXT("BayFieldBox"), TEXT("BayTube"), TEXT("BayCan"), TEXT("BayBasket"), TEXT("BaySwitch"),
             TEXT("BayAlarm"), TEXT("BayPower"), TEXT("BayDrum"), TEXT("BayDolly"), TEXT("BayLadder"),
@@ -31,6 +35,8 @@ struct FServiceBay
     {
         FPalmModel& M = Bay.M;
         M.bInside = false;
+        FDelivery::Worktop(M);
+        FDelivery::Concrete(Bay);
         const auto Beam = [&](FVector C, FVector E, Ink Tone, bool bSolid = false, float Fade = 1.f)
         {
             if (bSolid) Bay.Solid(C, E, Tone, Fade);
@@ -45,10 +51,10 @@ struct FServiceBay
         for (int32 I = 1; I <= Steps; ++I)
         {
             const double H = Height * I / (Steps + 1.), Run = 31. * I;
-            Beam({0., -H - 37., 408.5 + Run}, {404., 37., 15.5}, Ink::Ash, true, .86f);
-            Beam({388.5 + Run, -H - 37., 212.}, {15.5, 37., 212.}, Ink::Ash, true, .86f);
-            Beam({0., .08 - H, 420.5 + Run}, {403., .08, 2.}, Ink::Amber);
-            Beam({400.5 + Run, .08 - H, 212.}, {2., .08, 211.}, Ink::Amber);
+            Beam({139., -H - 37., 408.5 + Run}, {543., 37., 15.5}, Ink::Ash, true, .86f);
+            Beam({666.5 + Run, -H - 37., 212.}, {15.5, 37., 212.}, Ink::Ash, true, .86f);
+            Beam({139., .08 - H, 420.5 + Run}, {542., .08, 2.}, Ink::Amber);
+            Beam({678.5 + Run, .08 - H, 212.}, {2., .08, 211.}, Ink::Amber);
         }
         Beam({0., 277., 328.}, {408., 7., 6.}, Ink::Teal, true);
         Beam({0., 282., 334.4}, {408., 1.35, .55}, Ink::Cream);
@@ -130,7 +136,8 @@ struct FServiceBay
             for (int32 I = 0; I < 5; ++I) Beam({R, .04, 166. + I * 52.}, {2., .06, 15.}, Ink::Amber, false, .8f);
     }
 
-    void Install(AActor& Holder, const FTransform& Front, TConstArrayView<UMaterialInterface*> Skins)
+    void Install(AActor& Holder, const FTransform& Front, TConstArrayView<UMaterialInterface*> Skins,
+        TArray<FWeakObjectPtr>* Turf = nullptr)
     {
         if (!bEnabled) return;
         const double StartTime = FPlatformTime::Seconds();
@@ -140,7 +147,7 @@ struct FServiceBay
         const FCollisionQueryParams Query(SCENE_QUERY_STAT(PalmServiceGround), true, &Holder);
         const FCollisionObjectQueryParams Ground(ECC_WorldStatic);
         double High = -1000., Low = 1000.;
-        for (int32 R = -400; R <= 400; R += 40)
+        for (int32 R = -400; R <= 680; R += 40)
             for (int32 D = 8; D <= 428; D += 30)
             {
                 const FVector At = Frame.TransformPosition(Local(R, 0., D));
@@ -193,7 +200,17 @@ struct FServiceBay
             }
         }
         const FPalmCast Steelwork = FPalmCast::Of(Bay.M);
-        if (!Place(Holder, Steelwork.Mesh(&Holder, Skins, Bay.Blockers), Frame, true, 0.f)) return;
+        auto* FloorOwner = Place(Holder, Steelwork.Mesh(&Holder, Skins, Bay.Blockers), Frame, true, 0.f);
+        if (!FloorOwner) return;
+        if (Turf)
+        {
+            // Hide procedural grass only beneath the foundation and its steps.
+            const FWeakObjectPtr Key(FloorOwner);
+            Turf->Add(Key);
+            const double Margin = 31.*FMath::Clamp(FMath::CeilToInt((Pad-Low)/19.)-1,0,4)+12.;
+            const FBox Paved(FVector(-10.,-682.-Margin,-185.),FVector(424.+Margin,416.,180.));
+            ALandscapeProxy::AddExclusionBox(Key, Paved.TransformBy(Frame));
+        }
         Tris += Steelwork.Tris;
         const auto Put = [&](EItem I, const FTransform& Relative, bool bStock = false)
         {
@@ -239,6 +256,7 @@ struct FServiceBay
         Put(Alarm, Pose(-399., 143., 86., -90.));
         Put(Power, Pose(293., 0., 66., -10.));
         Put(Drum, Pose(360., 0., 144., 27.));
+        Stock.Put(Holder, Frame);
         for (double R : {-243., 68., 252.})
             for (double D : {141.3, 148.7}) Put(Tube, Pose(R, 263.4, D));
         Lamp(Holder, Frame, Local(-210., 259., 147.), Local(-151., 113., 76.),
@@ -256,6 +274,10 @@ struct FServiceBay
                 FHitResult Hit;
                 return int32(World.SweepSingleByChannel(Hit, A, B, FQuat::Identity, Channel, FCollisionShape::MakeSphere(Radius)));
             };
+            UE_LOG(LogTemp, Display, TEXT("PALM_DELIVERY_CHECK ramp=%d seat=%d crate=%d trolley=%d sight=%d"),
+                Stops(203., 46., 406., 113., 33., ECC_Pawn), Stops(466., 41., 133., 44., 8., ECC_Pawn),
+                Stops(599., 29., 406., 322., 6., ECC_Pawn), Stops(448., 88., 390., 265., 7., ECC_Pawn),
+                Stops(579., 56., 408., 312., 7., ECC_Camera));
             UE_LOG(LogTemp, Display, TEXT("PALM_SERVICE_CHECK aisle=%d floor=%d trolley=%d shelf=%d bench=%d camera=%d"),
                 Stops(-129., 91., 398., 126., 34., ECC_Pawn), Stops(-129., 37., 398., 126., 33., ECC_Pawn),
                 Stops(77., 73., 380., 167., 9., ECC_Pawn), Stops(-303., 95., 169., 31., 9., ECC_Pawn),

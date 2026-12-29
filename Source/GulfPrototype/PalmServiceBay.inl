@@ -2,6 +2,7 @@
 // rear of the showroom. Same hand and units as FFitout, but facing out back.
 // The access aisle remains open between the trolley and the storage cart.
 #include "PalmDelivery.inl"
+#include "PalmRimRack.inl"
 
 namespace TideShop
 {
@@ -204,9 +205,12 @@ struct FServiceBay
                 return;
             }
         }
+        FRimRack Rack;
+        Rack.Build(Bay);
         const FPalmCast Steelwork = FPalmCast::Of(Bay.M);
         auto* FloorOwner = Place(Holder, Steelwork.Mesh(&Holder, Skins, Bay.Blockers), Frame, true, 0.f);
         if (!FloorOwner) return;
+        Rack.Hang(Holder, Frame);
         const double Run = 31.*Treads(Pad-Low);
         if (Turf)
         {

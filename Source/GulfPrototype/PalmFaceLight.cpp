@@ -251,12 +251,15 @@ void UPalmFaceLight::Tick(float DeltaSeconds)
     const float Night = FMath::Clamp(CVarFaceNight.GetValueOnGameThread() * FaceNight[bNear], 0.f, 1.f);
     // Alone in the dark he had none of it, and neither had his car.
     // Close to a car a film camera shows the driver's face, which always needs it. In his own eyes at the wheel it would only lie on the dashboard, and come and go with whoever walks by.
+    // One lamp for all who are told of it: what the others on the pavement get by day lay on his car, too, and a green tank in the rain was yellow as long as somebody stood near.
+    const float Crowd = bRim || bWheels ? Rim->Crowd() : 1.f;
+    const bool bWaits = Rim && Rim->Waits();
     const float Share = bCar && Rim->Close() ? (Seen && Seen->IsA<ACameraActor>() ? 1.f : 0.f)
-        : bCar ? FMath::Max(bAnybody ? 1.f : 0.f, Rim->CarFill()) : bAnybody || bShown ? 1.f : bRim ? Rim->Fill() : 0.f;
+        : bCar ? FMath::Max(bAnybody ? Crowd : 0.f, Rim->CarFill()) : bShown ? 1.f : FMath::Max(bAnybody ? Crowd : 0.f, bRim ? Rim->Fill() : 0.f);
     const float Face = MindFace(Rim, Eye, Seen && Seen->IsA<ACameraActor>(), DeltaSeconds);        // his face has a lamp of its own, so his shirt gets less of this one
-    const float Aim = (1.f - .45f * Face) * Share * (Rim ? Rim->Lift() : 1.f) * Want * (bDay ? FMath::Lerp(.4f, .8f, FMath::Min(1.f, bCar ? Rim->CarFill() : 0.f)) : 1.f) * FMath::Lerp(1.f, Night, FMath::SmoothStep(.45f, .85f, PalmCity::Dark(World)));
+    const float Aim = bWaits ? 0.f : (1.f - .45f * Face) * Share * (Rim ? Rim->Lift() : 1.f) * Want * (bDay ? FMath::Lerp(.4f, .8f, FMath::Min(1.f, bCar ? Rim->CarFill() : 0.f)) : 1.f) * FMath::Lerp(1.f, Night, FMath::SmoothStep(.45f, .85f, PalmCity::Dark(World)));
     // Nobody was lit and now he is, at a cut: there is nothing to fade in from.
-    Shines = Fresh > 0.f || (bShown && Shines < .01f) ? Aim : FMath::FInterpTo(Shines, Aim, DeltaSeconds, Rim && Rim->Hastes() ? 9.f : 2.5f);
+    Shines = Fresh > 0.f || (bShown && Shines < .01f) ? Aim : FMath::FInterpTo(Shines, Aim, DeltaSeconds, bWaits ? 6.f : Rim && Rim->Hastes() ? 9.f : 2.5f);
     const bool bOn = Shines > .01f;
     if (Light->GetVisibleFlag() != bOn) Light->SetVisibility(bOn);
     if (!bOn) return;

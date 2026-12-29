@@ -22,14 +22,16 @@
 //                                slope for. A last word names a material for it. "ramp" alone takes them all away
 //   ped 900                      put the nearest free pedestrian so many centimetres ahead of the player, or of the car, face to face;
 //                                "ped 900 officer" and "ped 900 swat" want one of the police
-//   fresh                        a healthy player on foot without stars, and the car of the start back in its place
+//   fresh                        a healthy player on foot without stars, and the car of the start back in its place. From a car he gets out by the door, on
+//                                level open ground it is put on first. If that cannot be done it is a mistake, and all up to the next "fresh" is left out
 //   axis Gamepad_LeftY 1 2       hold a stick so far, for so many seconds
 //   drive X Y 70 [12]            the car he sits in goes to that place at so many km/h, steered as with a stick, and the next step begins there; on foot he
 //                                walks to it. It gives up after so many seconds (12). Several of them in a row are a way through the town
 //   ram 100 [6]                  the car he sits in goes for the nearest police car before its nose, at so many km/h, until it has hit something: the next step
 //                                begins there, or after so many seconds
 //   until seated 12              the next step begins once he sits at the wheel ("out": once he stands beside the car; "still": once what he moves has
-//                                stopped), or after so many seconds
+//                                stopped), or after so many seconds. "out" is late unless he was at the wheel, F was pressed there and he stands by that car; after
+//                                an "until seated" so are "still", "drive" and "ram" with him on foot, and "seated" if the last "out" has left him in the car
 //   until odometer 9 25.9        wait for the same vehicle to move 25.9 m from here, up to nine seconds
 //   until cuff 12                wait for a real stationary foot hold to reach a quarter of the meter
 //   until handle 18              wait for a real officer to hold the driver door, as seen on the pressure gauge
@@ -72,6 +74,7 @@
 #include "PalmAction.h"
 #include "PalmClips.h"
 #include "PalmPed.h"
+#include "PalmPlaytestBack.h"
 #include "PalmPoliceDoor.h"
 #include "PalmPopulation.h"
 #include "PalmRoster.h"
@@ -178,6 +181,8 @@ public:
         LastFrame = Real;
         if (Dolly.Seconds > 0.) TrackCamera(*World, Now);
         if (MouseLeft > 0.) MoveMouse(*PC, FApp::GetDeltaTime());
+        if (APalmVehicle* const Car = Cast<APalmVehicle>(PC->GetPawn())) { if (!Car->IsBoarding()) { bSat = true; SatIn = Car; } }
+        else bStuck = false;
         if (DriveUntil > 0.) Steer(*PC, Now);
         if (!Awaited.IsEmpty()) Await(*PC, Now);
         for (int32 I = Sticks.Num() - 1; I >= 0; --I)
@@ -205,7 +210,9 @@ private:
     bool bReady = false, bGood = true;
 
     FString Picture;            // asked for and not on the disk yet
-    double PictureUntil = 0.;
+    double PictureUntil = 0., FilmUntil = 0.;   // the second is for a film, and real time
+    double FilmBegan = 0., FilmLook = 0., FilmTold = 0.;
+    bool bFilmPart = false;     // its unfinished file has been seen
     double SettleBegan = 0., SettleUntil = 0., SettleTold = 0., Busy = 0.;
     double MouseLeft = 0.;      // seconds
     FVector2D Mouse = FVector2D::ZeroVector;
@@ -248,10 +255,14 @@ private:
     }
     TWeakObjectPtr<APalmVehicle> FirstCar;
     FTransform FirstPlace;
+    FVector RoomAt = FVector::ZeroVector;           // where "fresh" has put the car he sat in
+    FTransform CalmLast;
+    double CalmFrom = 0., CalmUntil = 0.;
     FVector2D DriveTo = FVector2D::ZeroVector, DriveFrom = FVector2D::ZeroVector;
     double DrivePace = 0., DriveBegan = 0., DriveUntil = 0.;        // km/h; no time: he goes nowhere
     int32 DriveLine = 0;
     bool bRam = false;          // not to a place: into a police car
+    FPalmPlaytestBack Jam;      // from a car that will not move
     double RamFast = 0.;        // the fastest he was on the way there
     FVector AwaitOrigin = FVector::ZeroVector;
     TWeakObjectPtr<APalmVehicle> AwaitCar;
@@ -259,6 +270,12 @@ private:
     FString Awaited;            // what the next step waits for
     double AwaitBegan = 0., AwaitUntil = 0.;
     int32 AwaitLine = 0;
+    FString AwaitName;          // "until seated 12 Ronin": in that one and no other
+    bool bSat = false;          // he was seen at the wheel, and has not got out or pressed F on foot since
+    bool bWheel = false;        // the script has put him into a car: what it does next is meant for the car
+    bool bAsked = false;        // F was pressed at that wheel: only then is it he who gets out, and not somebody who takes him out
+    bool bStuck = false;        // an "until out" has ended with him still in the car, and he has not been on foot since
+    TWeakObjectPtr<APalmVehicle> SatIn;
     struct FStick { FKey Key; float Far; double Until; };
     TArray<FStick> Sticks;
     FString Recording, Filming;
@@ -336,6 +353,8 @@ private:
             }
             if (Step.What == TEXT("fresh"))
             {
+                Step.What = TEXT("fresh room"); Steps.Add(Step);
+                Step.What = TEXT("fresh calm"); Steps.Add(Step);
                 Step.What = TEXT("fresh out"); Steps.Add(Step); Steps.Add(Step);     // twice: somebody may have stood at the door
                 Step.What = TEXT("fresh down"); Steps.Add(Step);
                 Step.What = TEXT("fresh car"); Steps.Add(MoveTemp(Step));
@@ -359,6 +378,68 @@ private:
             Steps.Add(MoveTemp(Step));
         }
         return !Depth || Wrong(FPlayStep(), TEXT("a repeat without its end"));
+    }
+
+    /** It cannot go on from here: a mistake, and nothing up to the next "fresh" is played on a false start. */
+    void Abandon(const FPlayStep& Step, APlayerController& PC, const TCHAR* Why)
+    {
+        bGood = Wrong(Step, Why);
+        PC.InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::SpaceBar, IE_Released, 0.f));
+        const int32 From = Next;
+        while (Next < Steps.Num() && Steps[Next].What != TEXT("fresh room")) ++Next;
+        UE_LOG(LogPalmPlaytest, Error, TEXT("PALM_PLAYTEST script line %d: %d steps left out, on to step %d"), Step.Line, Next - From, Next);
+    }
+
+    /** How the body of a car lies. The box round it is another matter: the springs carry the body. */
+    static FTransform ModelOf(const APalmVehicle& Car)
+    {
+        TInlineComponentArray<USceneComponent*> Parts;
+        Car.GetComponents(Parts);
+        for (const USceneComponent* Part : Parts) if (Part->GetFName() == TEXT("VehicleModel")) return Part->GetComponentTransform();
+        return Car.GetActorTransform();
+    }
+
+    void TellFirstCar(int32 Line, const TCHAR* When) const
+    {
+        const APalmVehicle* const Car = FirstCar.Get();
+        if (!Car) return;
+        const FVector At = Car->GetActorLocation(), Lies = ModelOf(*Car).GetLocation();
+        const FRotator Box = Car->GetActorRotation(), Tilt = ModelOf(*Car).Rotator();
+        UE_LOG(LogPalmPlaytest, Display, TEXT("PALM_PLAYTEST firstcar line=%d when=%s place=%.1f,%.1f,%.1f yaw=%.1f pitch=%.1f roll=%.1f model_z=%.1f model_pitch=%.1f model_roll=%.1f awake=%d"), Line, When,
+            At.X, At.Y, At.Z, Box.Yaw, Box.Pitch, Box.Roll, Lies.Z, Tilt.Pitch, Tilt.Roll, Car->IsActorTickEnabled() ? 1 : 0);
+    }
+
+    /** Level ground under the open sky with nothing on it, room for the car and for both doors. Not where the car of the start belongs. */
+    bool FindRoom(const APalmVehicle& Car, FVector& Out) const
+    {
+        const UWorld* const World = Car.GetWorld();
+        const auto* const Box = Cast<UPrimitiveComponent>(Car.GetRootComponent());
+        if (!World || !Box) return false;
+        const FVector Half = Box->CalcBounds(FTransform::Identity).BoxExtent, At = Car.GetActorLocation();
+        const FQuat Way(FRotator(0., Car.GetActorRotation().Yaw, 0.));
+        FCollisionQueryParams Query(SCENE_QUERY_STAT(PalmPlaytestRoom), false, &Car);
+        if (Car.GetDriverCharacter()) Query.AddIgnoredActor(Car.GetDriverCharacter());
+        const FVector Room(Half.X + 250., Half.Y + 200., 150.);
+        for (double Far = 600.; Far <= 6000.; Far += 300.) for (int32 I = 0; I < 16; ++I)
+        {
+            const FVector Middle = At + FRotator(0., I * 22.5, 0.).Vector() * Far;
+            if (FirstCar.IsValid() && FVector::Dist2D(Middle, FirstPlace.GetLocation()) < 1200.) continue;
+            double Low = MAX_dbl, High = -MAX_dbl;
+            bool bLevel = true;
+            for (int32 X = -2; X <= 2 && bLevel; ++X) for (int32 Y = -1; Y <= 1 && bLevel; ++Y)
+            {
+                const FVector P = Middle + Way.RotateVector(FVector(X * .5 * Room.X, Y * Room.Y, 0.));
+                FHitResult Floor;
+                bLevel = World->LineTraceSingleByObjectType(Floor, P + FVector(0., 0., 1500.), P - FVector(0., 0., 600.), FCollisionObjectQueryParams(ECC_WorldStatic), Query) &&
+                    !Floor.bStartPenetrating && Floor.ImpactNormal.Z > .995 && Floor.ImpactPoint.Z < At.Z + 60.;
+                Low = FMath::Min(Low, Floor.ImpactPoint.Z); High = FMath::Max(High, Floor.ImpactPoint.Z);
+                bLevel = bLevel && High - Low < 8.;
+            }
+            if (!bLevel || World->OverlapBlockingTestByChannel(FVector(Middle.X, Middle.Y, High + 20. + Room.Z), Way, ECC_Pawn, FCollisionShape::MakeBox(FVector3f(Room)), Query)) continue;
+            Out = FVector(Middle.X, Middle.Y, High + Half.Z + 5.);
+            return true;
+        }
+        return false;
     }
 
     static bool Wrong(const FPlayStep& Step, const TCHAR* Why)
@@ -410,6 +491,16 @@ private:
         if (bDown || Step.What == TEXT("up"))
         {
             if (bDown && Step.Args.Contains(TEXT("F"))) UE_LOG(LogPalmPlaytest, Display, TEXT("PALM_PLAYTEST key line=%d F %s"), Step.Line, *Standing(PC));
+            if (bDown && Step.Args.Contains(TEXT("F")))
+            {
+                const auto* const Car = Cast<APalmVehicle>(PC.GetPawn());
+                const bool bIn = Car != nullptr;
+                if (!bIn) bAsked = false;
+                else if (!Car->IsBoarding()) bAsked = true;
+                if (!bIn) TellFirstCar(Step.Line, TEXT("key"));
+                bSat &= bIn;
+                bWheel = !bIn && (bWheel || APalmVehicle::FindNearest(Cast<ACharacter>(PC.GetPawn())));       // in the car it lets him out; beside one it is to put him in
+            }
             for (const FString& Key : Step.Args)
                 PC.InputKey(FInputKeyEventArgs::CreateSimulated(FKey(*Key), bDown ? IE_Pressed : IE_Released, bDown ? 1.f : 0.f));
         }
@@ -483,7 +574,9 @@ private:
             if (const APawn* Pawn = PC.GetPawn())       // after an arrest it is he who goes and not his car: the next round looks for it here in vain
                 UE_LOG(LogPalmPlaytest, Display, TEXT("PALM_PLAYTEST go line=%d moves=%s to=%.0f,%.0f,%.0f %s"), Step.Line, Cast<APalmVehicle>(Pawn) ? TEXT("car") : TEXT("him"),
                     Step.Number(0), Step.Number(1), Step.Number(2), *Standing(PC));
-            if (APawn* Pawn = PC.GetPawn()) Pawn->TeleportTo(FVector(Step.Number(0), Step.Number(1), Step.Number(2)), Facing);
+            APawn* const Goes = PC.GetPawn();
+            if (bWheel && !Cast<APalmVehicle>(Goes) && !Step.Args.Contains(TEXT("him"))) bGood = Wrong(Step, TEXT("go: he should be in a car and is not, only he was moved (\"go X Y Z yaw him\" if that is meant)"));
+            if (!Goes || !Goes->TeleportTo(FVector(Step.Number(0), Step.Number(1), Step.Number(2)), Facing)) bGood = Wrong(Step, TEXT("go: something is in the way there, nothing was moved"));
             PC.SetControlRotation(Facing);
         }
         else if (Step.What == TEXT("settle"))
@@ -493,6 +586,34 @@ private:
         }
         else if (Step.What == TEXT("ramp")) Ramp(Step, World);
         else if (Step.What == TEXT("ped")) BringPed(Step, World, PC);
+        else if (Step.What == TEXT("fresh room"))
+        {
+            TellFirstCar(Step.Line, TEXT("start"));         // before any car is moved or woken: this is how the steps before have left it
+            PC.InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::F, IE_Released, 0.f));
+            auto* const Car = Cast<APalmVehicle>(PC.GetPawn());
+            if (!Car) return;
+            FVector Room;
+            if (!FindRoom(*Car, Room) || !Car->TeleportTo(Room, FRotator(0., Car->GetActorRotation().Yaw, 0.))) return Abandon(Step, PC, TEXT("fresh: no open ground for the car he sits in"));
+            Car->SetActorTickEnabled(true);
+            PC.InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::SpaceBar, IE_Pressed, 1.f));         // it may have been on its way
+            UE_LOG(LogPalmPlaytest, Display, TEXT("PALM_PLAYTEST room line=%d for=%s to=%.0f,%.0f,%.0f"), Step.Line, *Car->GetDisplayName().Replace(TEXT(" "), TEXT("_")), Room.X, Room.Y, Room.Z);
+            RoomAt = Room; CalmFrom = Now + 1.; CalmUntil = Now + 10.; CalmLast = ModelOf(*Car);
+            Until = Now + .1;
+        }
+        else if (Step.What == TEXT("fresh calm"))
+        {
+            const auto* const Car = Cast<APalmVehicle>(PC.GetPawn());
+            const FTransform Lies = Car ? ModelOf(*Car) : FTransform::Identity;
+            const bool bStill = !Car || (Car->GetSpeedKmh() < 1.f && (Lies.GetLocation() - CalmLast.GetLocation()).Size() < .3 && Lies.GetRotation().AngularDistance(CalmLast.GetRotation()) < .003);
+            CalmLast = Lies;
+            if (!bStill) CalmFrom = Now + 1.;           // a whole second without moving
+            if (Car && Now < CalmFrom && Now < CalmUntil) { --Next; Until = Now + .1; return; }
+            PC.InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::SpaceBar, IE_Released, 0.f));
+            if (!Car) return;
+            const FRotator Tilt = Lies.Rotator();
+            if (Now < CalmFrom || FVector::Dist2D(Car->GetActorLocation(), RoomAt) > 300. || FMath::Abs(Car->GetActorLocation().Z - RoomAt.Z) > 60. || FMath::Abs(Tilt.Pitch) > 4. || FMath::Abs(Tilt.Roll) > 4.)
+                Abandon(Step, PC, TEXT("fresh: the car he sits in does not come to rest on open ground"));
+        }
         else if (Step.What == TEXT("fresh out"))
         {
             PC.InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::F, IE_Released, 0.f));
@@ -503,7 +624,7 @@ private:
         else if (Step.What == TEXT("fresh down"))
         {
             PC.InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::F, IE_Released, 0.f));
-            if (Cast<APalmVehicle>(PC.GetPawn())) UE_LOG(LogPalmPlaytest, Warning, TEXT("PALM_PLAYTEST line %d: he is still in the car"), Step.Line);
+            if (!Cast<AGulfCharacter>(PC.GetPawn())) return Abandon(Step, PC, TEXT("fresh: he is still in the car"));
             // The three grenades he begins with: the parts of a string of scripts before this one have thrown them.
             if (auto* Hero = Cast<AGulfCharacter>(PC.GetPawn()))
                 while (Hero->GetGrenades() < 3) Hero->AddPickup(TEXT("ammo"));
@@ -514,10 +635,18 @@ private:
         }
         else if (Step.What == TEXT("fresh car"))
         {
+            bSat = bWheel = bAsked = bStuck = false;
+            TellFirstCar(Step.Line, TEXT("before"));       // asleep and tilted, it shows here: from the next line on it is awake again
             const bool bBack = FirstCar.IsValid() && !FirstCar->GetDriverCharacter() && !FirstCar->IsBoarding();
-            if (bBack) FirstCar->SetActorTransform(FirstPlace, false, nullptr, ETeleportType::TeleportPhysics);
+            if (bBack)
+            {
+                FirstCar->SetActorTransform(FirstPlace, false, nullptr, ETeleportType::TeleportPhysics);
+                FirstCar->SetActorTickEnabled(true);        // it may sleep with its body still tilted: awake its springs lay it down, and it goes to sleep by itself
+            }
             UE_LOG(LogPalmPlaytest, Display, TEXT("PALM_PLAYTEST fresh line=%d first_car=%s back=%d %s"), Step.Line,
                 FirstCar.IsValid() ? *FirstCar->GetDisplayName().Replace(TEXT(" "), TEXT("_")) : TEXT("none"), bBack ? 1 : 0, *Standing(PC));
+            TellFirstCar(Step.Line, TEXT("fresh"));
+            if (!bBack || !Cast<AGulfCharacter>(PC.GetPawn())) Abandon(Step, PC, TEXT("fresh: he is not on foot, or the car of the start is not back in its place"));
         }
         else if (Step.What == TEXT("axis")) Sticks.Add({ FKey(*Step.Args[0]), float(Step.Number(1)), Now + Step.Number(2) });
         else if (Step.What == TEXT("drive"))
@@ -528,6 +657,7 @@ private:
             bRam = false;
             DriveBegan = Now;
             DriveUntil = Now + Step.Number(3, 12.);
+            Jam.Begin();
             DriveLine = Step.Line;
             Steer(PC, Now);
         }
@@ -544,6 +674,7 @@ private:
         else if (Step.What == TEXT("until"))
         {
             Awaited = Step.Args[0];
+            bWheel |= Awaited == TEXT("seated");
             if (Awaited == TEXT("odometer"))
             {
                 AwaitCar = Cast<APalmVehicle>(PC.GetPawn());
@@ -553,6 +684,7 @@ private:
             AwaitBegan = Now;
             AwaitUntil = Now + Step.Number(1, 12.);
             AwaitLine = Step.Line;
+            AwaitName = Awaited == TEXT("seated") && Step.Args.IsValidIndex(2) ? Step.Args[2] : FString();
         }
         else if (Step.What == TEXT("record")) Record(Step.Rest, World, Now);
         else if (Step.What == TEXT("film")) Film(Step.Rest, Now);
@@ -596,19 +728,22 @@ private:
         }
         const FVector2D Left = Pawn ? DriveTo - FVector2D(Pawn->GetActorLocation()) : FVector2D::ZeroVector;
         // Into something: much of his pace is gone at once.
-        const bool bThere = bRam ? !Car || (RamFast > 20. && Car->GetSpeedKmh() < .65 * RamFast) : Left.Size() < (Car ? 450. : 90.) || FVector2D::DotProduct(Left, DriveTo - DriveFrom) <= 0.;
-        if (!Pawn || bThere || Now >= DriveUntil)
+        const bool bEnds = bRam ? !Car || (RamFast > 20. && Car->GetSpeedKmh() < .65 * RamFast) : Left.Size() < (Car ? 450. : 90.) || FVector2D::DotProduct(Left, DriveTo - DriveFrom) <= 0.;
+        const bool bEmpty = !Car && (bRam || bWheel);           // walked there, or never went: no drive
+        const bool bThere = bEnds && !bEmpty;
+        if (!Pawn || bEnds || Now >= DriveUntil)
         {
             Push(EKeys::Gamepad_LeftX, 0.);
             Push(EKeys::Gamepad_LeftY, 0.);
             DriveUntil = 0.;
             Until = Now;
+            if (bEmpty) UE_LOG(LogPalmPlaytest, Warning, TEXT("PALM_PLAYTEST line %d: he is not in a car, nothing was driven"), DriveLine);
             UE_LOG(LogPalmPlaytest, Display, TEXT("PALM_PLAYTEST drive line=%d %s after=%.2f at=%s kmh=%.0f"), DriveLine, bThere ? TEXT("there") : TEXT("late"), Now - DriveBegan,
                 Pawn ? *Pawn->GetActorLocation().ToCompactString() : TEXT("-"), Car ? Car->GetSpeedKmh() : 0.f);
             UE_LOG(LogPalmPlaytest, Display, TEXT("PALM_PLAYTEST state line=%d drive %s %s"), DriveLine, bThere ? TEXT("there") : TEXT("late"), *Standing(PC));
             return;
         }
-        const double To = FMath::RadiansToDegrees(FMath::Atan2(Left.Y, Left.X));
+        double To = FMath::RadiansToDegrees(FMath::Atan2(Left.Y, Left.X));
         if (!Car)       // his stick is as the camera is turned
         {
             const double Off = FMath::DegreesToRadians(FMath::FindDeltaAngleDegrees(double(PC.GetControlRotation().Yaw), To));
@@ -617,9 +752,24 @@ private:
             return;
         }
         // Into the bend with less gas, and a foot on the brake only where he is much too fast. Turning tells it too much before the nose points there.
-        const double Off = FMath::FindDeltaAngleDegrees(double(Car->GetActorRotation().Yaw), To), Fast = Car->GetSpeedKmh();
+        const double Fast = Car->GetSpeedKmh();
+        bool bGivesUp = false;
+        const FPalmPlaytestBack::EDo Do = bRam ? FPalmPlaytestBack::EDo::Drive : Jam.Next(Now, Fast, Now - DriveBegan > .5, bGivesUp);
+        if (bGivesUp) UE_LOG(LogPalmPlaytest, Display, TEXT("PALM_PLAYTEST drive line=%d backs times=%d side=%.0f at=%s"), DriveLine, Jam.Times, Jam.Side, *Pawn->GetActorLocation().ToCompactString());
+        if (Do == FPalmPlaytestBack::EDo::Back)         // the wheels the other way: his nose comes round to the side he wants to go by
+        {
+            Push(EKeys::Gamepad_LeftX, -.6 * Jam.Side);
+            Push(EKeys::Gamepad_LeftY, -1.);
+            return;
+        }
+        if (!bRam && Jam.Times)
+        {
+            const FVector2D Way = (DriveTo - DriveFrom).GetSafeNormal(), Past = Left + FVector2D(-Way.Y, Way.X) * Jam.Shift();
+            To = FMath::RadiansToDegrees(FMath::Atan2(Past.Y, Past.X));
+        }
+        const double Off = FMath::FindDeltaAngleDegrees(double(Car->GetActorRotation().Yaw), To + (Do == FPalmPlaytestBack::EDo::Round ? Jam.Side * FPalmPlaytestBack::Aside : 0.));
         const double Turning = Car->GetVelocity().Size2D() > 100. ? FMath::FindDeltaAngleDegrees(double(Car->GetActorRotation().Yaw), double(Car->GetVelocity().Rotation().Yaw)) : 0.;
-        const double Want = DrivePace * FMath::GetMappedRangeValueClamped(FVector2D(12., 60.), FVector2D(1., .5), FMath::Abs(Off));
+        const double Want = (Do == FPalmPlaytestBack::EDo::Round ? FMath::Min(DrivePace, FPalmPlaytestBack::RoundPace) : DrivePace) * FMath::GetMappedRangeValueClamped(FVector2D(12., 60.), FVector2D(1., .5), FMath::Abs(Off));
         Push(EKeys::Gamepad_LeftX, FMath::Clamp((Off + .25 * Turning) / 20., -1., 1.));
         Push(EKeys::Gamepad_LeftY, Fast < Want ? FMath::Clamp((Want - Fast) / 10., .15, 1.) : Fast > Want + 8. ? -FMath::Clamp((Fast - Want) / 25., .2, 1.) : 0.);
     }
@@ -695,6 +845,19 @@ private:
         else if (Awaited == TEXT("out")) bCome = Pawn && !Car;
         else bCome = Car ? Car->GetSpeedKmh() < 2.f : Pawn && Pawn->GetVelocity().Size() < 50.;
         if (!bCome && Now < AwaitUntil) return;
+        const bool bOut = Awaited == TEXT("out");
+        const bool bHisOwn = bSat && bAsked && Pawn && SatIn.IsValid() && FVector::Dist2D(Pawn->GetActorLocation(), SatIn->GetActorLocation()) < 1000.;       // beside it, not in the clinic
+        if (bCome && (Car ? bStuck && Awaited == TEXT("seated") : bOut ? !bHisOwn : bWheel && Awaited == TEXT("still")))           // it ends as soon as ever, but it is no pass
+        {
+            bCome = false;
+            UE_LOG(LogPalmPlaytest, Warning, TEXT("PALM_PLAYTEST line %d: he was not in a car, nothing was tried"), AwaitLine);
+        }
+        if (bCome && !AwaitName.IsEmpty() && Car->GetDisplayName().Replace(TEXT(" "), TEXT("_")) != AwaitName)
+        {
+            bCome = false;
+            UE_LOG(LogPalmPlaytest, Warning, TEXT("PALM_PLAYTEST line %d: he sits in %s and not in %s"), AwaitLine, *Car->GetDisplayName(), *AwaitName);
+        }
+        if (bOut) { bSat = bAsked = false; bWheel = bStuck = Car != nullptr; }        // still in it: what comes next is meant for the car
         UE_LOG(LogPalmPlaytest, Display, TEXT("PALM_PLAYTEST until line=%d %s %s after=%.2f"), AwaitLine, *Awaited, bCome ? TEXT("there") : TEXT("late"), Now - AwaitBegan);
         UE_LOG(LogPalmPlaytest, Display, TEXT("PALM_PLAYTEST state line=%d %s %s %s"), AwaitLine, *Awaited, bCome ? TEXT("there") : TEXT("late"), *Standing(PC));
         Awaited.Reset();
@@ -751,7 +914,10 @@ private:
         if (!Filming.IsEmpty())
         {
             Picture = Folder / Filming + TEXT(".mp4");                  // waited for like a picture; it has its name once it is whole
-            PictureUntil = Now + 180.;
+            FilmBegan = FPlatformTime::Seconds();
+            FilmUntil = FilmBegan + 3060.;                              // by the clock on the wall, as PalmFilmMac counts: 1500 for this one, 1500 for one before it, and a minute
+            FilmLook = FilmTold = FilmBegan;
+            bFilmPart = false;
             PalmClips::Stop();
             Filming.Reset();
         }
@@ -799,12 +965,26 @@ private:
         if (Picture.IsEmpty()) return false;
         if (IFileManager::Get().FileSize(*Picture) <= 0)
         {
-            if (FApp::GetCurrentTime() < PictureUntil) return true;
+            if (const double Wall = FPlatformTime::Seconds(); FilmUntil > 0. && Wall >= FilmLook)
+            {
+                FilmLook = Wall + 1.;
+                const bool bPart = IFileManager::Get().FileExists(*FPaths::Combine(FPaths::GetPath(Picture), TEXT(".") + FPaths::GetCleanFilename(Picture) + TEXT(".part")));     // PalmFilmMac's name for it
+                if (bFilmPart && !bPart && IFileManager::Get().FileSize(*Picture) <= 0) FilmUntil = Wall;       // thrown away, not renamed: it is lost, nothing more will come
+                bFilmPart |= bPart;
+                if (!PalmClips::IsBusy() && IFileManager::Get().FileSize(*Picture) <= 0) FilmUntil = Wall;       // nothing is on its way any more: it never began, or was gone too soon to be seen
+                if (Wall >= FilmTold + 60.)
+                {
+                    FilmTold = Wall;
+                    UE_LOG(LogPalmPlaytest, Display, TEXT("PALM_PLAYTEST waits for the film, %.0f s so far"), Wall - FilmBegan);
+                }
+            }
+            if (FilmUntil > 0. ? FPlatformTime::Seconds() < FilmUntil : FApp::GetCurrentTime() < PictureUntil) return true;
             bGood = false;
             UE_LOG(LogPalmPlaytest, Error, TEXT("PALM_PLAYTEST no picture %s"), *Picture);
         }
         else UE_LOG(LogPalmPlaytest, Display, TEXT("PALM_PLAYTEST shot %s"), *Picture);
         Picture.Reset();
+        FilmUntil = 0.;
         LastFrame = FPlatformTime::Seconds();                           // writing it is not the game's frame time
         return false;
     }
@@ -860,10 +1040,20 @@ private:
         float Rest = .1f;
         const bool bQuick = FParse::Value(FCommandLine::Get(), TEXT("PalmPlaytestQuit="), Rest);
         if (bWell && !bQuick) { FPlatformMisc::RequestExitWithStatus(false, 0); return false; }     // after a mistake always the quick way: the slow one says 0 on a Mac
-        FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([bWell](float)
+        FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([bWell, Since = FPlatformTime::Seconds(), Told = FPlatformTime::Seconds()](float) mutable
         {
+            // The films the game takes by itself may still wait for a busy disk. In PalmClips::Finish the game would stand still for them, and after four minutes the engine takes it for hung.
+            const bool bAll = PalmClips::Rests();
+            if (const double Wall = FPlatformTime::Seconds(); !bAll && Wall - Since < 3060.)
+            {
+                // The script is through, and what the city does from here on is no part of the test: it stands still, and the log with it.
+                if (UWorld* const World = GEngine && GEngine->GameViewport ? GEngine->GameViewport->GetWorld() : nullptr) UGameplayStatics::SetGamePaused(World, true);
+                if (Wall >= Told + 60.) { Told = Wall; UE_LOG(LogPalmPlaytest, Display, TEXT("PALM_PLAYTEST waits for the last films, %.0f s so far"), Wall - Since); }
+                return true;
+            }
             PalmClips::Finish();
-            Leave(bWell);
+            if (bWell && (!bAll || PalmClips::Lost())) UE_LOG(LogPalmPlaytest, Error, TEXT("PALM_PLAYTEST ends as a mistake: %d films lost, %s"), PalmClips::Lost(), bAll ? TEXT("none left") : TEXT("some never got done"));
+            Leave(bWell && bAll && !PalmClips::Lost());        // a film that was lost after the last step is a mistake too
             return false;
         }), FMath::Max(.1f, Rest));
         return false;

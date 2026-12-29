@@ -23,6 +23,7 @@ struct FPalmTyreWater
         float Lamp = 0.f;                       // what falls on it from the lamps of the car, when it leaves the tyre: below 0 it is the red of the tail
         ELook Look = Torn;
         bool bLands = false;                    // leaves a ring where it falls
+        bool bNew = false;                      // it has left the tyre in this very frame
         FVector3f Way = FVector3f::ZeroVector;  // of a haze that trails along the road: which way, and drawn out how far; 0: one of the old, as wide from every side
         float Trail = 0.f, Stands = 0.f;        // Stands: 0 low, 1 as high as it is wide
     };

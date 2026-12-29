@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GulfCharacter.h"
+#include "PalmDoorShot.h"
 #include "PalmWeaponFit.h"
 #include "Engine/World.h"
 
@@ -26,7 +27,7 @@ struct FPalmShotLine
         Fitted = FPalmWeaponFit::MuzzlePoint(Shooter, Muzzle) &&
                  FVector::DistSquared(Muzzle, Shoulder) < 190.*190.;
         if (!Fitted) Muzzle = Shoulder;
-        Jammed = Fitted && World->LineTraceSingleByChannel(Jam, Shoulder, Muzzle, ECC_Visibility, Params);
+        Jammed = Fitted && FPalmDoorShot::Trace(*World, Jam, Shoulder, Muzzle, Params);
     }
 
     FPath Resolve(const FVector& Direction, FHitResult& Out) const
@@ -38,14 +39,14 @@ struct FPalmShotLine
         }
 
         const FVector Far = Reticle + Direction * 11500.;
-        const bool Found = World->LineTraceSingleByChannel(Out, Reticle, Far, ECC_Visibility, Params);
+        const bool Found = FPalmDoorShot::Trace(*World, Out, Reticle, Far, Params, &Shoulder);
         const FVector At = Found ? FVector(Out.ImpactPoint) : Far;
         // At arm's length the lens can see a point behind the muzzle.
         // Check from the shoulder instead of sending a tracer backwards.
         const bool TooClose = FVector::DotProduct(At - Muzzle, Direction) <= 0.;
         const FVector From = TooClose ? Shoulder : Muzzle;
         FHitResult Earlier;
-        if (World->LineTraceSingleByChannel(Earlier, From, At, ECC_Visibility, Params))
+        if (FPalmDoorShot::Trace(*World, Earlier, From, At, Params, &Shoulder))
         {
             const FVector Point = Earlier.ImpactPoint;
             // A different panel far down the street is ordinary parallax.

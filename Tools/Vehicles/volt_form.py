@@ -3,9 +3,22 @@ The factory table is in cm. Surfaces are lofts through hand-drawn sections.
 """
 import math
 import numpy as np
-from volt_mesh import (Mesh, X,Y,Z, norm, lerp, scaled, FLOCK,WINDOW,METAL,SEAT,CARPET,
+from volt_mesh import (Mesh, X,Y,Z, norm, lerp, scaled, FLOCK,WINDOW,PRIVACY,METAL,SEAT,CARPET,
                        TREAD,BRIGHT,GRAPHITE,INSERT,SCREEN,PIANO,PAINT,LIGHT,BRAKE,DRL,
                        SIGNAL,CALIPER,DISC,BLACK,PIPING,HUD,ALLOY,ASSIST)
+
+def mirror_frame(t,centre,s):
+    """Return the outward normal of the silver and two in-plane axes.
+    The centre ray bisects the driver's view and the lane behind the car.
+    Both mirrors are seen from the left seat, so the angles differ.
+    """
+    # Offsets from the seat anchor to the camera with the local driver.
+    back,up=(5.,75.) if t.truck else ((11.,74.) if t.su else (12.,74.5))
+    eye=np.array(t.pelvis)+np.array((-back,0.,up))
+    normal=norm(norm(eye-centre)+norm(-X+Y*s*.107-Z*.029))
+    span=norm(np.cross(normal,Z))*s
+    up=norm(np.cross(span,normal))*s
+    return normal,span,up
 
 class Profile:
     def __init__(self,knots,linear=False):
@@ -47,7 +60,7 @@ class Body(Mesh):
             self.line=[(-278.,129.),(-156,123.4),(113,111.2),(275.35,111.8)]
             self.lip=29.;self.rearwindow=-141.;self.frontwindow=198.
             self.frontdeck=31.;self.reardeck=-110.
-            self.radius=23.;self.steer=19.;self.color=(.442,.469,.474)
+            self.radius=23.;self.steer=19.;self.color=(.475,.514,.546)
             self.chair=(.025,.028,.038);self.luminous=(.026,.65,.87)
             self.badge='CYBERTRUCK';self.mass=3010.
         elif self.su:
@@ -59,7 +72,7 @@ class Body(Mesh):
             self.line=[(-249.85,78.),(-222,93.4),(-176,103.8),(-135,105.91),(-92,101.7),(0,98.7),(85,96.5),(153,89.3),(195,78.5),(236,68.),(249.85,54.)]
             self.lip=15.;self.rearwindow=-172.;self.frontwindow=112.
             self.frontdeck=35.;self.reardeck=-84.
-            self.radius=22.;self.steer=18.;self.color=(.0046,.286,.867)
+            self.radius=22.;self.steer=18.;self.color=(.0046,.244,.872)
             self.chair=(.263,.016,.009);self.luminous=(.00,.78,.94)
             self.badge='SU7';self.mass=2205.
         else:
@@ -86,7 +99,10 @@ class Body(Mesh):
         # Hinge centres are rig hardpoints, independent of the upper belt crease.
         pin=83.27657992565057 if self.truck else 70.5 if self.su else 64.
         doors=[(self.hinge+2.57,side*self.hingey,pin) for side in (-1.,1.)]
-        super().__init__([(0,0,0)]+doors+wheels+[self.axle]+wheels)
+        # The transverse hinge carries the two lift arms. The blade
+        # counter-rotates about the second spindle at their outer end.
+        wing=[(-231.25,0.,95.35),(-218.,0.,95.35)] if self.su else []
+        super().__init__([(0,0,0)]+doors+wheels+[self.axle]+wheels+wing)
 
     def waist(self,x):
         return self.wide(x)-(0. if self.truck else 4.2)
@@ -118,6 +134,15 @@ class Body(Mesh):
                      [0.,1.4,2.96,2.47,.83,-5.7] if self.su else [0.,.7,1.87,1.75,.66,-4.2])
         return x+dx*(1.-u*u)**2
 
+    def shoulder(self,x):
+        # Round the wing into the painted shoulder only after it has
+        # cleared the moving window and seals. The rail along the cabin
+        # still carries the full width of the original glass.
+        def fade(q):
+            q=np.clip(q,0.,1.)
+            return q*q*(3.-2.*q)
+        return fade((x-self.frontwindow)/26.)+fade((self.rearwindow-x)/(13. if self.su else 6.))
+
     def deck(self,x,v):
         x,v=np.broadcast_arrays(x,v)
         k=np.abs(v)
@@ -125,17 +150,27 @@ class Body(Mesh):
         if not self.truck:
             w=np.clip((x-89.)/54.,0,1)*np.clip((self.L-x)/30.,0,1)
             z+=w*(np.exp(-((k-.78)*9.5)**2)*1.35-np.exp(-((k-.60)*15.)**2)*1.07)
+            # Match both height and slope at the crown. The smoothed
+            # return keeps a sky reflection from breaking at the wheel arch.
+            q=np.maximum((k-.797)/.203,0.)
+            d=2.6*(self.top(x)-self.roof(x))
+            slope=(self.belt(x)-self.lip)*(.038/(4.2-1.79))
+            z+=self.shoulder(x)*q*q*(1.-q)*.203*(d+self.rail(x)*slope-.67*w)
         return xyz(self.sweep(x,z),v*self.rail(x),z)
 
     def side(self,x,h,s):
         x,h=np.broadcast_arrays(x,h)
         if self.truck:
-            y=self.wide(x)-np.interp(h,[0,.28,1.],[9.,.74,0.])
+            # The exposed return on the lower sill catches the pavement.
+            # Keep the wide centre of each sheet almost planar.
+            y=self.wide(x)-np.interp(h,[0,.195,.329,.90,1.],[9.,5.74,.66,.19,.0])
         else:
             y=self.wide(x)-np.interp(h,[0,.059,.17,.34,.55,.72,.89,.962,1.],[9,5.6,3.3,3.8,2.84,1.6,.0,1.79,4.2])
             # Press the outer skin in under the handle, then roll it back out
             # above the rocker. The crease rises toward the rear axle.
             strength=np.clip(1-(x/136.)**4,0.,1.)
+            fade=np.clip((1.-h)/.093,0.,1.)
+            strength*=fade*fade*(3.-2.*fade)
             if self.su:
                 # A raised rear haunch, a broad waist and a second,
                 # shallower sweep just above the black sill.
@@ -164,16 +199,32 @@ class Body(Mesh):
         self.part=0
         # Glass roof, curved windscreen, painted pillars and cowl.
         r,f=self.rearwindow,self.frontwindow
-        runs=[(self.back,r,PAINT),(r,self.reardeck,PIANO if self.truck else WINDOW),
+        runs=[(self.back,r,PAINT),(r,self.reardeck,PIANO if self.truck else PRIVACY),
               (self.reardeck,self.reardeck+3,PIANO),(self.reardeck+3,self.frontdeck-3,PIANO),
               (self.frontdeck-3,self.frontdeck,GRAPHITE),(self.frontdeck,f,WINDOW),(f,self.nose,PAINT)]
         for a,b,mat in runs:
             x=samples(a,b,max(2,int((b-a)/6.)))
             if self.truck and a<30<b:x=np.unique(np.r_[x,30.])
             if mat==PAINT:
-                self.grid(mat,self.deck(x[:,None],samples(-1,1,32)[None,:]),Z,reduce=(2,2))
+                if self.truck:
+                    self.grid(mat,self.deck(x[:,None],samples(-1,1,32)[None,:]),Z,reduce=(2,2))
+                else:
+                    x=samples(a,b,max(3,math.ceil((b-a)/3.48)))[:,None]
+                    v=samples(-1,1,72)[None,:]
+                    dx=self.deck(x+.06,v)-self.deck(x-.06,v)
+                    dy=self.deck(x,v+.0009)-self.deck(x,v-.0009)
+                    self.grid(mat,self.deck(x,v),Z,normal=norm(np.cross(dx,dy)),reduce=(2,3))
             else:
                 self.grid(mat,self.deck(x[:,None],samples(-.939,.939,22)[None,:]),Z,reduce=(2,2))
+                if mat==PRIVACY:
+                    # Fired ceramic border. Follow the exact stations of
+                    # the curved rear glass, with a thin top seal.
+                    w=samples(-.939,.939,22)
+                    for z in (a,b):
+                        outward=self.deck(z,w)
+                        inward=self.deck(z+(2.82 if z==a else -3.16),w)
+                        self.strip(PIANO,outward+Z*.155,inward+Z*.16,Z,reduce=(2,1))
+                    self.tube(BLACK,self.deck(b,w)+Z*.12,.49,6,lod=1)
                 # Inside face of the roof. Its curvature must use the same
                 # stations and shrink levels as the upper skin at all LODs.
                 if self.reardeck<=a and b<=self.frontdeck:
@@ -264,10 +315,13 @@ class Body(Mesh):
                 self.tube(GRAPHITE,[xyz(31.44,-8.42,138.2),xyz(31.44,8.42,138.2)],.37,6)
             # Mirror, rain sensor and black frit follow the rake of the front screen.
             x=self.frontdeck+12.
-            self.box(BLACK,(x,0,self.roof(x)-6.),(7.2,6.3,3.27),rounding=2.)
-            self.rod(GRAPHITE,(x,0.,self.roof(x)-6.),(x-7.,0.,self.roof(x)-13.),1.47,7)
+            rake=norm(self.deck(x+1.,0.)-self.deck(x-1.,0.))
+            glass_normal=norm(np.cross(rake,Y))
+            c=self.deck(x,0.)-glass_normal*3.94
+            self.box(BLACK,c,(7.2,6.3,3.27),frame=(rake,Y,glass_normal),rounding=2.)
+            self.rod(GRAPHITE,c-glass_normal*2.63,(x-7.,0.,self.roof(x)-13.),1.47,7)
             self.box(PIANO,(x-7.,0.,self.roof(x)-13.),(1.3,11.6,3.1),rounding=1.2)
-            self.box(METAL,(x-8.21,0.,self.roof(x)-13.),(.19,10.76,2.62),rounding=.14)
+            self.box(BRIGHT,(x-8.38,0.,self.roof(x)-13.),(.13,10.77,2.62),rounding=.12)
 
     def flank(self,s):
         a,b=self.rear,self.front
@@ -301,7 +355,7 @@ class Body(Mesh):
                     # The fixed rocker stays on the frame as the door opens.
                     z=self.floor+(6.97 if self.truck else 8.25)+np.sin((x-self.post)/(self.hinge-self.post)*np.pi)*.6
                     low=(z-self.lip)/(self.belt(x)-self.lip)
-            levels=np.array([0.,.28,1.]) if self.truck else np.array([0.,.059,.10,.133,.17,.197,.223,.257,.29,.332,.371,.41,.46,.51,.55,.60,.635,.675,.709,.744,.787,.837,.867,.89,.923,.962,.983,1.])
+            levels=np.array([0.,.195,.329,.90,1.]) if self.truck else np.array([0.,.059,.10,.133,.17,.197,.223,.257,.29,.332,.371,.41,.46,.51,.55,.60,.635,.675,.709,.744,.787,.837,.867,.89,.923,.962,.983,1.])
             frac=low[:,None]+(1.-low[:,None])*levels[None,:]
             skin=self.side(x[:,None],frac,s)
             if self.truck:
@@ -310,11 +364,21 @@ class Body(Mesh):
             else:
                 direct=self.side(x[:,None]+.058,frac,s)-self.side(x[:,None]-.058,frac,s)
                 vert=self.side(x[:,None],frac+.006,s)-self.side(x[:,None],frac-.006,s)
-                self.grid(PAINT,skin,e,normal=norm(np.cross(vert,direct))*s,reduce=(1 if arch else 2,3))
+                guides=norm(np.cross(vert,direct))*s
+                # The edge belongs to two separate panels. Use the
+                # bonnet's tangent on both sides of the roll-over.
+                dx=self.deck(x+.06,s)-self.deck(x-.06,s)
+                dy=self.deck(x,s+.0009)-self.deck(x,s-.0009)
+                guides[:,-1]=norm(lerp(guides[:,-1],norm(np.cross(dx,dy)),self.shoulder(x)[:,None]))
+                self.grid(PAINT,skin,e,normal=guides,reduce=(1 if arch else 2,3))
             top=skin[:,-1]
             inside=top-e*6.5
             if part:inside[0]+=1.35*X
-            self.strip(PAINT,top-Z*.1,inside,Z,reduce=(2,1))
+            if self.truck or part:
+                self.strip(PAINT,top-Z*.1,inside,Z,reduce=(2,1))
+            else:
+                ramp=self.shoulder(x)[:,None]
+                self.strip(PAINT,top-Z*(.1+ramp*.36),inside-Z*ramp*4.5,Z,reduce=(2,1))
             lower=skin[:,0]
             if arch:
                 tub=xyz(lower[:,0],s*44.,lower[:,2])
@@ -409,27 +473,42 @@ class Body(Mesh):
                 self.quad(BLACK,rail[j],rail[j]-e*7.,strip[j]-e*3.-Z*3.,strip[j]+e*3.-Z*3.,axis)
                 self.quad(BLACK,strip[j]+e*3.-Z*3.,strip[j]+e*4.-Z,rail[j]-e*6.87,rail[j]-e*7.,axis)
             self.tube(BLACK if self.su else PAINT,rail+e*.21,.36,6,lod=1)
+            if self.su:
+                # A narrow polished return under the doors broadens towards each end.
+                rim=rail+e*.22
+                self.strip(GRAPHITE,rim,rim+Z*.52,e,lod=1)
 
     def window(self,s):
         e=s*Y
-        rear=-142. if self.su else -145.
+        rear=-139. if self.su else -141.
         for a,b,k in [(self.rearwindow,rear,0),(rear,self.post-3,0),
                       (self.post-3,self.post+.42,0),(self.post+.42,self.hinge,1 if s<0 else 2),
                       (self.hinge,self.frontwindow,0)]:
             self.part=k
             glass=(k!=0 or a==rear)
             xx=samples(a+(1.15 if k else 0.),b-(2.26 if k else 0.),max(2,math.ceil((b-a)/3.5)))
-            mat=WINDOW if glass else (PIANO if a==self.post-3 else PAINT)
+            mat=(PRIVACY if a==rear else WINDOW) if glass else (PIANO if a==self.post-3 else PAINT)
+            # The return at the rear quarter is a rounded teardrop.
+            # Both the upper and lower arcs share the tangent at the end.
+            def rounding(x,span):
+                k=np.clip((rear+span-x)/span,0.,1.)
+                return 1.-np.sqrt(1.-k*k)
             def low(x):
-                extent=44. if self.su else 52.
-                edge=np.clip((rear+extent-x)/extent,0.,1.)
-                return .015+(.966 if self.su else .981)*edge**(3.42 if self.su else 2.84)
-            base=low(xx) if a==rear else np.zeros_like(xx)
+                return .018+(.558 if self.su else .543)*rounding(x,41. if self.su else 53.)
             if a==rear:
+                xx=np.sort(np.r_[xx,a+np.array([.06,.23,.52,1.12,2.17])])
+                base=low(xx)
+                crown=1.-(.401 if self.su else .416)*rounding(xx,14.)
+                cap=self.edge(xx[:,None],s,crown[:,None]+(1.-crown[:,None])*np.array([[0.,.46,1.]]))
+                self.grid(PAINT,cap,e,reduce=(2,1))
+                self.grid(FLOCK,cap-e*3.2,-e,reduce=(2,1))
                 tail=self.edge(xx[:,None],s,base[:,None]*np.array([[0.,.49,1.]]))
                 self.grid(PAINT,tail,e,reduce=(2,1))
                 self.grid(FLOCK,tail-e*3.2,-e,reduce=(2,1))
-            surface=self.edge(xx[:,None],s,base[:,None]+(1.-base[:,None])*np.array([[0.,.5,1.]]))
+            else:
+                base=np.zeros_like(xx)
+                crown=np.ones_like(xx)
+            surface=self.edge(xx[:,None],s,base[:,None]+(crown[:,None]-base[:,None])*np.array([[0.,.5,1.]]))
             self.grid(mat,surface,e,reduce=(2,1))
             if not glass:
                 self.grid(FLOCK,surface-e*3.4,-e)
@@ -437,8 +516,12 @@ class Body(Mesh):
                 self.tube(BLACK,surface[:,0]+Z*.52,.57,7)
                 self.tube(PIANO,surface[:,-1]-Z*(.97 if k else .66)+e*.44,.73,7)
             if glass:
+                if a==rear:
+                    self.tube(PIANO,surface[:,0]+e*.98+Z*.38,.94,7)
+                    self.tube(PIANO,surface[:,-1]+e*.83-Z*.38,.92,7)
                 for ln in (surface[0],surface[-1]):
-                    self.tube(BLACK,ln+e*.36-Z*.46,.52,6)
+                    if np.linalg.norm(ln[0]-ln[-1])>.14:
+                        self.tube(BLACK,ln+e*.36-Z*.46,.52,6)
                 self.tube(GRAPHITE,surface[:,0]+e*.99,.49,5,lod=1)
                 if a==rear:
                     x=-116. if self.su else -108.
@@ -456,23 +539,49 @@ class Body(Mesh):
                     self.tube(PIANO,self.edge(xx,s,base)+e*.35,.65,6)
             if k:
                 m=self.edge(self.hinge-(18. if self.su else 13.),s,.061)
-                c=m+e*(17.1 if self.su else 14.3)-X*(9.1 if self.su else 4.35)+Z*(6.1 if self.su else 8.3)
-                self.rod(PIANO,m-e*.83-Z*3.5,c-e*5.-Z*1.3,2.56,8)
-                self.rod(BLACK,m-e*.88+X*4.,c-e*4.-Z*2.,1.19,8,lod=1)
-                self.ellipsoid(PIANO,c,(6.65,11.6,4.96),n=16,h=8,k=.66)
-                if self.su:
-                    self.ellipsoid(PIANO,c+(X*.83+Z*2.14),(7.19,12.54,5.17),n=20,h=8,k=.82)
-                else:
-                    # The painted mirror cap is tall against the glass and
-                    # feathers down to a black lip on its outer edge.
-                    aa=samples(-1.,1.,24)[:,None]
-                    u=samples(-1.,1.,16)[None,:]
-                    pts=c+e*(11.8*aa[:,:,None])+X*((1.1+5.9*u*np.sqrt(np.maximum(0.,1.-abs(aa)**3)))[:,:,None])
-                    rise=(8.24-3.86*aa)*np.maximum(0.,1.-(aa**2+u**2-aa**2*u**2))**.38
-                    pts+=Z*(.73+rise)[:,:,None]
-                    self.grid(PAINT,pts,Z,reduce=(2,2))
-                self.ellipsoid(METAL,c-X*6.15,(.72,9.,3.01),n=16,h=6,k=.68)
-                self.rod(METAL,c+e*5.3+X*5.72,c+e*10.7+X*3.,.29,6,lod=1)
+                c=m+e*(17.1 if self.su else 11.9)-X*(9.1 if self.su else 5.39)+Z*(6.1 if self.su else 7.53)
+                # Loft from the rolled lip to the front of the cap. The
+                # earlier complete ellipsoid obscured the reflecting face.
+                hub=c-X*5.49+Z*1.18
+                n,b,h=mirror_frame(self,hub,s)
+                # Both struts end inside the cap, behind the rebate.
+                self.rod(PIANO,m-e*.83-Z*3.5,hub-n*6.5-b*5.51-h*2.56,2.46,10)
+                self.rod(BLACK,m-e*.88+X*4.,hub-n*7.3-b*4.-h*1.89,1.23,8,lod=1)
+                a=samples(0.,math.tau,36)
+                v=scaled(np.sin(a),.772)
+                w=scaled(np.cos(a),.708)
+                droop=.82 if self.su else 1.55
+                x=(12.03 if self.su else 11.49)*w
+                y=(5.78 if self.su else 5.59)*v-droop*w-.72*v*w
+                ring=b*x[:,None]+h*y[:,None]
+                # Extend the cowling into the wind; it joins the mounting
+                # arm behind the mirror instead of passing through the face.
+                rail=np.array([hub+ring*r-n*d+h*dz-b*du for d,r,dz,du in
+                      [(-.19,.913,0.,0.),(0.,.988,0.,0.),(.92,1.,.01,0.),
+                       (2.42,.991,.07,.1),(4.13,.942,.21,.37),(6.41,.848,.32,.57),
+                       (8.55,.664,.22,.83),(10.26,.437,.08,1.42),(11.12,.154,-.22,1.84)]])
+                back=norm(np.cross(np.gradient(rail,axis=1),np.gradient(rail,axis=0)))*s
+                back[:,0]=back[:,-1]=norm(back[:,0]+back[:,-1])
+                def band(j,lo,hi):
+                    return rail[lo:hi,j[0]:j[1]],back[lo:hi,j[0]:j[1]]
+                for top,slot in [((0,19),PIANO if self.su else PAINT),((18,37),PIANO)]:
+                    skin,ns=band(top,0,3)
+                    self.grid(PIANO,skin,ns,normal=ns,reduce=(1,2))
+                    skin,ns=band(top,2,9)
+                    self.grid(slot,skin,ns,normal=ns,reduce=(2,2))
+                self.panel(PIANO if self.su else PAINT,rail[-1,:-1],-n)
+                self.tube(BLACK,rail[0,:-1],.296,6,loop=True,axis=n)
+                self.strip(FLOCK,rail[0],hub+ring*.875-n*.49,n)
+                # Shallow convex glass, dark rebate and a narrow folded
+                # bright strip on the outboard flank of the cap.
+                r=np.array([.025,.25,.53,.73,.892])[:,None,None]
+                pane=hub+r*ring+(.007-.23*r*r)*n
+                ns=norm(n+r*(b*x[:,None]*.0033+h*y[:,None]*.0127))
+                self.grid(BRIGHT,pane,ns,normal=ns,reduce=(1,2))
+                self.panel(BRIGHT,pane[0,:-1],n)
+                self.tube(PIANO,pane[-1,:-1],.225,5,loop=True,axis=n,lod=1)
+                self.tube(GRAPHITE,rail[4,:-1],.132,5,loop=True,axis=n,lod=1)
+                self.tube(METAL,rail[2:8,0]+b*.031,.209,7,axis=h,lod=1)
         self.part=0
         if self.su and s<0:
             a=np.linspace(0.,math.tau,45)[:-1]

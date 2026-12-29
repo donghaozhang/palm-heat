@@ -3098,13 +3098,34 @@ bool FPalmTrafficPort::Drive(APalmVehicle& V, float Dt)
         }
         else Me.LawWait = Me.LawFor = 0.f;
         if (GPalmTrafficSiren != 0 && PalmBeachTraffic::Active() && T.Law.Num() > 0 && Me.Phase == 0 && Me.WayJunction == INDEX_NONE && FVector::DotProduct(Nose, Dir) > .95)
+        {
+            // A passing unit across the street must not cancel the lane
+            // needed by one closing from the rear. Rank by lane and time
+            // to reach us, using travel direction even in a three-point turn.
+            const APalmVehicle* Urgent = nullptr;
+            const double Going = FVector::DotProduct(V.Road.Velocity, Dir);
+            double FirstSiren = UE_BIG_NUMBER;
             for (const APalmVehicle* W : T.Law)
             {
                 if (W == &V || W->bCrewOut || FMath::Abs(W->Speed) < 350.f) continue;
                 const FVector To = W->GetActorLocation() - At;
                 const double On = FVector::DotProduct(To, Dir), Same = FVector::DotProduct(W->GetActorForwardVector(), Dir);
-                const bool bBehind = Same > .7 && On < -350. && On > -4500., bComes = Same < -.7 && On > 0. && On < 5500.;
-                if ((!bBehind && !bComes) || FMath::Abs(To.Z) > 300. || FMath::Abs(FVector::DotProduct(To, Left)) > 750.) continue;
+                const double Coming = FVector::DotProduct(W->Road.Velocity, Dir), Over = FVector::DotProduct(To, Left);
+                const bool bBehind = Same > .7 && On < -350. && On > -4500. && Coming > 150.;
+                const bool bComes = Same < -.7 && On > 0. && On < 5500. && Coming < -150.;
+                if ((!bBehind && !bComes) || FMath::Abs(To.Z) > 300. || FMath::Abs(Over) > 750.) continue;
+                const double Closing = bBehind ? Coming - Going : Going - Coming;
+                if (bBehind && Closing < -120. && On < -1500.) continue;
+                const bool bInLane = FMath::Abs(Over + double(Beside) * 100.) < 260.;
+                const double Seconds = FMath::Abs(On) / FMath::Max(Closing, 300.);
+                const double Priority = Seconds + (bInLane ? 0. : bBehind ? .7 : 3.);
+                if (Priority < FirstSiren) { FirstSiren = Priority; Urgent = W; }
+            }
+            if (Urgent)
+            {
+                const FVector To = Urgent->GetActorLocation() - At;
+                const double On = FVector::DotProduct(To, Dir);
+                const bool bBehind = On < 0., bComes = !bBehind;
                 if (Now > Me.SirenUntil)
                 {
                     ++T.Yielded;
@@ -3130,8 +3151,8 @@ bool FPalmTrafficPort::Drive(APalmVehicle& V, float Dt)
                     Me.bWasOver |= Me.bPullsOver;
                     if (Me.bPullsOver && !bWas) ++Me.PulledOver;
                 }
-                break;
             }
+        }
 
         // Before he pulls out again he looks who comes up in the lane.
         if (!Me.bPullsOver) Me.KerbWait = 0.f;

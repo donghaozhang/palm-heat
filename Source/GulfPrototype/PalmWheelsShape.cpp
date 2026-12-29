@@ -327,6 +327,7 @@ void Stud(FShape& Into, float R, float Angle, float Foot, float Wide, float Tall
 // Block letters drawn with one pen: a letter, how wide it is, and the way of the pen. The second stroke of a letter follows under its small one, that of a figure under its number.
 struct FLetter { char Is; float Wide; int32 Num; float Way[24]; };
 constexpr float Pen = .092f;
+#include "PalmSolanoWheel.inl"
 const FLetter Letters[] =
 {
     { 'A', .74f, 3, { .06f,.05f, .37f,.95f, .68f,.05f } }, { 'a', .74f, 2, { .18f,.32f, .56f,.32f } },
@@ -545,6 +546,7 @@ void Wheel(EStyle Style, bool bFine, FShape& Into, bool bLugs)
     });
 
     // The brake disc: where the pads run, its edge, and the hat in the middle.
+    if (Style == EnduranceTen && bFine) { SolanoWheel(Into); return; }
     const float Hat = S.Brake * .47f, Out = DiscAt(Style);
     Sheet(Into, Sides, 0, 3, 4, 1.f, [&](int32 C2, int32 R, FPoint& Is)
     {
@@ -564,6 +566,7 @@ void Caliper(EStyle Style, FShape& Into)
 {
     const FSize& S = Sizes[Style];
     const FPoint Like = Dressed(Paints[Style].Caliper, Plain);
+    if (Style == EnduranceTen) { SolanoCaliper(Into); return; }
     const float Out = DiscAt(Style), Top = Reach(Style), Low = S.Brake - 5.6f, Near = Out + 3.5f, Far = Out - 5.4f;
     // Over the edge of the disc like a hand: its outer cheek, its back, its inner cheek. The cheeks get lower towards the ends.
     const float Line[][2] = { { Low, Near - .5f }, { Low + .5f, Near }, { Top - 1.5f, Near }, { Top - .4f, Near - .5f }, { Top, Near - 1.5f }, { Top, Far + 1.4f }, { Top - 1.f, Far }, { Low, Far } };

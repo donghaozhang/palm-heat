@@ -111,15 +111,27 @@ struct FStreetGrove
         {
             const auto& A=Cuts[I-1];
             const auto& B=Cuts[I];
-            const FVector C(.25*(A.X+B.X),.25*(A.Y+B.Y),.25*(A.Z+B.Z));
-            const double R=.25*(A.R+B.R);
-            const double X=.25*FMath::Abs(A.X-B.X), Y=.25*FMath::Abs(A.Y-B.Y);
-            const double D=.25*(B.Z-A.Z);
-            const auto Add = [&](double W,double H)
+            // The coconut leans up to 26 cm per slice. One wide bounding
+            // box for that sloping section used to block an empty sidewalk.
+            const double Span=FMath::Max(FMath::Abs(A.X-B.X),FMath::Abs(A.Y-B.Y));
+            const int32 Steps=FMath::Clamp(FMath::CeilToInt(Span/(.18*FMath::Min(A.R,B.R))),1,8);
+            const FVector Start(A.X,A.Y,A.Z), End(B.X,B.Y,B.Z);
+            const FVector Delta=(End-Start)/double(Steps);
+            for (int32 J=0; J<Steps; ++J)
             {
-                Boxes.Emplace(FBox::BuildAABB(C,FVector(X+R*W,Y+R*H,D)));
-            };
-            Add(.74,.74); Add(.40,.98); Add(.98,.40);
+                const FVector C=.5*(Start+Delta*(J+.5));
+                const double R=.5*FMath::Lerp(A.R,B.R,(J+.5)/Steps);
+                // Adjacent shapes must overlap in Z: rays along a shared
+                // face can otherwise pass through a microscopic open seam.
+                const double D=.25*Delta.Z+.28;
+                const auto Add = [&](double W,double H)
+                {
+                    const double X=.25*FMath::Abs(Delta.X);
+                    const double Y=.25*FMath::Abs(Delta.Y);
+                    Boxes.Emplace(FBox::BuildAABB(C,FVector(X+R*W,Y+R*H,D)));
+                };
+                Add(.74,.74); Add(.40,.98); Add(.98,.40);
+            }
         }
         return Boxes;
     }
@@ -192,6 +204,31 @@ struct FStreetGrove
                         Clear+=!Wood->LineTraceComponent(Probe,P+Arm+Off,P-Arm+Off,Test);
                     }
                 }
+                int32 Hits=0, Free=0, Rays=0;
+                const auto Profile=Profiles[Site.Kind];
+                for (int32 Index=1; Index<Profile.Num(); ++Index)
+                {
+                    const FCut& A=Profile[Index-1];
+                    const FCut& B=Profile[Index];
+                    for (const double Fraction : {0.0, .5, 1.0})
+                    {
+                        const FVector P=Pose.TransformPosition(.5*FMath::Lerp(FVector(A.X,A.Y,A.Z),FVector(B.X,B.Y,B.Z),Fraction));
+                        const double Radius=FMath::Lerp(A.R,B.R,Fraction)*Site.Scale;
+                        for (int32 Direction=0; Direction<4; ++Direction)
+                        {
+                            const FVector U=FRotator(0.,45.*Direction,0.).Vector();
+                            const FVector Arm=U*(2.*Radius);
+                            const FVector Off=FVector::CrossProduct(Arm,FVector::UpVector)*.75;
+                            FHitResult Probe;
+                            Hits+=Wood->LineTraceComponent(Probe,P+Arm,P-Arm,Test);
+                            Free+=!Wood->LineTraceComponent(Probe,P+Arm+Off,P-Arm+Off,Test);
+                            Free+=!Wood->LineTraceComponent(Probe,P+Arm-Off,P-Arm-Off,Test);
+                            ++Rays;
+                        }
+                    }
+                }
+                UE_LOG(LogTemp,Display,TEXT("PALM_GROVE_RINGS kind=%d at=(%.0f,%.0f) trunk=%d/%d clear=%d/%d"),
+                    int32(Site.Kind),Root.X,Root.Y,Hits,Rays,Free,2*Rays);
                 UE_LOG(LogTemp, Display,TEXT("PALM_GROVE_CHECK kind=%d trunk=%d/6 clear=%d/6 crown=%d"),
                     int32(Site.Kind),Stopped,Clear,int32(Leaves->GetCollisionEnabled()));
             }

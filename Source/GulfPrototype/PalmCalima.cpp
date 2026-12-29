@@ -432,6 +432,8 @@ bool Assemble(UObject* Owner, FPackage& Out)
             Lay(Gloss,Spray(Coat,Owner,Black,Piece.Pivot,Dust,nullptr));
         }
         if (K<3 && Clear) Lay(Pane,Glaze(Clear,Owner,K==0 ? 0.f : K==1 ? -1.f : 1.f));
+        if (K==1 || K==2) Lay(PalmCabin::DoorFinish,PalmCabin::DoorCard());
+        if (K==5 || K==6) for (const uint32 Each : {PalmCabin::TyreWall,PalmCabin::TyreTread}) Lay(int32(Each),PalmCabin::RearRubber(Each));
         if (K>=3 && K<7 && bWheels && Paint) Lay(21,Spray(Paint,Owner,Spoke,FVector::ZeroVector,Dust,nullptr));
         if (K>=8 && bWheels && Paint) Lay(16,Spray(Paint,Owner,Caliper,FVector::ZeroVector,Dust,nullptr));
         if (!(Out.Mesh[K]=Piece.Make(Owner,Worn))) return false;
@@ -461,6 +463,7 @@ void Drive(UStaticMeshComponent* Body,TConstArrayView<TObjectPtr<UStaticMeshComp
         const FQuat Carrier=FQuat::FindBetweenNormals(FVector::RightVector,Axle);
         Detail[K+1]->SetRelativeLocationAndRotation(Wheel[K]->GetRelativeLocation(),Carrier*Rest);
     }
+    PalmCabin::Roll(Wheel);
     const auto Light=[Body](int32 Index,const FLinearColor& Signal)
     {
         const int32 Slot=Body->GetMaterialIndex(Label(Index));

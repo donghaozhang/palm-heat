@@ -4,7 +4,7 @@ By default write only Shop_zh.jpg. Pass --base to regenerate the three underlyin
 All lettering is set in Noto Sans SC, Noto Serif SC, Inter and
 Dancing Script, which are under the SIL Open Font License 1.1 and not in the repository; docs/shop-depth.zh.md says which files.
 Shop_zh.jpg holds the cards, hours and names once more, in two languages; the game lays them over the picture (palm.ShopDepth.Stock), which stays as it was itself.
-The wood is a CC0 scan of Poly Haven that the repository has already (docs/coast-surfaces.zh.md); all else is drawn here."""
+The wood is a CC0 scan of Poly Haven that the repository has already (docs/coast-surfaces.zh.md); the original record sleeves are stored alongside this tool in sleeves.png. All other graphics are drawn here."""
 import sys, math, pathlib, numpy as np
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
 if len(sys.argv) not in (4, 5) or (len(sys.argv) == 5 and sys.argv[4] != '--base'):
@@ -233,18 +233,18 @@ text(x+256, y+108, 'Fern & Tide', 100, '2f5a34', 'scr', wide=330); text(x+256, y
 x, y = name(1536, 1536, 'e9b44c'); text(x+256, y+106, 'Crumb Harbor', 104, '5a2a14', 'bru', wide=450); box(x+66, y+166, 380, 5, 'fff1d6'); text(x+256, y+208, 'BREAD  &  CAKES', 40, '5a2a14', 'futb')
 x, y = name(1536, 1792, '16233f'); [poly([(x+k*34-40, y+256), (x+k*34-23, y+256), (x+k*34+17, y+226), (x+k*34, y+226)], ('c93a34', 'f4f1e8')[k % 2]) for k in range(18)]; [poly([(x+k*34-40, y+30), (x+k*34-23, y+30), (x+k*34+17, y), (x+k*34, y)], ('c93a34', 'f4f1e8')[k % 2]) for k in range(18)]
 text(x+256, y+104, "CAPTAIN'S CUT", 84, 'f4f1e8', 'futb', wide=450); text(x+256, y+182, 'BARBER', 54, 'e9b44c', 'cop')
-for i, (a, b, c_, t) in enumerate((('f2b33d', 'c93a34', '3a2417', 'SUN COMBO'), ('1f6f78', 'f6d86b', 'f4f1e8', 'NIGHT TIDE'), ('e58fa8', '5b4a8a', 'fff1d6', 'PINK MOTEL'), ('f4f1e8', '1d1a19', 'c93a34', 'TWO TONE'), ('22456f', '9fd8cf', 'f08a4b', 'LOW WATER'), ('c93a34', 'f4f1e8', 'f2b33d', 'RED CAR'), ('3f7d4e', 'f0c9b4', '1d1a19', 'PALMISTRY'), ('5b4a8a', 'f08a4b', 'f6d86b', 'LATE SHOW'))):
-    x, y = 768+i*128, 1408; box(x, y, 128, 128, a); m = i % 4
-    if m == 0: disc(x+64, y+62, 34, b); [box(x+16, y+66+k*9, 96, 3+k, a) for k in range(4)]
-    if m == 1: [disc(x+64, y+60, 42-k*10, (b, a)[k % 2]) for k in range(4)]
-    if m == 2: poly([(x, y+92), (x, y+58), (x+52, y+26), (x+84, y+58), (x+128, y+34), (x+128, y+92)], b); disc(x+94, y+26, 12, c_)
-    if m == 3: [box(x+12+k*22, y+18+(k*37) % 34, 14, 72-(k*37) % 34, (b, c_)[k % 2]) for k in range(5)]
-    text(x+64, y+111, t, 19, c_, 'futb', wide=112)
 x, y = 1792, 960; box(x, y, 256, 192, 'a9a6a0')                     # stripes for a pole with a light in it, so they are painted darker than they look
 for k in range(-2, 9): poly([(x, y+k*64-0), (x+64, y+k*64-64), (x+64, y+k*64-42), (x, y+k*64+22)], 'a82c28') if k < 4 else None; poly([(x, y+k*64+32), (x+64, y+k*64-32), (x+64, y+k*64-12), (x, y+k*64+52)], '22456f') if k < 4 else None
 box(x+64, y-0, 64, 192, 'f4f1e8'); [box(x+64+k*16, y, 8, 192, 'e79a8f') for k in range(4)]; [box(x+64, y+k*16, 64, 8, 'e79a8f') for k in range(12)]; [box(x+64+k*16, y+j*16, 8, 8, 'c93a34') for k in range(4) for j in range(12)]
 box(x+128, y, 128, 192, '16233f'); [text(x+142, y+44+k*42, a, 21, 'f4f1e8', 'fut', 'lm') or text(x+242, y+44+k*42, b, 24, 'e9b44c', 'futb', 'rm') for k, (a, b) in enumerate((('CUT', '8'), ('SHAVE', '5'), ('BEARD', '4'), ('BOYS', '6')))]
 done = np.asarray(img.resize((S, S), Image.LANCZOS), np.float32)/255; col[512:] = done[512:]
+# The eight covers share one row with the same UVs on walls, bins and window stands.
+# Insert at native resolution after supersampling so the sleeve edges stay independent.
+if BASE:
+    with Image.open(pathlib.Path(__file__).with_name('sleeves.png')) as sleeves:
+        if sleeves.mode != 'RGB' or sleeves.size != (1024, 128):
+            raise ValueError('sleeves.png must contain eight 128 × 128 RGB covers in a single row')
+        col[1408:1536, 768:1792] = np.asarray(sleeves, np.float32) / 255
 # Paper is dull, a lacquered board less so.
 arm[512:768, 256:2048] = (1, .62, 0); arm[768:1152] = (1, .72, 0); arm[1152:1792] = (1, .5, 0); arm[1792:2048, :512] = (1, .16, 0); arm[1792:2048, 512:] = (1, .8, 0); arm[896:960, 1792:2048] = (1, .3, 1); arm[768:896, 1792:2048] = (1, .35, 0)
 arm[960:1152, 1792:1856] = (1, .2, 0)

@@ -115,10 +115,17 @@ public:
         Feed();
     }
 
+    /** The game ends: from now on a slow disk is given three minutes for all the films that are left. From any thread. */
+    void Leaves() { LeavesAt = FPlatformTime::Seconds(); }
+
     FPalmFilmDone Finish()
     {
         bool bEnded[2] = { false, false };
-        for (const double Began = FPlatformTime::Seconds(); bGood && !(bEnded[0] && bEnded[1]) && FPlatformTime::Seconds() - Began < 60.;)
+        // A busy disk takes minutes over one film, and the longest of the tests' may need a quarter of an hour. One that is stuck for good must not keep the file open for ever,
+        // nor the game when it wants to end. PalmPlaytest waits for two of these: change them together.
+        const double Began = FPlatformTime::Seconds();
+        const auto InTime = [this, Began]() { const double Now = FPlatformTime::Seconds(), Left = LeavesAt.load(); return Now - Began < 1500. && (Left <= 0. || Now - Left < 180.); };
+        while (bGood && !(bEnded[0] && bEnded[1]) && InTime())
         {
             Feed();
             for (int32 Which = 0; Which < 2; ++Which)
@@ -129,19 +136,26 @@ public:
             }
             FPlatformProcess::Sleep(.002f);
         }
+        if (bGood && !(bEnded[0] && bEnded[1])) Complain(TEXT("take all of it in time"));
         if (bGood)
         {
             dispatch_semaphore_t Written = dispatch_semaphore_create(0);
             [Writer finishWritingWithCompletionHandler:^{ dispatch_semaphore_signal(Written); }];
-            dispatch_semaphore_wait(Written, dispatch_time(DISPATCH_TIME_NOW, 120 * NSEC_PER_SEC));
+            bool bWritten = false;
+            do bWritten = dispatch_semaphore_wait(Written, dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC)) == 0; while (!bWritten && InTime());
             dispatch_release(Written);
-            if (Writer.status != AVAssetWriterStatusCompleted) Complain(TEXT("finish"));
+            if (!bWritten) Complain(TEXT("finish in time"));
+            else if (Writer.status != AVAssetWriterStatusCompleted) Complain(TEXT("finish"));
         }
         FPalmFilmDone Out;
         Out.Path = Path; Out.Seconds = To - From; Out.Pictures = Pictures; Out.bSound = Inputs[1] != nil;
         Out.bWell = bGood && IFileManager::Get().Move(*Path, *Part, true, true);
         Out.Megabytes = IFileManager::Get().FileSize(*Path) / 1048576.f;
-        if (!Out.bWell) IFileManager::Get().Delete(*Part, false, true, true);
+        if (!Out.bWell)
+        {
+            IFileManager::Get().Delete(*Part, false, true, true);
+            UE_LOG(LogPalmFilm, Error, TEXT("PALM_FILM lost %s"), *Path);      // here and not only by whoever asked: when the game ends nobody asks any more
+        }
         for (int32 Which = 0; Which < 2; ++Which)
         {
             for (CMSampleBufferRef Sample : Waiting[Which]) CFRelease(Sample);
@@ -178,6 +192,7 @@ private:
     }
 
     const double Zero;
+    std::atomic<double> LeavesAt{0.};
     FString Path, Part;
     AVAssetWriter* Writer = nil;
     AVAssetWriterInput* Inputs[2] = { nil, nil };
@@ -249,6 +264,7 @@ public:
         dispatch_sync(Line, ^{});
         if (Session) VTCompressionSessionCompleteFrames(Session, kCMTimeInvalid);
         Close();
+        File.Leaves();
         dispatch_sync(Line, ^{ Forget(); });
         dispatch_sync(Files, ^{});
         if (Session) { VTCompressionSessionInvalidate(Session); CFRelease(Session); }

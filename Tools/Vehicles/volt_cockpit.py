@@ -17,7 +17,7 @@ def wheel(t):
         ring=c+yy[:,None]*Y+zz[:,None]*up
     elif t.su:
         phi=np.linspace(0,math.tau,81)
-        ring=c+r*np.cos(phi[:,None])*Y+np.maximum(-r*.865,r*np.sin(phi[:,None]))*up
+        ring=c+r*np.cos(phi[:,None])*Y+np.maximum(-r*.803,r*np.sin(phi[:,None]))*up
     else:
         # Open yoke. Round the top return behind each grip instead of
         # decapitating an ordinary round wheel.
@@ -29,6 +29,18 @@ def wheel(t):
     closed=t.su or t.truck
     t.tube(FLOCK,ring,1.91 if closed else 2.11,11,loop=closed,caps=not closed,axis=down)
     t.tube(GRAPHITE,ring-down*1.881,.128,5,loop=closed,axis=down,lod=1)
+    # Short twin-needle seams on the driver-facing edge of the trimmed
+    # rim. The inside of the turn is kept free for thumb rests.
+    ribbon=np.asarray(ring)
+    sizes=np.linalg.norm(np.diff(ribbon,axis=0),axis=1)
+    walk=np.r_[0.,np.cumsum(sizes)]
+    def sample(a):
+        return np.array([np.interp(a,walk,v) for v in ribbon.T])
+    for d in np.arange(.93,walk[-1]-.91,1.32):
+        a=sample(d);b=sample(d+.63)
+        out=norm(np.cross(down,b-a))
+        center=down*(1.819 if closed else 1.984)
+        t.rod(GRAPHITE,a-center-out*.38,b-center-out*.22,.086,4,lod=0)
     for s in (-1.,1.):
         t.ellipsoid(FLOCK,p(.14,s*(r-.98),3.2),(1.99,2.07,3.09),frame=frame,n=14,h=6,lod=1)
         arm=np.array([p(.3,s*5.,-2.),p(.31,s*9.3,-1.34),p(.32,s*13.3,-.94),p(.36,s*(r-.15),.27)])

@@ -10,6 +10,11 @@ TAutoConsoleVariable<int32> CVarLampPlaces(TEXT("palm.LampPlaces"), 1,
 
 // The middle of what shines, weighed by the pictures of the lit lamps on each body. A body with two head lamps a side has the outer one here: only that one burns.
 const FPalmLampPlaces GLampPlaces[] = {
+    // Electric models use the lower dipped projectors, the outboard
+    // running lights and the end segments of the rear signal lenses.
+    {TEXT("old:Cybertruck"), {279.3, 80., 64.56}, {-280.4, 85.8, 122.5}, {279.15, 90.22, 64.38}, {-280.4, 90.2, 120.2}},
+    {TEXT("old:SU7"), {229.1, 81.2, 64.7}, {-236.9, 71.9, 81.5}, {213.7, 92.1, 71.9}, {-229.5, 86., 82.2}},
+    {TEXT("old:ModelS"), {239.6, 74., 63.7}, {-239.1, 73.9, 75.6}, {228.4, 87.9, 72.}, {-231.4, 85.9, 75.9}},
     // The three swept noses sit well behind the bumper. Anchor the coronas to
     // an actual outer projector and the brake flash to the raised rear lens.
     // Calima's stop lamps are in the upper glass lip, well forward of

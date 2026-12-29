@@ -36,7 +36,7 @@ private:
     // A stone of the kerb of the map: the back of its middle, the way to the road, half its length, how far behind it the pavement ends.
     struct FStone { FVector At, Road; float Half = 0.f, Back = 0.f; int8 Lawn = -1; };
     struct FWish { uint32 Key = 0; int32 Picture = 0; FTransform Place; float Fade = 0.f, TileU = 0.f, TileV = 0.f; double Away = 0.; };
-    struct FSlot { uint32 Key = 0; float Set = -2.f, Fade = 0.f; };
+    struct FSlot { uint32 Key = 0; float Set = -2.f, Fade = 0.f; int32 Picture = 0; bool bCut = false; };
     struct FPool { TArray<FSlot> Slots; int32 First = 0; };
 
     bool Begin(UWorld& World);
@@ -46,6 +46,7 @@ private:
     void Choose(const FVector& Eye);
     void Put(EPart Part, TArray<FWish>& Wishes);
     void Relief(bool bOurs);
+    void Under(float Wet);
     void Clear(const TCHAR* Why);
 
     UPROPERTY(Transient) TObjectPtr<AActor> Holder;
@@ -56,6 +57,19 @@ private:
     UPROPERTY(Transient) TArray<TObjectPtr<UDecalComponent>> Decals;
     UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> Looks;
     UPROPERTY(Transient) TMap<TObjectPtr<UMaterialInterface>, TObjectPtr<UMaterialInstanceDynamic>> Deeper;     // the pavement's own paint with deeper joints
+    // In the rain: an old crack that goes on under newer asphalt, in two pictures, what is beside that and what is under it.
+    struct FHalves;
+    static constexpr int32 Cuts = 8;
+    struct FCut { uint32 Key = 0; double Used = 0.; };
+    FCut Cut[Cuts];
+    UPROPERTY(Transient) TArray<TObjectPtr<UTexture2D>> Outer;
+    UPROPERTY(Transient) TArray<TObjectPtr<UTexture2D>> Inner;
+    UPROPERTY(Transient) TArray<TObjectPtr<UDecalComponent>> Beneath;
+    UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> BeneathLooks;
+    TSharedPtr<const PalmPicture::FSizes, ESPMode::ThreadSafe> Whole[4];        // the marks as they are, all but the oil
+    TSharedPtr<FHalves, ESPMode::ThreadSafe> Halving;
+    TMap<uint32, int32> Bare;                 // those that lie clear of it, and what had been painted when that was asked
+    bool bUnder = false;
     struct FWalk { TWeakObjectPtr<UStaticMeshComponent> Part; int32 Slot = 0; TWeakObjectPtr<UMaterialInterface> Was; TWeakObjectPtr<UMaterialInstanceDynamic> Ours; };
     TArray<FWalk> Walks;
     TArray<FStone> Stones;

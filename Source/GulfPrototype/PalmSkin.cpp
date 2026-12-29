@@ -191,6 +191,35 @@ int32 PalmPlaceOf(const USkeletalMesh& Mesh, uint32 Triangles)
     return INDEX_NONE;
 }
 
+// Two rows of topstitching follow the back yoke on the player's cotton shirt.
+// Work on the cloth before its mip chain is made: the holes soften into a seam
+// when the camera pulls back. The yoke on this atlas runs just above the main back panel.
+void PalmStitchYoke(TArray<FColor>& Cloth, int32 Width, int32 Height)
+{
+    if (Width != 2048 || Height != 2048 || Cloth.Num() != Width * Height) return;
+    for (int32 X = 692; X < 1354; ++X)
+    {
+        const float Edge = FMath::SmoothStep(0.f, 25.f, float(FMath::Min(X - 692, 1354 - X)));
+        const float Curve = 1412.5f + .000234f * FMath::Square(X - 1039.f);
+        for (int32 Row = 0; Row < 2; ++Row)
+        {
+            const float D = Curve - (Row ? 10.f : 4.f);
+            const float Phase = FMath::Abs(FMath::Frac((X + Row * 3.f) / 6.5f) - .5f) * 2.f;
+            const float Hole = FMath::SmoothStep(.51f, .96f, Phase);
+            for (int32 Y = int32(D) - 2; Y <= int32(D) + 3; ++Y)
+            {
+                const float Dist = FMath::Abs(Y - D);
+                const float Thread = 1.f - FMath::SmoothStep(.25f, 1.25f, Dist);
+                const float Press = 1.f - FMath::SmoothStep(.70f, 2.8f, Dist);
+                const float Gain = Edge * ((14.f - 21.f * Hole) * Thread - (6.f + 12.f * Hole) * Press);
+                FColor& Dot = Cloth[Y * Width + X];
+                const auto Shift = [Gain](uint8 C) { return uint8(FMath::Clamp(FMath::RoundToInt(C + Gain), 0, 255)); };
+                Dot = FColor(Shift(Dot.R), Shift(Dot.G), Shift(Dot.B), Dot.A);
+            }
+        }
+    }
+}
+
 struct FPalmClothKind { const TCHAR* Word; float Rough, Slope, Shine, SoakedRough, SoakedDark, Fuzz, Weave; };
 // By the word in the name of the paint, the first that fits. Rough: against the figure's own; Slope: how deep folds and weave are; Shine: 0.5 is any smooth thing.
 // Fuzz: how much of it is down that glows against the light, 0 for what has none; Weave: how deep the threads are, seen from a step away.
@@ -312,7 +341,11 @@ void UPalmSkin::Ask()
         {
             PalmPaint::Wash(Dots, W, H, bFine ? 0.f : .12f);        // the clouds in it looked as if he had never washed it
             // In the small of his back, right above the belt, the picture has crumples as dark as soot. In the sun they were brown stains, and there one looks all day.
-            if (bFine) PalmPaint::Clean(Dots, W, H, .33f, .69f, .90f);
+            if (bFine)
+            {
+                PalmPaint::Clean(Dots, W, H, .33f, .69f, .90f);
+                PalmStitchYoke(Dots, W, H);
+            }
             PalmPicture::Shrink(MoveTemp(Dots), W, H, PalmPicture::EUse::Colour, Into->Shirt);
         }
         Into->Ms = (FPlatformTime::Seconds() - From) * 1000.;
@@ -618,7 +651,7 @@ void UPalmSkin::Do(FPalmSkinBody& Body)
                 UTexture* const Surface = PalmPictureOf(Is, TEXT("SurfaceMap"));
                 // The player's shirt has a picture and a colour of its own, from ApplyPreset. It gets both here, and not from what hangs there: that is gone as soon as he was
                 // another figure and is himself again. The same picture, but washed and with its smaller ones.
-                if (bHero && Shirt && Name.StartsWith(TEXT("MI_Shirt_Classic_Blue"))) { Colour = Shirt; Tint = bFine ? FLinearColor(1.15f, 1.19f, 1.23f) : FLinearColor(1.35f, 1.40f, 1.45f); }
+                if (bHero && Shirt && Name.StartsWith(TEXT("MI_Shirt_Classic_Blue"))) { Colour = Shirt; Tint = bFine ? FLinearColor(1.10f, 1.14f, 1.18f) : FLinearColor(1.35f, 1.40f, 1.45f); }
                 // The black wool gave back half a part in a hundred: in the dark it was a hole in the picture, and no light behind him found an edge on it. Real wool gives back three, but beside
                 // his white shirt in the sun that was a pair of grey slacks. In between it is black by day and has a crease and an edge at night.
                 const bool bHides = CVarPalmSkinLeather.GetValueOnGameThread() != 0, bShoe = bHides && PalmShoeAt(*Mesh, Slot), bWool = bFine && !bShoe && Name.Contains(TEXT("pants_classic"));
@@ -635,12 +668,14 @@ void UPalmSkin::Do(FPalmSkinBody& Body)
                 if (bWoven)
                 {
                     Ours->SetScalarParameterValue(TEXT("FuzzAmount"), Stuff->Fuzz);
-                    Ours->SetScalarParameterValue(TEXT("Weave"), Stuff->Weave);
+                    // More distinct threads on the player's pressed cotton, a softer nap on wool.
+                    const float WeaveDepth = Colour == Shirt ? .24f : bWool ? .135f : Stuff->Weave;
+                    Ours->SetScalarParameterValue(TEXT("Weave"), WeaveDepth);
                     if (bWool) Ours->SetVectorParameterValue(TEXT("Fuzz"), FLinearColor(.085f, .085f, .09f));
                 }
                 if (bFine && Colour == Shirt)
                 {
-                    Ours->SetScalarParameterValue(TEXT("AOStrength"), .55f);       // the shade painted for it is broad as well, and grey on white
+                    Ours->SetScalarParameterValue(TEXT("AOStrength"), .62f);       // the shade painted for it is broad as well, and grey on white
                     // The crumples above his belt are in the other two pictures as well, and look at the ground: they were lit by the red pavement alone. There the cloth is pressed.
                     Ours->SetVectorParameterValue(TEXT("PressAt"), FLinearColor(.33f, .69f, .915f));
                     Ours->SetScalarParameterValue(TEXT("Press"), .85f);

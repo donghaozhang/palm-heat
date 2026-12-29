@@ -3,8 +3,36 @@
 #include "CoreMinimal.h"
 
 class APalmVehicle;
+class UMaterialInstanceDynamic;
 class UStaticMeshComponent;
+class UTexture;
 struct FPalmPackRow;
+
+// The finer surfaces of the cars: deeper metallic paint, rubber with ribs and dust, tinted panes with a black border, hide and carbon that take the light as they should.
+// Every material keeps its old values beside the new ones, so palm.CarSurface goes from one to the other at once; nothing is done from picture to picture.
+class FPalmCarSurface
+{
+public:
+    static bool IsOn();
+
+    /** What it has at this moment are its old values. Null: nothing happens. */
+    explicit FPalmCarSurface(UMaterialInstanceDynamic* Of);
+    /** Keeps them and puts on those that the switch asks for. */
+    ~FPalmCarSurface();
+    FPalmCarSurface(const FPalmCarSurface&) = delete;
+    FPalmCarSurface& operator=(const FPalmCarSurface&) = delete;
+
+    FPalmCarSurface& Number(const TCHAR* Name, float New);
+    /** Parts: how many of the four are ours, from the first; the rest belongs to the weather and stays what it is. */
+    FPalmCarSurface& Colour(const TCHAR* Name, const FLinearColor& New, int32 Parts = 4);
+    FPalmCarSurface& Picture(const TCHAR* Name, UTexture* New);
+
+    /** So much of the new value of a colour is left, 0 to 1: the rain. The switch still finds its way back. */
+    static void Dim(UMaterialInstanceDynamic* Of, const TCHAR* Name, float Share);
+
+private:
+    int32 Index = INDEX_NONE;
+};
 
 // No two cars of the traffic alike: a colour, how old the paint is, now and then a door from another car, luggage on the tail and a bar before the grille.
 // All by the number of the car, so a street looks the same in every session. Done once, while the cars are made. palm.CarPaint 0: as from the factory.

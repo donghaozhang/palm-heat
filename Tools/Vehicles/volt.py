@@ -5,6 +5,7 @@ import argparse
 from pathlib import Path
 import hashlib
 import json
+import math
 import struct
 import zlib
 import numpy as np
@@ -18,9 +19,15 @@ def maps(t):
     rng=np.random.default_rng(440)
     y,x=np.mgrid[:256,:256]
     grain=rng.normal(size=x.shape)
-    hide=np.clip(229+grain*9+np.sin(.124*x+.25*y)*3,153,255)
-    hide-=((x%23-11)**2+(y%17-8)**2<5)*64.
-    cloth=np.clip(185+grain*11.+np.cos(x*1.3)*13+np.cos(y*1.4)*12.,120,248)
+    # Full grain upholstery. Small creases and pores belong to the leather.
+    # The regular ventilation pattern belongs only to the centre insert.
+    ripple=rng.normal(0.,1.,(64,64))
+    from PIL import Image
+    base=np.array(Image.fromarray(ripple.astype('f4')).resize((256,256),Image.Resampling.BICUBIC))
+    hide=np.clip(236.+grain*5.1+base*2.48-np.exp(-(base/.22)**2)*4.03,181,254)
+    fabric=198.+grain*5.3+np.sin(x*math.pi/2.)*3.2+np.cos(y*math.pi/2.)*2.6
+    cell=((x+4*(y//8%2))%8-4.)**2+(y%8-4.)**2
+    cloth=np.clip(fabric-66.*np.exp(-cell/1.34)+4.4*np.exp(-((cell-5.)/3.)**2),93,246)
     tyre=np.clip(219+grain*8,145,249)
     marks=(np.abs((y+.72*abs(x%64-32))%31-15)<1.87)
     tyre*=np.where(marks,.79,1.)
@@ -31,7 +38,7 @@ def maps(t):
         n=np.stack([-sx*k,sy*k,np.ones_like(sy)],axis=-1)
         return np.uint8(np.rint((1.+n/np.linalg.norm(n,axis=-1,keepdims=True))*127.5))
     return [display(t,False),display(t,True),np.full((8,8,3),255,np.uint8),flat(hide),flat(cloth),flat(tyre),
-            normals(hide,1.72),normals(cloth,.71),normals(tyre,1.02),normals(brushed,.58)]
+            normals(hide,.99),normals(cloth,1.26),normals(tyre,1.02),normals(brushed,.58)]
 
 def finishes(t):
     # RGB is in linear space. Slot 28 is never baked into the screen bitmap.
@@ -44,13 +51,13 @@ def finishes(t):
         2:finish((.215,.248,.277),.27,.83,2,9),
         3:finish(p,.48,.03,3,6),
         4:finish((.037,.038,.044),.79,.0,4,7),
-        5:finish((.040,.041,.044) if t.truck else (.034,.035,.039),.687,0.,5,8),
+        5:finish((.024,.025,.028) if t.truck else (.034,.035,.039),.687,0.,5,8),
         6:finish((.776,.791,.805),.258 if t.su else .165,.78 if t.su else .95),
         7:finish((.023,.026,.031) if t.truck else (.033,.036,.042),.473 if t.truck else .347,.125 if t.truck else .42),
-        8:finish(tuple(q*.70 for q in p),.69,.0,4,7),
+        8:finish(tuple(q*.96 for q in p),.53,.0,4,7),
         9:finish((.98,.98,.98),.29,0.,0,255,(.008,.014,.024)),
         10:finish((.006,.007,.011),.203,.38),
-        11:finish(t.color,.247 if t.truck else .192,.887 if t.truck else .41 if t.su else .28,2,9 if t.truck else 255),
+        11:finish(t.color,.207 if t.truck else .192,.924 if t.truck else .41 if t.su else .28,2,9 if t.truck else 255),
         12:finish((.62,.73,.875),.22,.64,glow=(.124,.17,.29)),
         13:finish((.119,.0009,.002) if t.truck else (.185,.0009,.003),.21,.35,glow=(.016 if t.truck else .062,.00047,.0003)),
         14:finish((.54,.70,.86),.19,.22,glow=(.445,.571,.72)),
@@ -60,7 +67,8 @@ def finishes(t):
         18:finish((.004,.005,.006),.645),
         19:finish(t.luminous,.39,.12,glow=tuple(v*.32 for v in t.luminous)),
         20:finish((.89,.95,.99),.31,.0,1,255,(.007,.012,.02)),
-        21:finish((.054,.06,.068) if t.truck else ((.178,.185,.211) if t.su else (.089,.097,.112)),.297,.74),
+        21:finish((.073,.079,.089) if t.truck else ((.178,.185,.211) if t.su else (.089,.097,.112)),.297,.74),
+        22:finish((.007,.015,.019),.063),
         28:finish((.035,.041,.05),.32,.0)
     }
 

@@ -40,10 +40,14 @@ void Fit(UPoseableMeshComponent* Rider, FTransform& Root, float Side, float Phas
     const FVector HipA=Mark(TEXT("pelvis"),false).GetLocation(), HipB=Mark(TEXT("pelvis"),true).GetLocation();
     const bool Cross = Side * HipB.Y < 0.;
     const auto Here = [Side](double X, double Y, double Z) { return FVector(X,Side*Y,Z); };
+    // From the passenger side, carry the pelvis above the centre tunnel
+    // until both knees clear it. Lower onto the bolsters after crossing.
     const FMark Hips[] = {
         {.10, HipA}, {.26, Here(-34.,146.,94.)}, {.40, Here(-16.,120.,56.)},
         {.51, Here(-8.,90.,42.)}, {.63, Here(-8.,55.,35.)},
-        {.72, Cross ? Here(-10.,31.,38.) : HipB}, {.82, Cross ? Here(-10.,-10.,39.) : HipB}, {.93,HipB}
+        {.72, Cross ? Here(-10.,30.,45.) : Here(-9.,37.,28.)},
+        {.785, Cross ? Here(-10.,0.,45.) : HipB}, {.842, Cross ? Here(-10.,-23.,43.5) : HipB},
+        {.89, Cross ? Here(-9.,-34.,31.) : HipB}, {.94,HipB}
     };
     Root.AddToTranslation(Follow(Hips, Phase) - Point(TEXT("pelvis")));
     Rider->SetRelativeTransform(Root);
@@ -69,10 +73,10 @@ void Fit(UPoseableMeshComponent* Rider, FTransform& Root, float Side, float Phas
     if (Cross)
     {
         // Stay under the roof while taking weight off the seat to clear the console.
-        const double Low = Ramp(Phase,.55f,.725f)*(1.f-Ramp(Phase,.82f,.97f));
+        const double Low = Ramp(Phase,.581f,.76f)*(1.f-Ramp(Phase,.834f,.967f));
         FTransform T = Rider->GetBoneTransformByName(TEXT("spine_01"),LocalSpace);
-        const FVector Axis = Root.InverseTransformVectorNoScale(FVector(.39,1.,0.)).GetSafeNormal();
-        T.SetRotation(FQuat(Axis,FMath::DegreesToRadians(36.*Low))*T.GetRotation());
+        const FVector Axis = Root.InverseTransformVectorNoScale(FVector(-.2,1.,0.)).GetSafeNormal();
+        T.SetRotation(FQuat(Axis,FMath::DegreesToRadians(43.*Low))*T.GetRotation());
         Rider->SetBoneTransformByName(TEXT("spine_01"),T,LocalSpace);
     }
 
@@ -86,12 +90,17 @@ void Fit(UPoseableMeshComponent* Rider, FTransform& Root, float Side, float Phas
         const FVector A=Start.GetLocation(), B=End.GetLocation();
         const FMark First[] = {
             {.13,A}, {.26,Here(-15.,125.,44.)}, {.38,Here(13.,91.,46.)}, {.48,Here(22.,65.,36.)},
-            {.61,Here(35.,37.,28.5)}, {.725,Cross ? Here(46.,12.,29.) : B}, {.825,Cross ? Here(43.,-43.,27.5) : B}, {.91,B}
+            {.61, Cross ? Here(35.,37.,28.5) : Here(28.6,38.,29.4)},
+            {.70, Cross ? Here(52.,19.,33.1) : Here(50.3,24.3,28.)},
+            {Cross ? .734 : .75, Cross ? Here(46.6,-9.7,33.1) : Here(59.,30.,27.5)},
+            {.822, Cross ? Here(32.9,-46.,28.) : B}, {.915,B}
         };
         const FMark Last[] = {
             {.26, A}, {.39,Here(-10.,149.,33.)}, {.49,Here(11.,131.,39.)},
             {.59,Here(20.,99.,46.)}, {.69,Here(25.,71.,41.)},
-            {.748,Cross ? Here(37.,36.,30.5) : Here(43.,58.,29.5)}, {.84,Cross ? Here(46.,-1.,29.) : B}, {.954,B}
+            {.748,Cross ? Here(37.,36.,30.5) : Here(43.,58.,29.5)},
+            {.81, Cross ? Here(52.,14.,32.) : B}, {.857, Cross ? Here(55.,-12.,32.) : B},
+            {.913, Cross ? Here(57.,-28.,27.) : B}, {.96,B}
         };
         const FName Shoulder = Left ? TEXT("upperarm_l") : TEXT("upperarm_r");
         const FName Elbow = Left ? TEXT("lowerarm_l") : TEXT("lowerarm_r");
@@ -111,7 +120,7 @@ void Fit(UPoseableMeshComponent* Rider, FTransform& Root, float Side, float Phas
         const FMark Inside[] = {
             {0.,Here(-51.,143.,81.)}, {.16,Here(-42.,125.,78.)},
             {.30,Here(-9.,99.,72.)}, {.46,Here(20.,62.,65.)},
-            {.62,Here(16.,23.,63.)}, {.74,Cross ? Here(18.,3.,65.) : OnWheel},
+            {.62,Here(9.,23.,63.)}, {.74,Cross ? Here(18.,3.,65.) : OnWheel},
             {.85,Cross ? Here(17.,-51.,61.) : OnWheel}, {.95,OnWheel}
         };
         const float Touch = Ramp(Phase,.0f,Lead ? .081f : .043f)*(1.f-Ramp(Phase,.91f,.99f));
@@ -123,10 +132,17 @@ void Fit(UPoseableMeshComponent* Rider, FTransform& Root, float Side, float Phas
         if (Hold <= .001f) continue;
         const float In = Lead ? Ramp(Phase,.15f,.51f) : Ramp(Phase,.29f,.66f);
         FVector To = Lead ? Follow(First,Phase) : Follow(Last,Phase);
-        To.Z += .85 * Ramp(Phase,.69f,.76f)*(1.f-Ramp(Phase,.82f,.91f));
+        To.Z += (Cross ? 1. : 1.35) * Ramp(Phase,.58f,.64f)*(1.f-Ramp(Phase,.82f,.92f));
 
         const float Fan = Lead ? Ramp(Phase,.48f,.61f)*(1.f-Ramp(Phase,.825f,.93f)) : 0.f;
-        const FVector Pole = FVector(1. - .92*In - .38*Fan, (Left ? -1. : 1.)*(.58+(Cross ? .57 : .08)*Fan), .25 + .75*In);
+        // When crossing the console the lead ankle first tucks back,
+        // letting the shin pass below the wheel. Extend towards the pedals
+        // only after the knee has passed the lower rim.
+        const double Reach = Cross ? .16 : -.88;
+        const double Swing = Cross ? 1.13 : .06;
+        const double Tuck = Cross ? .70 * Ramp(Phase,.71f,.766f) * (1.f-Ramp(Phase,.805f,.86f)) : 0.;
+        const FVector Pole(1. - .92*In + Reach*Fan,
+            (Left ? -1. : 1.) * (.58 + Swing*Fan), .25 + .75*In - Tuck*Fan);
         const FQuat Prior = Rider->GetBoneTransformByName(Heel,LocalSpace).GetRotation();
         PlaceLimb(Rider,Thigh,Calf,Heel,To,Pole,Hold);
         FTransform Ankle = Rider->GetBoneTransformByName(Heel,LocalSpace);
@@ -135,7 +151,7 @@ void Fit(UPoseableMeshComponent* Rider, FTransform& Root, float Side, float Phas
         const FVector Tip = (Mark(Ball,true).GetLocation() - B).GetSafeNormal();
         const FVector Flat = FVector(Tip.X,Tip.Y,.12).GetSafeNormal();
         const float AnkleWeight = (Lead ? Ramp(Phase,.32f,.47f) : Ramp(Phase,.57f,.69f)) *
-            (1.f-Ramp(Phase,Cross ? .80f : .73f,.91f));
+            (1.f-Ramp(Phase,Cross ? .865f : .73f,.948f));
         const FQuat Clear = FQuat::Slerp(FQuat::Identity,FQuat::FindBetweenNormals(Tip,Flat),AnkleWeight);
         Ankle.SetRotation(FQuat::Slerp(Prior,Root.GetRotation().Inverse() * (Clear * HeelTurn),Hold));
         Rider->SetBoneTransformByName(Heel,Ankle,LocalSpace);

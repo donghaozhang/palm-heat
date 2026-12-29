@@ -1,0 +1,169 @@
+{
+  "enamel": "fd2edcce5e528c9cbb3c7d08a109ff1ffe4bd501d9ac02c82396467715d404e5",
+  "enamel_source": "Original fictional workshop signs generated using OpenAI image generation for Palm Heat. No scanned brand marks.",
+  "inputs": {
+    "Barrel_01/Barrel_01.bin": "fe8369c1ac796059b62a091c0db7367dc420aa2cee212672e48f991f4208da98",
+    "Barrel_01/Barrel_01_2k.gltf": "1b9f9774879a071146045bb0d3557b06a97f4f9c360e3c57664cfe723e1c55e9",
+    "Barrel_01/textures/Barrel_01_explosive_arm_2k.jpg": "3f6fdb68391e4369e551d90f8577b0899c30589b532ebd416e996170279cd852",
+    "Barrel_01/textures/Barrel_01_explosive_diff_2k.jpg": "09da9d519d87d34c0318da3bb293296071ce2e09c78415befe1157949a644b8b",
+    "Barrel_01/textures/Barrel_01_explosive_nor_gl_2k.jpg": "050d5dfcf86b37172708637d1c1939010dd1837ed503b7e5561b5b1e67cb0379",
+    "fire_alarm/fire_alarm.bin": "f65b6fe5ed53c248497fe833ac66d5b8c452e28db4b02b8d1b67109fcc2ce132",
+    "fire_alarm/fire_alarm_2k.gltf": "2f640122bc8575aad67f0dcf161a2938ae9d001b4b31153141876961f7a462fc",
+    "fire_alarm/textures/fire_alarm_arm_2k.jpg": "63b2614033bca70b193b18a0ffc006dfd59bc3302d38fff99c5f1a7c773b8f25",
+    "fire_alarm/textures/fire_alarm_diff_2k.jpg": "20dad1f8be81ed277417a49085768505eab2f6f7d9c59f526f37bbd4fd56609b",
+    "fire_alarm/textures/fire_alarm_nor_gl_2k.jpg": "12e02dd197db7da8136d73d5ed69123f3e84f92da1b7b7c490996b3cf44ecad6",
+    "industrial_storage_cart/industrial_storage_cart.bin": "ae46bc3aceda8234515054b3b4595db14e7eb72148100b5c2cafe1de7393410c",
+    "industrial_storage_cart/industrial_storage_cart_2k.gltf": "9c00d2b50fa901d99c36b00045d276324a9a0fdd1adb495bccee324338e4e0d2",
+    "industrial_storage_cart/textures/industrial_storage_cart_arm_2k.jpg": "a0d8a23a499314d3e5227620a3f6df45eaff4fb29b71908abea1beb260d741c2",
+    "industrial_storage_cart/textures/industrial_storage_cart_diff_2k.jpg": "5fe0db42ab40f00825451ec5462ac1e15640126f7d7d8abfb57fa840770d9f92",
+    "industrial_storage_cart/textures/industrial_storage_cart_nor_gl_2k.jpg": "2fd85dc7a89719368e69b259a365b6c2814a9034f28bae0e8f066186fe02b0ad",
+    "ladder_sectioned_01/ladder_sectioned_01.bin": "e5d5265fa87cec63bb60a5ec54b787235d257b4e6c45ab7edcc68e7cbb515206",
+    "ladder_sectioned_01/ladder_sectioned_01_2k.gltf": "1065b2b322f68bc4caa522311cf93502f3700debf4d0681439d571a53e3b41d9",
+    "ladder_sectioned_01/textures/ladder_sectioned_01_arm_2k.jpg": "741e28f6cd386f83a66c66453289ef99a6ddce71600a341ed58be3f6a1be76ee",
+    "ladder_sectioned_01/textures/ladder_sectioned_01_diff_2k.jpg": "9209687a4ff41ee950f63976d650035361330693bdd42cd3e9392be23f1ce4a0",
+    "ladder_sectioned_01/textures/ladder_sectioned_01_nor_gl_2k.jpg": "88726ca03a12aa567c92c13dcb96f6ed0dbc047ef1909b6a0379ed56aac5ceef",
+    "metal_tool_chest/metal_tool_chest.bin": "c2bde4e96af4aad171e57e00ff78f0aa9e3b603286a2c74cd6d7c2a20c487342",
+    "metal_tool_chest/metal_tool_chest_2k.gltf": "dda470438a6e81abd26b37a763a07e11f986c051d3ed55efb129030d2b633b02",
+    "metal_tool_chest/textures/metal_tool_chest_arm_2k.jpg": "8887f2f4a1e080294196918a29d6d8a7efa9fc164b9a9a502fcac412eb3de8f4",
+    "metal_tool_chest/textures/metal_tool_chest_diff_2k.jpg": "5f7a86356df60972a369734e8faeb955e2ff7f5914416059721cbfee3442d975",
+    "metal_tool_chest/textures/metal_tool_chest_nor_gl_2k.jpg": "9275d16e87fadd4d282b684e7dabe41cd139c15fae8257c7b43f2f8943e7e3b5",
+    "metal_toolbox/metal_toolbox.bin": "fe5551028e5b398c78c86911abf549010f83831c30b01593ca3eb3d8ba7ceae7",
+    "metal_toolbox/metal_toolbox_2k.gltf": "7fe287798282bb1085ffcc48d81d7eaecd54bfc6a1fadb1a56cb1493e188969f",
+    "metal_toolbox/textures/metal_toolbox_arm_2k.jpg": "a44b02d7a7d0e694cac55f74942d4a16246a74fbc9d5bdb551aded247c5ff623",
+    "metal_toolbox/textures/metal_toolbox_diff_2k.jpg": "ff84f51ac4c88c13407a591abd2111ed6210566b3528232c655806429e4e0b44",
+    "metal_toolbox/textures/metal_toolbox_nor_gl_2k.jpg": "e2eeb85716bd244973583dd74b7aec7a2aee1cde5d15d2f49a6a7c2b8cc60b0f",
+    "mounted_fluorescent_lights/mounted_fluorescent_lights.bin": "587851c1b4e09e4cf3438f3d8bb084d4591f6be3a7bb1b4324b84af97b3c5f03",
+    "mounted_fluorescent_lights/mounted_fluorescent_lights_2k.gltf": "4b103d87a23069802d033cdbafd16356715bdb42494c23f608f2f19d01dcb3ca",
+    "mounted_fluorescent_lights/textures/mounted_fluorescent_lights_arm_2k.jpg": "521e6afd5297234f4a23ea9c61506745c9b7c74f06510857636e863dd2ed7d32",
+    "mounted_fluorescent_lights/textures/mounted_fluorescent_lights_diff_2k.jpg": "b519a5b02cf7b220dff62b50862e98f5cfa15483158ca09845a75f73f828cfcd",
+    "mounted_fluorescent_lights/textures/mounted_fluorescent_lights_nor_gl_2k.jpg": "e64a97826f538b4136bcf37851b85e75d6864c3e3f1cc195bb2b93e200def731",
+    "old_military_crate/old_military_crate.bin": "80eb5ad690aaa6f4f401df0f8e323666bf8f3f9943c7cb703eb37002f5084ce1",
+    "old_military_crate/old_military_crate_2k.gltf": "ef7f99f44965ba06f96f9e3269dddd0f7f5e945f4b375d5693d5bb038074d1c5",
+    "old_military_crate/textures/old_military_crate_arm_2k.jpg": "9ebf54402762793d4b95165702be28c3579a9f2ed7a75865a8be3cd1931099dc",
+    "old_military_crate/textures/old_military_crate_diff_2k.jpg": "ebc666e42a5d276195f2589243e2c202f3cd166216c96e7d6a776feada85002d",
+    "old_military_crate/textures/old_military_crate_nor_gl_2k.jpg": "121a513b6d70be49f6ff17ddb0a04e8ff217f7a580ed93cacebae907e4907c98",
+    "plastic_crate_02/plastic_crate_02.bin": "f51696aa04643b5c1948da88be8ce1d4e92596ae4908b0132cd690f8fb8e0b63",
+    "plastic_crate_02/plastic_crate_02_2k.gltf": "08a7097a13c59aec70206d3e7ed6a0f924611814042c016534b4caef44f91b23",
+    "plastic_crate_02/textures/plastic_crate_02_arm_2k.jpg": "d245957a212217e1aaf0bb3130f3e0eee20332326c0661c864dd69e267b7b589",
+    "plastic_crate_02/textures/plastic_crate_02_diff_2k.jpg": "b994b677d3d91c2e40d02e9a38a3bd4a593138dc8325e5a047bb5766a2094c98",
+    "plastic_crate_02/textures/plastic_crate_02_nor_gl_2k.jpg": "6cec50295c73421eb6d170a5cc277d4cbf037715dfe098ab76206cd3e3df3da4",
+    "plastic_jerrycan/plastic_jerrycan.bin": "d60c292e0962baabb350b1107c1142e711765a9e76141a6fae52bdc36b24831f",
+    "plastic_jerrycan/plastic_jerrycan_2k.gltf": "2b1df4b1c860c8a2b1f73865dd7f2cba03ae313ae0a1c8905e105a2fc6956195",
+    "plastic_jerrycan/textures/plastic_jerrycan_arm_2k.jpg": "fcf4e5a1f85769c82de0713a42218edbb9c7116159c6b33056c6a5779bd6ea72",
+    "plastic_jerrycan/textures/plastic_jerrycan_diff_2k.jpg": "f28de5c3b2976aa4436e8ec2d858898622ab37e2dfb6aaf53d33e7f3b3abf3ec",
+    "plastic_jerrycan/textures/plastic_jerrycan_nor_gl_2k.jpg": "2f08cb1eefefff18239010379941e6832db860a1768632c1550b39ab560068b5",
+    "portable_generator/portable_generator.bin": "fb7dcfedec1331ad541569e4ca8d4157284b2164084b7fe5a97928d4abc0ea2d",
+    "portable_generator/portable_generator_2k.gltf": "a756386bac40d0377e39c80933567a0ccb313da5281bb361cf56e059c36e2286",
+    "portable_generator/textures/portable_generator_arm_2k.jpg": "8f2c0b3ff0366393b547680a712416de1cfd522b0178d3a2cfb7b61b7decb427",
+    "portable_generator/textures/portable_generator_diff_2k.jpg": "18321bec1851f5863fefee6e299af18629015701d8999e02c51560bb0581ae2e",
+    "portable_generator/textures/portable_generator_nor_gl_2k.jpg": "d98066fa97e59dacefd4878df5069b8f59e3e653a0f7e739545fcf400a93b680",
+    "power_box_01/power_box_01.bin": "b46efdf668ec2d4e04ff51604b5f1486caf20df632f442aab62601718058db05",
+    "power_box_01/power_box_01_2k.gltf": "c440e5e7f51cb148a5eb8d00f4d973f806817434a675168110cd2bb9cb0a7060",
+    "power_box_01/textures/power_box_01_arm_2k.jpg": "792a1e04f9ab4740cbde8a70c1b720f4e411afc42d1359b24ab6602ef52d1c33",
+    "power_box_01/textures/power_box_01_diff_2k.jpg": "045f04100a6a95bf6d43ea0989545b52008c84dd1d1d238ad0d7fa89789f8d0b",
+    "power_box_01/textures/power_box_01_nor_gl_2k.jpg": "fff3e5b9037375226c10e7625b2d7735029cdae4d926ddc90567e02de61420e0",
+    "steel_frame_shelves_01/steel_frame_shelves_01.bin": "306d7e72d12a5d3047b8a189f8d0add51075eaf7f51f935286fda4e1c16dd066",
+    "steel_frame_shelves_01/steel_frame_shelves_01_2k.gltf": "42c992b86966deace163e701fb45df82743d42716eefbedb533e550bcc879b6b",
+    "steel_frame_shelves_01/textures/steel_frame_shelves_01_arm_2k.jpg": "6aeca77df7c022bec768212cba95011ce4fc67555c5e039e22542db171492a4f",
+    "steel_frame_shelves_01/textures/steel_frame_shelves_01_diff_2k.jpg": "f13b689662757c99dce62503fa98baa54d5c8aec1597fce1ab7c5b8d5a77f721",
+    "steel_frame_shelves_01/textures/steel_frame_shelves_01_nor_gl_2k.jpg": "bb5db1bdc40938b7f949d773ffdf4c7d2d8319b285ab291173676114ddb91c7b",
+    "tool_cart/textures/tool_cart_arm_2k.jpg": "cdd42d9566d4bb5eb45b32276a6e7823769a8f7f24a81a11dbceabac30267d65",
+    "tool_cart/textures/tool_cart_diff_2k.jpg": "0906a849c3130027b49036f0f474bef74ba145eb95eb2f9c947739dc9522183a",
+    "tool_cart/textures/tool_cart_nor_gl_2k.jpg": "476067789444681a9c423d9940067eb72756a6b840db3a5a255ef25485c246d9",
+    "tool_cart/tool_cart.bin": "3962637a4faec733b10d9970bfeea6696a48b6fd361fda085cc3d122138f6aaa",
+    "tool_cart/tool_cart_2k.gltf": "c04540c26277493df6c467568df468b57e297844d0d8b6470d9ca3aa9a217d1a"
+  },
+  "license": "Model and scanned texture inputs only: CC0, https://polyhaven.com/license",
+  "models": {
+    "BayAlarm.phm": {
+      "author": "Slinc",
+      "key": "fire_alarm",
+      "url": "https://polyhaven.com/a/fire_alarm"
+    },
+    "BayBasket.phm": {
+      "author": "Fabi_G",
+      "key": "plastic_crate_02",
+      "url": "https://polyhaven.com/a/plastic_crate_02"
+    },
+    "BayCan.phm": {
+      "author": "Ulan Cabanilla",
+      "key": "plastic_jerrycan",
+      "url": "https://polyhaven.com/a/plastic_jerrycan"
+    },
+    "BayDolly.phm": {
+      "author": "Jule Bielitz",
+      "key": "industrial_storage_cart",
+      "url": "https://polyhaven.com/a/industrial_storage_cart"
+    },
+    "BayDrum.phm": {
+      "author": "Jorge Camacho",
+      "key": "Barrel_01",
+      "url": "https://polyhaven.com/a/Barrel_01"
+    },
+    "BayFieldBox.phm": {
+      "author": "Jack Mava",
+      "key": "old_military_crate",
+      "url": "https://polyhaven.com/a/old_military_crate"
+    },
+    "BayLadder.phm": {
+      "author": "MP",
+      "key": "ladder_sectioned_01",
+      "url": "https://polyhaven.com/a/ladder_sectioned_01"
+    },
+    "BayPower.phm": {
+      "author": "James Ray Cock",
+      "key": "portable_generator",
+      "url": "https://polyhaven.com/a/portable_generator"
+    },
+    "BayRack.phm": {
+      "author": "Poly Haven",
+      "key": "steel_frame_shelves_01",
+      "url": "https://polyhaven.com/a/steel_frame_shelves_01"
+    },
+    "BaySwitch.phm": {
+      "author": "Rico Cilliers, Yann Kervran",
+      "key": "power_box_01",
+      "url": "https://polyhaven.com/a/power_box_01"
+    },
+    "BayToolChest.phm": {
+      "author": "Yann Kervran, John Hutcheson",
+      "key": "metal_tool_chest",
+      "url": "https://polyhaven.com/a/metal_tool_chest"
+    },
+    "BayToolbox.phm": {
+      "author": "Mateusz Sadek",
+      "key": "metal_toolbox",
+      "url": "https://polyhaven.com/a/metal_toolbox"
+    },
+    "BayTrolley.phm": {
+      "author": "Savva Zakharov",
+      "key": "tool_cart",
+      "url": "https://polyhaven.com/a/tool_cart"
+    },
+    "BayTube.phm": {
+      "author": "Ulan Cabanilla",
+      "key": "mounted_fluorescent_lights",
+      "url": "https://polyhaven.com/a/mounted_fluorescent_lights"
+    }
+  },
+  "surfaces": {
+    "T_concrete_floor_worn_001_BaseColor.jpg": "e29b45cdcd6d02fae3c087c456196ffa750779a9b62e7071aa3831dc322a0cc4",
+    "T_concrete_floor_worn_001_NormalDX.jpg": "b2c2dfb210c08b3308eb03549f6c0cdb2d34523c2f1d384baa4cdb688222a219",
+    "T_concrete_floor_worn_001_Roughness.jpg": "b904992f0d75da2c41edf832bbb838622cca076f48f7913065a152c3b640690e",
+    "T_concrete_wall_004_BaseColor.jpg": "f0d2060e3ef503a6458ed94c92d059d794be38b56b3a3965e113922a5947ee39",
+    "T_concrete_wall_004_NormalDX.jpg": "e550d8e5a63768a8885cf8b4017d21db5f4e1dfd7d06b66990708f1852ec44f5",
+    "T_concrete_wall_004_Roughness.jpg": "491ee32fb2a941f627dfd9dc3c5f46da2c3b941a3ba1ac698aa2ea0b0bdec3b6",
+    "T_corrugated_iron_BaseColor.jpg": "d904c2f294c0c8f0f198e115517fcdd6fc3a314d28c10e69881eac2890f028df",
+    "T_corrugated_iron_NormalDX.jpg": "d235d5ea58469f18419a35581eeda3addb32b2fccdbe32dcb0cb8c9c95cb42fc",
+    "T_corrugated_iron_Roughness.jpg": "5da4c3d958657b404e1d5ab1284662fe2000fabc8025030c805a5e1906f2f2b2",
+    "rusty_metal_shutter_02_arm_1k.jpg": "36bc940df48344decfe38d8a7c5badacd69ac1f99f6722b92a1f0877cfcfecc6",
+    "rusty_metal_shutter_02_diff_1k.jpg": "dcf09367977398163ecf1686ec4d956e045f190f74a7c872f5f2b7bf4ab477b0",
+    "rusty_metal_shutter_02_nor_dx_1k.jpg": "7f4c750169ee3b05e3c3093e6419269095604f81e03442602c2f1f5d9c67d236"
+  },
+  "texture_urls": [
+    "https://polyhaven.com/a/concrete_floor_worn_001",
+    "https://polyhaven.com/a/concrete_wall_004",
+    "https://polyhaven.com/a/corrugated_iron",
+    "https://polyhaven.com/a/rusty_metal_shutter_02"
+  ]
+}

@@ -3,6 +3,7 @@
 // the material instances belong to the game thread. See Tools/Vehicles.
 #include "PalmCarSignals.h"
 #include "PalmCoachLine.h"
+#include "PalmSolanoCabin.h"
 #include "Misc/Crc.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
@@ -276,6 +277,7 @@ struct FCar
             const int32 Choice = FMath::Clamp(DetailLevel.GetValueOnGameThread(), 0, 2);
             if (Panel->GetForcedLodModel() != Choice) Panel->SetForcedLodModel(Choice);
         }
+        if (Index == 3 && Look.Pieces[0]) PalmSolanoCabin::Keep(*Look.Pieces[0], Look.bDented);
         const bool bPaint = PalmCarSkin::GCoat != 0;
         const bool bDetail = PalmCarSkin::GBody != 0 && PalmCarSkin::GShape != 0;
         for (int32 K = 0; K < 3; ++K)
@@ -376,6 +378,7 @@ struct FShop
             Kits[I].bValid = Kits[I].Read(I);
             UE_LOG(LogTemp, Display, TEXT("PALM_COACH load=%s ok=%d"), Finishes[I].Model, Kits[I].bValid);
         }
+        PalmSolanoCabin::Read();
     }
 
     void Meet(APalmVehicle& Car)

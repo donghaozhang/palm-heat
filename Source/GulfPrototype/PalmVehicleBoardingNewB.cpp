@@ -1819,6 +1819,16 @@ bool FPalmBoardNewB::Plan(APalmVehicle& Car)
         S.Palms[I] = {Way == 5 ? FVector(Body->Touch[2].X + .6, -4.5, Body->Touch[1].Z) : Body->Touch[Way], NbGrasps[Way].Along, NbGrasps[Way].Looks};
     }
     if (S.bOut && GPalmBoardWrist != 0) S.Palms[0].On += Body->Off;
+    // The Ronin has a deep pull and a raked window. The animation
+    // targets the knuckles, so leave volume for the curled fingers.
+    // On the way out the wrist turns and the palm leads at the edge.
+    if (S.bTouch && FCString::Strcmp(Body->Key, TEXT("pack:Muscle")) == 0)
+    {
+        S.Palms[0].On += S.bOut ? FVector(0., 1., 0.) : FVector(0., 3.65, .25);
+        S.Palms[1].On += S.bOut ? FVector(5.5, 1.3, 0.) : FVector(.9, .9, 0.);
+        S.Palms[2].On += S.bOut ? FVector(.7, -4.65, -1.2) : FVector(.7, -6.45, -1.6);
+        S.Palms[3].On += FVector(0., -4.25, 3.1);
+    }
     float FloorStance = FloorAt(Stance, 0.f);
     const float FloorSill = FloorAt(LastStep, 0.f);
 
@@ -2416,6 +2426,7 @@ void FPalmBoardNewB::Apply(APalmVehicle& Car, float Clock)
     const auto Model = [&](FName Name) { return Rider->GetRelativeTransform().TransformPosition(Rider->GetBoneLocationByName(Name, EBoneSpaces::ComponentSpace)); };
 
     const float LegWeight = S.IkLegs.At(T);
+    const bool bDeepTrim = S.bTouch && Car.PackRow && FCString::Strcmp(Car.PackRow->Body, TEXT("pack:Muscle")) == 0;
     const auto Sunk = [&](const FNbFoot& F, const FVector& Ankle)
     {
         // The car gives under him and comes up again, and he goes with it. A shoe that is on the street stays there.
@@ -2544,6 +2555,14 @@ void FPalmBoardNewB::Apply(APalmVehicle& Car, float Clock)
                 Ankle = Hip + Out + High * FMath::Max(Falls, .02 - FMath::Sqrt(FMath::Max(0., double(Most) * Most - Out.SizeSquared())));
                 if (Moves < 0.f) S.bAir[Leg] = true;
             }
+        }
+        // A planted heel rolls about the toe joint, slightly above the
+        // rubber tread. Keep the outside of the shoe on the slope as it bends.
+        if (bDeepTrim && S.Street.bOn && T < F.In1)
+        {
+            const float Roll = NbRamp(Bent[Leg], 0.f, 27.f);
+            const float Weight = NbRamp(T, 0.f, .12f) * (1.f - NbRamp(T, F.In0, F.In1));
+            Ankle += High * ((.19 + 1.04 * Roll) * Weight);
         }
         Shoe[Leg] = FTransform(Rot, Ankle);
         S.Ask[Leg] = Ankle;
@@ -2900,7 +2919,15 @@ void FPalmBoardNewB::Apply(APalmVehicle& Car, float Clock)
             const double Femur = S.Rig[Leg].Femur, Shin = S.Rig[Leg].Shin, Reach = FMath::Clamp(Ray.Size(), NbLegSpan(Femur, Shin, 146.), NbLegMost(S, Leg, T)), Along = (Femur * Femur + Reach * Reach - Shin * Shin) / (2. * Reach);
             const FVector Bend = FVector::VectorPlaneProject(Aim, Down).GetSafeNormal() * FMath::Sqrt(FMath::Max(0., Femur * Femur - Along * Along));
             const auto Turned = [&Down](double Deg, const FVector& V) { return FQuat(Down, FMath::DegreesToRadians(Deg)).RotateVector(V); };
-            const auto Deep = [&](double Deg, FVector* OutWay) { return NbInLeaf(*Room, S.Leaf, LeafT.InverseTransformPosition(Hip + Down * Along + Turned(Deg, Bend)), 6., OutWay) + .2; };
+            // The inner armrest stands out past the panel below the window.
+            // Reserve that thickness while the shin swings over the sill.
+            const auto Deep = [&](double Deg, FVector* OutWay)
+            {
+                const FVector Knee = LeafT.InverseTransformPosition(Hip + Down * Along + Turned(Deg, Bend));
+                const double Armrest = bDeepTrim && Leg == 0 && Knee.Y < -6. ?
+                    5.8 * NbRamp(float(Knee.Z), -37.f, -12.f) * (1.f - NbRamp(float(Knee.Z), 20.f, 35.f)) : 0.;
+                return NbInLeaf(*Room, S.Leaf, Knee, 6. + Armrest, OutWay) + .2;
+            };
             FVector Way;
             if (Deep(0., &Way) > 0.)
             {

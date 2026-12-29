@@ -68,6 +68,12 @@ public:
     /** How far his line turns between there and there, cm before him: degrees to the right. Who films him is in the bend before he is. */
     double Bends(double From, double To) const;
     FString Say() const;
+    /** A read-only view of the same centreline used for the next steering command. */
+    TConstArrayView<FVector2D> Preview() const
+    {
+        if (!Way.IsValidIndex(Here)) return {};
+        return TConstArrayView<FVector2D>(Way.GetData()+Here,FMath::Min(96,Way.Num()-Here));
+    }
 
 private:
     struct FAhead

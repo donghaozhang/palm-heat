@@ -2,6 +2,7 @@
 #include "PalmCarPane.h"
 #include "PalmCarWreck.h"
 #include "PalmCrashFx.h"
+#include "PalmDoorAjar.h"
 #include "PalmSound.h"
 #include "PalmVehicle.h"
 
@@ -678,6 +679,12 @@ bool UPalmDents::Panes(const APalmVehicle& Car)
     const FOne* const One = S ? S->Of(Car) : nullptr;
     return One && One->From[0] && One->From[0]->bReady && !One->From[0]->bNone;
 }
+bool UPalmDents::Fallen(const APalmVehicle& Car, int32 Door)
+{
+    const UPalmDents* const S = In(&Car);
+    const FOne* const One = S ? S->Of(Car) : nullptr;
+    return One ? One->Stage[Door + 1] == 2 : UPalmCarPane::Fallen(Car, Door);
+}
 void UPalmDents::Tell(APalmVehicle& Car, const FBlow& Blow)
 {
     UPalmDents* const S = Car.GetWorld() ? Car.GetWorld()->GetSubsystem<UPalmDents>() : nullptr;
@@ -704,13 +711,22 @@ bool UPalmDents::Strike(const FOne* One, const FPalmCarMetal& Metal, const FVect
 {
     if (!Metal.Model || !Metal.bBends || Way.IsNearlyZero()) return false;
     const FTransform& Model = Metal.Model->GetComponentTransform();
-    const FVector3f O(Model.InverseTransformPosition(At - Way.GetSafeNormal() * 45.)), R(Model.InverseTransformVectorNoScale(Way).GetSafeNormal());
+    const FVector From = At - Way.GetSafeNormal() * 45.;
+    const FVector3f ToCar(Model.InverseTransformPosition(From)), AlongCar(Model.InverseTransformVectorNoScale(Way).GetSafeNormal());
     float Best = 170.f;
     bool bAny = false;
     for (int32 I = 0; I < 3; ++I)
     {
         const TSharedPtr<FSource> S = One && One->From[I] ? One->From[I] : SourceOf(Metal, I);
         if (!S || S->bNone || !S->bReady) return false;
+        // The metal is known as it is with the doors shut. A door that stands open is struck where it hangs, and what comes of it is told of the shut one.
+        FVector3f O = ToCar, R = AlongCar;
+        if (const UStaticMeshComponent* const Leaf = I > 0 ? Metal.Pieces[I] : nullptr; Leaf && PalmDoorAjar::Of(*Leaf) >= .03f)
+        {
+            const FTransform& Hangs = Leaf->GetComponentTransform();
+            O = Turned(FVector3f(Hangs.InverseTransformPosition(From))) + S->Offset;
+            R = Turned(FVector3f(Hangs.InverseTransformVectorNoScale(Way).GetSafeNormal()));
+        }
         for (int32 Tri = 0; Tri < S->Balls.Num(); ++Tri)
         {
             const FVector4f& Ball = S->Balls[Tri];

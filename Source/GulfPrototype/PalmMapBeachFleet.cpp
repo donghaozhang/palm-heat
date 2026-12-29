@@ -135,7 +135,7 @@ bool FPalmBeachFleet::Spawn(UWorld* World, TFunctionRef<APalmVehicle*(const TCHA
         const FVector Along = Rot.Vector();
         const FVector Origin(Across->X, Across->Y, Across->Base);
         int32 Extra = 0;
-        auto PlaceCar = [&](const TCHAR* Id, const FVector& Spot, float Steering, bool bSuper, bool bReturnSide = false)
+        auto PlaceCar = [&](const TCHAR* Id, const FVector& Spot, float Steering, bool bSuper, bool bReturnSide = false, bool bShowBay = false)
         {
             const FRotator BayRotation(0., bReturnSide ? GCars[0].Heading : Across->Heading, 0.);
             if (Extra + Parked >= ParkedLimit) return false;
@@ -146,15 +146,22 @@ bool FPalmBeachFleet::Spawn(UWorld* World, TFunctionRef<APalmVehicle*(const TCHA
                 return World->LineTraceSingleByObjectType(Road, P + FVector(0,0,100), P - FVector(0,0,100), Static, Query)
                     && Road.ImpactNormal.Z > .985 && FMath::Abs(Road.ImpactPoint.Z - Z) < 5.;
             };
-            if (!AtRoad(Spot, Origin.Z)) return false;
+            auto Decline=[&](const TCHAR* Reason)
+            {
+                if (bShowBay)
+                    UE_LOG(LogTemp, Display, TEXT("PALM_EV probe id=%s spot=%.0f,%.0f reason=%s"), Id, Spot.X, Spot.Y, Reason);
+                return false;
+            };
+            if (!AtRoad(Spot, Origin.Z)) return Decline(TEXT("ground"));
             const FVector Base = Road.ImpactPoint;
             const bool bLong = FCString::Strcmp(Id,TEXT("Cybertruck"))==0;
             const double TestX=bLong ? 200. : 165., TestY=bLong ? 86. : 78.;
             bool Clear = true;
             for (const int32 End : {-1, 1}) for (const int32 Side : {-1, 1})
                 Clear &= AtRoad(Base + BayRotation.RotateVector(FVector(End * TestX, Side * TestY, 0)), Base.Z);
-            if (!Clear || World->OverlapBlockingTestByChannel(Base + FVector(0,0,95), BayRotation.Quaternion(), ECC_Pawn,
-                FCollisionShape::MakeBox(bLong ? FVector(299., 116., 94.) : FVector(260., 105., 80.)), Query)) return false;
+            if (!Clear) return Decline(TEXT("wheels"));
+            if (World->OverlapBlockingTestByChannel(Base + FVector(0,0,95), BayRotation.Quaternion(), ECC_Pawn,
+                FCollisionShape::MakeBox(bLong ? FVector(299., 116., 94.) : FVector(260., 105., 80.)), Query)) return Decline(TEXT("body"));
             APalmVehicle* const V = Make(Id, float(Base.X), float(Base.Y), float(Base.Z), float(BayRotation.Yaw));
             if (!V) return false;
             V->Tags.AddUnique(TEXT("Grid86"));
@@ -228,16 +235,40 @@ bool FPalmBeachFleet::Spawn(UWorld* World, TFunctionRef<APalmVehicle*(const TCHA
             }
             if (bMeet)
             {
-                // Continue the starter row behind the last car. Keep the
-                // turnout beyond the club and the first crossing clear.
-                const FVector Verge(GCars[0].X,GCars[0].Y,GCars[0].Base);
-                int32 Bay = 5;
+                // Check each model independently. A long pickup can fail a
+                // kerb clearance test that both saloons would pass. Only a
+                // successful placement consumes a space; never spend the
+                // next model's attempts on the preceding car.
+                const FVector Verge(GCars[0].X, GCars[0].Y, GCars[0].Base);
+                const FVector Outbound=Origin+FVector::VectorPlaneProject(Verge-Origin, Along);
+                const FVector Inward=(Origin-Outbound).GetSafeNormal2D();
+                const FVector Bays[]={
+                    Verge+Along*5500., Verge+Along*6600., Verge+Along*7700.,
+                    Outbound-Along*4400., Outbound-Along*5500., Outbound-Along*6600.,
+                    Outbound-Along*7700., Outbound-Along*8800.
+                };
+                uint32 Occupied=0;
+                int32 Index=0;
                 for (const TCHAR* Id : PalmCalima::ElectricModels)
                 {
+                    const int32 Preferred=Index++;
                     if (!PalmCalima::Available(Id)) continue;
                     bool bPlaced=false;
-                    while (Bay<=8 && Extra+Parked<ParkedLimit && !bPlaced)
-                        bPlaced=PlaceCar(Id,Verge+Along*(1100.*Bay++),0.f,false,true);
+                    for (int32 Pass=0; Pass<int32(UE_ARRAY_COUNT(Bays)) && !bPlaced && Extra+Parked<ParkedLimit; ++Pass)
+                    {
+                        const int32 Slot=(Preferred+Pass)%UE_ARRAY_COUNT(Bays);
+                        if ((Occupied & (1u<<Slot))!=0) continue;
+                        // Stay within the parking strip, away from the white
+                        // lane divider. Retest all five floor samples and
+                        // the full body box even for a small lateral offset.
+                        for (double Offset : {0., 16., 26.})
+                        {
+                            if (!PlaceCar(Id,Bays[Slot]+Inward*Offset,0.f,false,true,true)) continue;
+                            Occupied|=(1u<<Slot);
+                            bPlaced=true;
+                            break;
+                        }
+                    }
                     UE_LOG(LogTemp,Display,TEXT("PALM_EV bay id=%s parked=%d"),Id,bPlaced ? 1 : 0);
                 }
             }

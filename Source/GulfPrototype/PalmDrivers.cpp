@@ -4,6 +4,7 @@
 #include "PalmClips.h"
 #include "PalmController.h"
 #include "PalmFare.h"
+#include "PalmMapBeachTraffic.h"
 #include "PalmPed.h"
 #include "PalmRoster.h"
 #include "PalmVehicle.h"
@@ -14,6 +15,10 @@
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "HAL/IConsoleManager.h"
+
+THIRD_PARTY_INCLUDES_START
+#include "ph/TrafficJunctions.h"
+THIRD_PARTY_INCLUDES_END
 
 DEFINE_LOG_CATEGORY_STATIC(LogPalmDrivers, Log, All);
 
@@ -286,6 +291,26 @@ bool UPalmDrivers::GetOut(FDriver& D, float Side, const FVector& From, const TCH
     return true;
 }
 
+namespace
+{
+// Keep the occupant at the wheel if the car or an open door would be
+// in a live intersection. A rear impact can push a car past the stop
+// line between first contact and the moment the driver reaches for it.
+bool DoorInCrossing(const FVector& At, double Length)
+{
+    if (!PalmBeachTraffic::Active()) return false;
+    const double Space = Length * .5 + 120.;
+    for (int32 J = 0; J < ph::map::JunctionCount; ++J)
+    {
+        if (PalmBeachTraffic::IsBend(J)) continue;
+        const double Limit = PalmBeachTraffic::Reach(J) + Space;
+        if (FVector::DistSquared2D(PalmBeachTraffic::JunctionCentre(J), At) <= Limit * Limit)
+            return true;
+    }
+    return false;
+}
+}
+
 // False: there is nothing left to do about this car.
 bool UPalmDrivers::Step(FDriver& D, double Now)
 {
@@ -330,7 +355,7 @@ bool UPalmDrivers::Step(FDriver& D, double Now)
             // keep them from backing and going round him, which they are free to do two seconds after the blow.
             Car->bDeserted = true;
             if (Car->GetSpeedKmh() > 2.f) D.StoodAt = Now;
-            if (bGun || Now < D.AfraidUntil || Now > D.CrashAt + 7.) D.bQuarrels = Car->bDeserted = false;
+            if (bGun || Now < D.AfraidUntil || Now > D.CrashAt + 7. || DoorInCrossing(Car->GetActorLocation(), Car->Dimensions.X)) D.bQuarrels = Car->bDeserted = false;
             else
             {
                 Car->HaltUntil = FMath::Max(Car->HaltUntil, Now + 1.);
@@ -436,6 +461,13 @@ void UPalmDrivers::Crashed(const APalmVehicle& Car, const APalmVehicle& His, flo
     for (FDriver& D : Drivers)
     {
         if (D.Car.Get() != &Car || D.Stage != EStage::Sits || D.bLaw || D.bStays || D.bQuarrels || !D.Body.IsThere() || Now < D.AfraidUntil) continue;
+        if (DoorInCrossing(Car.GetActorLocation(), Car.Dimensions.X))
+        {
+            // Preserve the impact, brief braking and traffic controller's
+            // recovery. Skip only the optional roadside confrontation.
+            UE_LOG(LogPalmDrivers, Display, TEXT("PALM_DRIVERS crossing car=%s keeps_seat=1 kmh=%.1f"), *Car.ModelId, Kmh);
+            return;
+        }
         QuarrelAt = Now + 25.;
         const FTransform Frame(FRotator(0., Car.GetActorRotation().Yaw, 0.), Car.GetActorLocation());
         const FVector Half = Car.Dimensions * .5, To = Frame.InverseTransformPosition(His.GetActorLocation());

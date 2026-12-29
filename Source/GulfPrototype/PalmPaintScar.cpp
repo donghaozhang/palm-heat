@@ -216,6 +216,7 @@ void UPalmPaintScar::Arrive(FShot& Shot)
     }
     FOne::FCoat& Coat = One->Coats[Shot.Piece];
     if (Coat.Piece.Get() != Piece) { Coat.Scars.Reset(); Coat.Piece = Piece; }
+    for (const FScar& Scar : Coat.Scars) PalmScar::Cover(*Scar.Sheet, *Shot.Sheet);
     FScar& New = Coat.Scars.AddDefaulted_GetRef();
     New.Sheet = Shot.Sheet; New.Number = Shot.Number;
     Coat.bDue = true;
@@ -329,9 +330,13 @@ void UPalmPaintScar::Lay(FOne& One, int32 Which)
     auto Ink = Data.GetVertexInstanceColors();
     const FPolygonGroupID Group = Model.CreatePolygonGroup();
     Data.GetPolygonGroupMaterialSlotNames()[Group] = TEXT("PalmScar");
-    for (const FScar& Scar : Coat.Scars)
+    TArray<const PalmScar::FSheet*, TInlineAllocator<MostScars + 1>> All;
+    for (const FScar& Scar : Coat.Scars) All.Add(Scar.Sheet.Get());
+    for (int32 Nth = 0; Nth < Coat.Scars.Num(); ++Nth)
     {
+        const FScar& Scar = Coat.Scars[Nth];
         const PalmScar::FSheet& S = *Scar.Sheet;
+        const float Rise = PalmScar::Rise(All.GetData(), All.Num(), Nth);
         TArray<FVertexInstanceID, TInlineAllocator<PalmScar::FSheet::MostCorners>> Made;
         Made.Init(FVertexInstanceID(INDEX_NONE), S.Corners);
         const FVector2f Cell(float(S.Field & 1), float(S.Field >> 1));
@@ -346,7 +351,7 @@ void UPalmPaintScar::Lay(FOne& One, int32 Which)
                     // One that goes draws together towards its middle.
                     const FVector3f Out = Of(S.Facing[I]), Along = Of(S.Along);
                     const FVertexID At = Model.CreateVertex();
-                    P[At] = FMath::Lerp(Of(S.At[0]), Of(S.At[I]), Scar.Left);
+                    P[At] = FMath::Lerp(Of(S.At[0]), Of(S.At[I]), Scar.Left) + Out * Rise;
                     Made[I] = Model.CreateVertexInstance(At);
                     N[Made[I]] = Out;
                     T[Made[I]] = (Along - Out * FVector3f::DotProduct(Along, Out)).GetSafeNormal();

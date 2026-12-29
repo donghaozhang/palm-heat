@@ -428,6 +428,7 @@ void KeepSolesUp(UPoseableMeshComponent* Rider, double Floor, float Weight, cons
     Rider->RefreshBoneTransforms();
 }
 #include "PalmCalimaTransfer.inl"
+#include "PalmSolanoTransfer.inl"
 
 /** Which way a knee bends. With the feet ahead of him and higher than the hips it goes up, or his shins would lie down sideways in the console. */
 FVector KneeWay(const FVector& Foot, double HipZ, double Aside)
@@ -1477,7 +1478,7 @@ bool APalmVehicle::SelectDoor(ACharacter* Character, float Preferred, FVector& O
     if (bAny && bOut && !GExitAnyStand && ModelId == TEXT("Calima")) break;
     for (float Side : {Preferred, -Preferred})
     {
-        const float Width = Dimensions.Y * .5f + Capsule->GetScaledCapsuleRadius() + (ModelId==TEXT("Calima") ? 27.f : 18.f);
+        const float Width = Dimensions.Y * .5f + Capsule->GetScaledCapsuleRadius() + (ModelId==TEXT("Calima") ? 27.f : !PackRow && ModelId==TEXT("Meteora") ? 25.f : 18.f);
 
         const float DoorX=Seat->bHasStand ? Seat->StandX : Road.bPalmettoPrototype ? 21.f : float(Seat->Pelvis.X)-12.f;
         if (ModelId==TEXT("Calima") && !LiftRoom(*this,Character,ModelRoot->GetComponentTransform(),Side)) { No(Side, TEXT("lift"), 0.f); continue; }
@@ -1756,7 +1757,8 @@ float APalmVehicle::BoardingDoorFraction(float IntoSeat) const
     if (!PackRow && LowCockpit(ModelId))
     {
         const float Phase = (IntoSeat - ApproachFraction) / (1.f - ApproachFraction);
-        Today = Ramp(IntoSeat, ApproachFraction * .56f, ApproachFraction + (1.f - ApproachFraction) * .16f)
+        const float Start = ModelId==TEXT("Meteora") ? .86f : .56f;
+        Today = Ramp(IntoSeat, ApproachFraction * Start, ApproachFraction + (1.f - ApproachFraction) * .16f)
             * (1.f - Ramp(Phase, .77f, 1.f));
     }
     if (ModelId==TEXT("Calima"))
@@ -1777,7 +1779,8 @@ float APalmVehicle::LeafReach(float Side) const
     const UStaticMesh* Mesh = Leaf ? Leaf->GetStaticMesh() : nullptr;
     if (!Mesh) return 0.f;
     const FBox Box = Mesh->GetBoundingBox();
-    return float(FVector2D(FMath::Max(FMath::Abs(Box.Min.X), FMath::Abs(Box.Max.X)), FMath::Max(FMath::Abs(Box.Min.Y), FMath::Abs(Box.Max.Y))).Size());
+    const float Link = !PackRow && ModelId==TEXT("Meteora") ? 7.f : 0.f;
+    return Link + float(FVector2D(FMath::Max(FMath::Abs(Box.Min.X), FMath::Abs(Box.Max.X)), FMath::Max(FMath::Abs(Box.Min.Y), FMath::Abs(Box.Max.Y))).Size());
 }
 
 float APalmVehicle::LeafGap(const FVector& WorldPoint, float Side, float Radius) const
@@ -2517,7 +2520,7 @@ bool APalmVehicle::BeginCarExit(APlayerController* PC)
         ExitCapsule = HadPlace;
         DoorSide = HadSide;
         const float ReachX = Seat->bHasStand ? Seat->StandX : Road.bPalmettoPrototype ? 21.f : float(Seat->Pelvis.X) - 12.f;
-        const float ReachY = Dimensions.Y * .5f + Probe.Radius + (bLift ? 27.f : 18.f);
+        const float ReachY = Dimensions.Y * .5f + Probe.Radius + (bLift ? 27.f : !PackRow && ModelId==TEXT("Meteora") ? 25.f : 18.f);
         const FExitSide Left = LookAtExitSide(*this, Driver, Probe, GroundAt, WayIsFree, -1.f, ReachX, ReachY, bLift, bHangs), Right = LookAtExitSide(*this, Driver, Probe, GroundAt, WayIsFree, 1.f, ReachX, ReachY, bLift, bHangs);
         PutBack();
         const double Now = GetWorld()->GetTimeSeconds();
@@ -2667,7 +2670,7 @@ bool APalmVehicle::BeginCarExit(APlayerController* PC)
         {
             FSide& S = Sides[Index];
             S.Side = (Seat->Pelvis.Y > 0 ? 1.f : -1.f) * (Index == 0 ? 1.f : -1.f);
-            const float Width = Dimensions.Y * .5f + Probe.Radius + (ModelId==TEXT("Calima") ? 27.f : 18.f);
+            const float Width = Dimensions.Y * .5f + Probe.Radius + (ModelId==TEXT("Calima") ? 27.f : !PackRow && ModelId==TEXT("Meteora") ? 25.f : 18.f);
             const float DoorX = Seat->bHasStand ? Seat->StandX : Road.bPalmettoPrototype ? 21.f : float(Seat->Pelvis.X) - 12.f;
             S.Point = OffOwnBox(Probe.Own, Probe.Box, Probe.Radius, Probe.Model.TransformPosition(FVector(DoorX, S.Side * Width, 0)));
             FHitResult Ground;
@@ -2895,7 +2898,7 @@ bool APalmVehicle::BeginCarExit(APlayerController* PC)
         for (const float Side : {Own, -Own})
         {
             FHitResult Ground;
-            const FVector Point = Model.TransformPosition(FVector(DoorX, Side * (Dimensions.Y * .5f + Driver->GetCapsuleComponent()->GetScaledCapsuleRadius() + (ModelId==TEXT("Calima") ? 27.f : 18.f)), 0.));
+            const FVector Point = Model.TransformPosition(FVector(DoorX, Side * (Dimensions.Y * .5f + Driver->GetCapsuleComponent()->GetScaledCapsuleRadius() + (ModelId==TEXT("Calima") ? 27.f : !PackRow && ModelId==TEXT("Meteora") ? 25.f : 18.f)), 0.));
             if (bByTheDoor || (Plan.Why == 0 && Side == WasSide) || !Surface(Point, Ground)) continue;
             GExit = FExitAlwaysState();
             GExit.Car = this;
@@ -3211,6 +3214,8 @@ void APalmVehicle::PoseBoarding(float IntoSeat)
         CalimaTransfer::Pose(Rider.Get(),Root,DoorSide,SeatPhase,FMath::Abs(Curb)<45. ? Curb : 0.,ApproachLength<=80.f,
             BoardingPhase!=EBoardingPhase::Enter && CalimaTransfer::Leaving,BoardingDoor,StandingBones);     // else he came from the roof
     }
+    const bool bSolano = Low && ModelId==TEXT("Meteora");
+    if (bSolano) SolanoTransfer::Fit(Rider.Get(),Root,DoorSide,SeatPhase,BoardingDoor,StandingBones,BoardingSeat,SeatedBones);
     Rider->RefreshBoneTransforms();
     if (Lift && GPalmBoardWalkTrace && !CalimaTransfer::Rehearses)
     {
@@ -3231,6 +3236,46 @@ void APalmVehicle::PoseBoarding(float IntoSeat)
             UE_LOG(LogTemp,Display,TEXT("PALM_LIFT out=%d side=%.0f into=%.4f phase=%.4f open=%.4f base=%.3f,%.3f,%.3f rot=%.6f,%.6f,%.6f,%.6f%s"),
                 int32(BoardingPhase==EBoardingPhase::Exit),DoorSide,IntoSeat,SeatPhase,Opening,
                 Pin.X,Pin.Y,Pin.Z,Spin.X,Spin.Y,Spin.Z,Spin.W,*Marks);
+        }
+    }
+    if (bSolano && GPalmBoardWalkTrace && !CalimaTransfer::Rehearses)
+    {
+        // Sample the visible rider and the moving panel in car space.
+        // The hidden walking capsule stays at the interact point.
+        const auto* Panel = bEntryOnLeft ? LeftDoor.Get() : RightDoor.Get();
+        if (Panel)
+        {
+            const FTransform Leaf = Panel->GetRelativeTransform();
+            const FVector Pin = Leaf.GetLocation();
+            const FQuat Spin = Leaf.GetRotation();
+            UE_LOG(LogTemp,Display,TEXT("PALM_SOLANO out=%d side=%.0f into=%.5f phase=%.5f open=%.5f base=%.4f,%.4f,%.4f rot=%.6f,%.6f,%.6f,%.6f"),
+                int32(BoardingPhase==EBoardingPhase::Exit),DoorSide,IntoSeat,SeatPhase,Opening,
+                Pin.X,Pin.Y,Pin.Z,Spin.X,Spin.Y,Spin.Z,Spin.W);
+            if (GPalmBoardWalkTrace >= 2)
+            {
+                FString Marks;
+                int32 Count = 0;
+                for (const TCHAR* Joint : {
+                    TEXT("root"),TEXT("pelvis"),TEXT("spine_01"),TEXT("spine_02"),
+                    TEXT("spine_03"),TEXT("spine_04"),TEXT("spine_05"),TEXT("neck_01"),
+                    TEXT("neck_02"),TEXT("head"),TEXT("thigh_l"),TEXT("calf_l"),
+                    TEXT("foot_l"),TEXT("ball_l"),TEXT("clavicle_l"),TEXT("upperarm_l"),
+                    TEXT("lowerarm_l"),TEXT("hand_l"),TEXT("thigh_r"),TEXT("calf_r"),
+                    TEXT("foot_r"),TEXT("ball_r"),TEXT("clavicle_r"),TEXT("upperarm_r"),
+                    TEXT("lowerarm_r"),TEXT("hand_r"),TEXT("middle_01_l"),TEXT("index_01_l"),
+                    TEXT("pinky_01_l"),TEXT("middle_01_r"),TEXT("index_01_r"),TEXT("pinky_01_r")})
+                {
+                    const FTransform Bone = Rider->GetBoneTransformByName(Joint,EBoneSpaces::ComponentSpace) * Root;
+                    const FVector P = Bone.GetLocation();
+                    const FQuat Q = Bone.GetRotation();
+                    Marks += FString::Printf(TEXT(" %s=%.6f,%.6f,%.6f,%.6f,%.4f,%.4f,%.4f"),Joint,Q.X,Q.Y,Q.Z,Q.W,P.X,P.Y,P.Z);
+                    if (++Count % 8 == 0)
+                    {
+                        UE_LOG(LogTemp,Display,TEXT("PALM_SOLANO_SKIN %d%s"),Count,*Marks);
+                        Marks.Reset();
+                    }
+                }
+            }
         }
     }
 }

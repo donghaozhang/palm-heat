@@ -328,6 +328,33 @@ FTransform Mix(const FTransform& A, const FTransform& B, float Alpha)
     Out.Blend(A, B, Alpha);
     return Out;
 }
+// Four lines of eight transforms each stay below the log line limit.
+// Use the final rendered pose for clearance, not the locomotion capsule.
+void TraceRiderPose(UPoseableMeshComponent& Rider, const FTransform& Root, const TCHAR* Label)
+{
+    FString Marks;
+    int32 Count = 0;
+    for (const TCHAR* Joint : {
+        TEXT("root"),TEXT("pelvis"),TEXT("spine_01"),TEXT("spine_02"),
+        TEXT("spine_03"),TEXT("spine_04"),TEXT("spine_05"),TEXT("neck_01"),
+        TEXT("neck_02"),TEXT("head"),TEXT("thigh_l"),TEXT("calf_l"),
+        TEXT("foot_l"),TEXT("ball_l"),TEXT("clavicle_l"),TEXT("upperarm_l"),
+        TEXT("lowerarm_l"),TEXT("hand_l"),TEXT("thigh_r"),TEXT("calf_r"),
+        TEXT("foot_r"),TEXT("ball_r"),TEXT("clavicle_r"),TEXT("upperarm_r"),
+        TEXT("lowerarm_r"),TEXT("hand_r"),TEXT("middle_01_l"),TEXT("index_01_l"),
+        TEXT("pinky_01_l"),TEXT("middle_01_r"),TEXT("index_01_r"),TEXT("pinky_01_r")})
+    {
+        const FTransform Bone = Rider.GetBoneTransformByName(Joint,EBoneSpaces::ComponentSpace) * Root;
+        const FVector P = Bone.GetLocation();
+        const FQuat Q = Bone.GetRotation();
+        Marks += FString::Printf(TEXT(" %s=%.6f,%.6f,%.6f,%.6f,%.4f,%.4f,%.4f"),Joint,Q.X,Q.Y,Q.Z,Q.W,P.X,P.Y,P.Z);
+        if (++Count % 8 == 0)
+        {
+            UE_LOG(LogTemp,Display,TEXT("%s %d%s"),Label,Count,*Marks);
+            Marks.Reset();
+        }
+    }
+}
 void PlaceLimb(UPoseableMeshComponent* Rider, FName Upper, FName Lower, FName Tip,
     const FVector& Target, const FVector& Pole, float Weight = 1.f)
 {
@@ -3274,31 +3301,7 @@ void APalmVehicle::PoseBoarding(float IntoSeat)
             UE_LOG(LogTemp,Display,TEXT("PALM_SOLANO out=%d side=%.0f into=%.5f phase=%.5f open=%.5f base=%.4f,%.4f,%.4f rot=%.6f,%.6f,%.6f,%.6f"),
                 int32(BoardingPhase==EBoardingPhase::Exit),DoorSide,IntoSeat,SeatPhase,Opening,
                 Pin.X,Pin.Y,Pin.Z,Spin.X,Spin.Y,Spin.Z,Spin.W);
-            if (GPalmBoardWalkTrace >= 2)
-            {
-                FString Marks;
-                int32 Count = 0;
-                for (const TCHAR* Joint : {
-                    TEXT("root"),TEXT("pelvis"),TEXT("spine_01"),TEXT("spine_02"),
-                    TEXT("spine_03"),TEXT("spine_04"),TEXT("spine_05"),TEXT("neck_01"),
-                    TEXT("neck_02"),TEXT("head"),TEXT("thigh_l"),TEXT("calf_l"),
-                    TEXT("foot_l"),TEXT("ball_l"),TEXT("clavicle_l"),TEXT("upperarm_l"),
-                    TEXT("lowerarm_l"),TEXT("hand_l"),TEXT("thigh_r"),TEXT("calf_r"),
-                    TEXT("foot_r"),TEXT("ball_r"),TEXT("clavicle_r"),TEXT("upperarm_r"),
-                    TEXT("lowerarm_r"),TEXT("hand_r"),TEXT("middle_01_l"),TEXT("index_01_l"),
-                    TEXT("pinky_01_l"),TEXT("middle_01_r"),TEXT("index_01_r"),TEXT("pinky_01_r")})
-                {
-                    const FTransform Bone = Rider->GetBoneTransformByName(Joint,EBoneSpaces::ComponentSpace) * Root;
-                    const FVector P = Bone.GetLocation();
-                    const FQuat Q = Bone.GetRotation();
-                    Marks += FString::Printf(TEXT(" %s=%.6f,%.6f,%.6f,%.6f,%.4f,%.4f,%.4f"),Joint,Q.X,Q.Y,Q.Z,Q.W,P.X,P.Y,P.Z);
-                    if (++Count % 8 == 0)
-                    {
-                        UE_LOG(LogTemp,Display,TEXT("PALM_SOLANO_SKIN %d%s"),Count,*Marks);
-                        Marks.Reset();
-                    }
-                }
-            }
+            if (GPalmBoardWalkTrace >= 2) TraceRiderPose(*Rider, Root, TEXT("PALM_SOLANO_SKIN"));
         }
     }
 }
@@ -4034,6 +4037,30 @@ bool APalmVehicle::AdvanceBoarding(float Dt)
                 *ModelId, int32(!Enter && !Return), int32(Return), DoorSide, BoardingTime, IntoSeat,
                 int32(Rider->IsVisible()), int32(Driver->IsHidden()), int32(Driver->GetActorEnableCollision()),
                 Pin.X,Pin.Y,Pin.Z,Spin.X,Spin.Y,Spin.Z,Spin.W,*Marks);
+            if (GPalmBoardWalkTrace >= 2 && (PackRow || ModelId == TEXT("Meteora")))
+            {
+                TraceRiderPose(*Rider, DrawnInCar, TEXT("PALM_RIDER_SKIN"));
+                // Sample the surface under each shoe in model space. On a
+                // bank the two feet need not be over the same height.
+                FCollisionQueryParams Under(SCENE_QUERY_STAT(PalmRiderSurface), false, this);
+                Under.AddIgnoredActor(Driver);
+                Marks.Reset();
+                for (const TCHAR* Name : {TEXT("foot_l"),TEXT("ball_l"),TEXT("foot_r"),TEXT("ball_r")})
+                {
+                    const FVector At = Rider->GetBoneLocationByName(Name, EBoneSpaces::WorldSpace);
+                    FHitResult FloorHit;
+                    if (GetWorld()->LineTraceSingleByChannel(FloorHit, At + FVector(0.,0.,28.),
+                        At - FVector(0.,0.,215.), ECC_Pawn, Under) && FloorHit.ImpactNormal.Z > .5f && !FloorHit.bStartPenetrating)
+                    {
+                        const FVector Ground = Frame.InverseTransformPosition(FloorHit.ImpactPoint);
+                        const FVector Normal = Frame.InverseTransformVectorNoScale(FloorHit.ImpactNormal);
+                        Marks += FString::Printf(TEXT(" %s=%.3f,%.3f,%.3f,%.5f,%.5f,%.5f"), Name,
+                            Ground.X, Ground.Y, Ground.Z, Normal.X, Normal.Y, Normal.Z);
+                    }
+                    else Marks += FString::Printf(TEXT(" %s=miss"), Name);
+                }
+                UE_LOG(LogTemp,Display,TEXT("PALM_RIDER_FLOOR%s"),*Marks);
+            }
         }
     }
     if (GPalmBoardWalkTrace && !Enter && GExit.bHangs && PackRow && Rider)

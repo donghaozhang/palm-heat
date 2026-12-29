@@ -76,7 +76,7 @@ void Fit(UPoseableMeshComponent* Rider, FTransform& Root, float Side, float Phas
     if (Cross)
     {
         const double T=Ramp(Phase,.535f,.66f)*(1.f-Ramp(Phase,.829f,.944f));
-        Aim(TEXT("spine_01"),FMath::Lerp(FVector(-.02,-.78,.644),FVector(-.526,-.411,.685),double(Ramp(Phase,.697f,.82f))),T);
+        Aim(TEXT("spine_01"),FMath::Lerp(FVector(.12,-.69,.55),FVector(Truck ? -.161 : -.235,Truck ? -.34 : -.281,Truck ? .448 : .493),double(Ramp(Phase,.697f,.82f))),T);
     }
     for (int32 I=0; I<2; ++I)
     {
@@ -87,21 +87,22 @@ void Fit(UPoseableMeshComponent* Rider, FTransform& Root, float Side, float Phas
         const FTransform A=Bone(Heel,false), B=Bone(Heel,true);
         const FVector Begin=A.GetLocation(), Rest=B.GetLocation();
         const FMark Inside[] = {
-            {.103,Begin}, {.21,Point(-27.,128.,Floor+20.)}, {.32,Point(9.,101.,Floor+26.)},
-            {.428,Point(X0+27.,65.,Floor+21.)}, {.525,Point(X0+43.,42.,Floor+15.)},
-            {.61,Cross ? Point(X0+36.,34.,Z0+1.) : Point(X0+59.,34.,Floor+13.1)},
+            {.103,Begin}, {.21,Point(-27.,128.,Floor+20.)}, {.32,Point(20.,101.,Floor+26.)},
+            {.428,Point(X0+40.,65.,Floor+21.)}, {.525,Point(X0+52.,42.,Floor+15.)},
+            {.61,Cross ? Point(X0+42.,34.,Z0+1.) : Point(X0+59.,34.,Floor+13.1)},
             {.673,Cross ? Point(X0+8.,18.,Z0+17.) : Rest},
             {.741,Cross ? Point(X0+11.,-18.,Z0+18.) : Rest},
             {.81,Cross ? Point(X0+46.,-49.,Floor+17.) : Rest}, {.911,Rest}
         };
         const FMark Outside[] = {
             {Truck ? .29 : .238,Begin}, {.37,Point(-19.,145.,Truck ? 33. : 22.)},
-            {.48,Point(5.,125.,Floor+20.)}, {.569,Point(X0+28.,96.,Floor+24.)},
-            {.658,Point(X0+35.,64.,Floor+18.)},
-            {.714,Cross ? Point(X0+36.,42.,Z0+2.) : Point(X0+56.,54.,Floor+14.)},
+            {.48,Point(5.,125.,Floor+20.)}, {.569,Point(X0+34.,96.,Floor+24.)},
+            {.658,Point(X0+42.,64.,Floor+18.)},
+            {.714,Cross ? Point(X0+40.,42.,Z0+2.) : Point(X0+56.,54.,Floor+14.)},
             {.781,Cross ? Point(X0+7.,17.,Z0+17.) : Rest},
             {.848,Cross ? Point(X0+10.,-16.,Z0+17.) : Rest},
-            {.906,Cross ? Point(X0+58.,-30.3,Floor+16.4) : Rest}, {.959,Rest}
+            {.906,Cross ? Point(X0+58.,-30.3,Floor+(Truck ? 16.4 : 17.36)) : Rest},
+            {.934,Cross && !Truck ? Rest+FVector(0.,0.,1.43) : Rest}, {.966,Rest}
         };
         const FName Shoulder=Left ? TEXT("upperarm_l") : TEXT("upperarm_r");
         const FName Elbow=Left ? TEXT("lowerarm_l") : TEXT("lowerarm_r");

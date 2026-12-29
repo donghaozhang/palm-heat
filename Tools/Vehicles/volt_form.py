@@ -42,24 +42,24 @@ class Body(Mesh):
             self.length,self.width,self.height=568.3,203.2,178.8
             self.front,self.rear,self.wy,self.rad,self.tyre=196.3,-167.2,85.6,42.6,28.5
             self.axle,self.pelvis,self.floor,self.hinge,self.post=(60.,-43.,115.),(10.,-43.,74.),43.,104.,-35.
-            self.crown=[(-284.15,131.),(13.0,178.8),(189.,125.15),(284.15,105.)]
-            self.half=[(-284.15,94.),(-206,97.),(-151,98.6),(182,98.6),(284.15,94.)]
-            self.line=[(-284.15,130.),(-156,122.2),(113,106.76),(284.15,101.5)]
-            self.lip=29.;self.rearwindow=-141.;self.frontwindow=189.
-            self.frontdeck=18.;self.reardeck=-110.
-            self.radius=23.;self.steer=19.;self.color=(.51,.532,.542)
+            self.crown=[(-278.,130.),(30.,178.8),(198.,128.67),(275.35,113.8)]
+            self.half=[(-278.,94.),(-206,97.),(-151,98.6),(182,98.6),(275.35,94.)]
+            self.line=[(-278.,129.),(-156,123.4),(113,111.2),(275.35,111.8)]
+            self.lip=29.;self.rearwindow=-141.;self.frontwindow=198.
+            self.frontdeck=31.;self.reardeck=-110.
+            self.radius=23.;self.steer=19.;self.color=(.442,.469,.474)
             self.chair=(.025,.028,.038);self.luminous=(.026,.65,.87)
             self.badge='CYBERTRUCK';self.mass=3010.
         elif self.su:
             self.length,self.width,self.height=499.7,196.3,145.5
             self.front,self.rear,self.wy,self.rad,self.tyre=151.,-149.,83.6,36.2,25.8
             self.axle,self.pelvis,self.floor,self.hinge,self.post=(47.,-40.,89.5),(0.,-40.,44.),17.,85.,-34.
-            self.crown=[(-249.85,91.),(-226,97),(-189,99),(-142,115.3),(-90,136.2),(-36,145.5),(10,141.9),(43,129.4),(88,102.3),(123,84.1),(177,76.85),(219,66.3),(249.85,57.)]
+            self.crown=[(-249.85,91.),(-226,99.),(-189,106.3),(-142,123.4),(-90,139.35),(-40,145.5),(5,143.1),(43,131.3),(88,102.6),(123,88.6),(177,81.35),(219,69.4),(249.85,57.)]
             self.half=[(-249.85,71),(-233,91),(-182,98.15),(-143,98.1),(-72,94.6),(-17,94.),(86,95.6),(145,97.5),(184,96.1),(225,89),(249.85,65.)]
-            self.line=[(-249.85,78.),(-222,90.),(-176,100.),(-135,104.3),(-92,100.),(0,96.2),(85,94.5),(158,91.),(195,84.),(236,68.),(249.85,54.)]
-            self.lip=15.;self.rearwindow=-163.;self.frontwindow=112.
+            self.line=[(-249.85,78.),(-222,93.4),(-176,103.8),(-135,105.91),(-92,101.7),(0,98.7),(85,96.5),(153,89.3),(195,78.5),(236,68.),(249.85,54.)]
+            self.lip=15.;self.rearwindow=-172.;self.frontwindow=112.
             self.frontdeck=35.;self.reardeck=-84.
-            self.radius=22.;self.steer=18.;self.color=(.0027,.095,.655)
+            self.radius=22.;self.steer=18.;self.color=(.0046,.286,.867)
             self.chair=(.263,.016,.009);self.luminous=(.00,.78,.94)
             self.badge='SU7';self.mass=2205.
         else:
@@ -67,23 +67,25 @@ class Body(Mesh):
             self.length,self.width,self.height=502.1,198.7,143.
             self.front,self.rear,self.wy,self.rad,self.tyre=154.95,-141.05,83.7,35.3,26.1
             self.axle,self.pelvis,self.floor,self.hinge,self.post=(46.,-39.,88.),(-2.,-39.,42.5),16.,87.,-37.
-            self.crown=[(-251.05,86.),(-225,91.),(-188,100.5),(-130,117.),(-71,137.1),(-22,143.),(10,141.2),(42,130.),(92,98.1),(126,82.4),(179,76.6),(218,69.),(251.05,60.)]
+            self.crown=[(-251.05,86.),(-225,94.),(-188,103.5),(-130,121.4),(-71,137.3),(-22,143.),(10,141.2),(42,130.8),(92,98.5),(126,82.4),(179,76.6),(218,69.),(251.05,60.)]
             self.half=[(-251.05,72),(-235,91),(-172,99.35),(-140,99.),(-105,97),(-49,95.6),(75,96.5),(157,98.1),(198,95.7),(233,86),(251.05,66.)]
-            self.line=[(-251.05,75.),(-224,86.),(-164,95.7),(-143,100.),(-78,95.),(-26,91.2),(74,88.),(138,88.),(180,86.),(215,77.),(240,65.),(251.05,58.)]
+            self.line=[(-251.05,75.),(-224,88.4),(-164,97.7),(-143,99.2),(-78,96.3),(-26,92.7),(74,89.1),(138,88.7),(180,84.83),(215,77.),(240,65.),(251.05,58.)]
             self.lip=14.;self.rearwindow=-176.;self.frontwindow=108.
             self.frontdeck=31.;self.reardeck=-75.
-            self.radius=21.5;self.steer=18.3;self.color=(.775,.807,.856)
+            self.radius=21.5;self.steer=18.3;self.color=(.79,.802,.826)
             self.chair=(.65,.575,.476);self.luminous=(.19,.44,.94)
             self.badge='MODEL S';self.mass=2080.
         self.wide=Profile(self.half,self.truck);self.belt=Profile(self.line,self.truck)
         self.roof=Profile(self.crown,self.truck)
         self.L=self.length*.5
         self.ext=self.rad+(8.45 if self.truck else 6.1)
-        self.nose=self.L if self.truck else self.front+self.ext
-        self.back=-self.L if self.truck else self.rear-self.ext
+        self.nose=275.35 if self.truck else self.front+self.ext
+        self.back=-278. if self.truck else self.rear-self.ext
         self.hingey=float(self.wide(self.hinge)+1.96)
         wheels=[(x,side*self.wy,self.rad) for x in (self.front,self.rear) for side in (-1.,1.)]
-        doors=[(self.hinge+2.57,side*self.hingey,self.belt(self.hinge)-24.) for side in (-1.,1.)]
+        # Hinge centres are rig hardpoints, independent of the upper belt crease.
+        pin=83.27657992565057 if self.truck else 70.5 if self.su else 64.
+        doors=[(self.hinge+2.57,side*self.hingey,pin) for side in (-1.,1.)]
         super().__init__([(0,0,0)]+doors+wheels+[self.axle]+wheels)
 
     def waist(self,x):
@@ -101,7 +103,20 @@ class Body(Mesh):
 
     def rail(self,x):
         h=self.top(x)-self.belt(x)
-        return self.waist(x)-h*(.231 if self.truck else .42)
+        r=self.waist(x)-h*(.328 if self.truck else .42)
+        if not (self.su or self.truck):
+            # More headroom under the curved header as the occupant ducks in.
+            r-=.83*np.exp(-((np.asarray(x)-4.)/26.)**2)*np.minimum(h/19.,1.)
+        return r
+
+    def sweep(self,x,z):
+        # Carry the press line up through the trailing edge of the door and
+        # into the slanted B pillar, fading out before the adjacent arches.
+        if self.truck:return x
+        u=np.minimum(np.abs((x-self.post)/49.),1.)
+        dx=np.interp(z,[16.,32.,61.,84.,99.,142.],
+                     [0.,1.4,2.96,2.47,.83,-5.7] if self.su else [0.,.7,1.87,1.75,.66,-4.2])
+        return x+dx*(1.-u*u)**2
 
     def deck(self,x,v):
         x,v=np.broadcast_arrays(x,v)
@@ -110,12 +125,12 @@ class Body(Mesh):
         if not self.truck:
             w=np.clip((x-89.)/54.,0,1)*np.clip((self.L-x)/30.,0,1)
             z+=w*(np.exp(-((k-.78)*9.5)**2)*1.35-np.exp(-((k-.60)*15.)**2)*1.07)
-        return xyz(x,v*self.rail(x),z)
+        return xyz(self.sweep(x,z),v*self.rail(x),z)
 
     def side(self,x,h,s):
         x,h=np.broadcast_arrays(x,h)
         if self.truck:
-            y=self.wide(x)-np.interp(h,[0,.28,1.],[7.,1.8,0.])
+            y=self.wide(x)-np.interp(h,[0,.28,1.],[9.,.74,0.])
         else:
             y=self.wide(x)-np.interp(h,[0,.059,.17,.34,.55,.72,.89,.962,1.],[9,5.6,3.3,3.8,2.84,1.6,.0,1.79,4.2])
             # Press the outer skin in under the handle, then roll it back out
@@ -124,9 +139,9 @@ class Body(Mesh):
             if self.su:
                 # A raised rear haunch, a broad waist and a second,
                 # shallower sweep just above the black sill.
-                step=.094-x*.00016+(x/130.)**2*.078
+                step=.116-x*.00016+(x/130.)**2*.081
                 y-=strength*(1.12*np.exp(-((h-step-.083)/.097)**2)+
-                        1.23*np.exp(-((h-.48-x*.00037)/.187)**2))
+                        1.45*np.exp(-((h-.48-x*.00037)/.187)**2))
                 y+=strength*(.85*np.exp(-((h-step)/.047)**2)+
                         .57*np.exp(-((h-.777+x*.00019)/.061)**2))
             else:
@@ -137,11 +152,13 @@ class Body(Mesh):
                         .89*np.exp(-((h-.568)/.21)**2))
                 y+=strength*(.68*np.exp(-((h-step+.084)/.075)**2)+
                         1.19*np.exp(-((h-.714+x*.00047)/.084)**2))
-        return xyz(x,s*y,self.lip+h*(self.belt(x)-self.lip))
+        z=self.lip+h*(self.belt(x)-self.lip)
+        return xyz(self.sweep(x,z),s*y,z)
 
     def edge(self,x,s,h):
         x,h=np.broadcast_arrays(x,h)
-        return xyz(x,s*lerp(self.waist(x),self.rail(x),h),lerp(self.belt(x),self.top(x),h))
+        z=lerp(self.belt(x),self.top(x),h)
+        return xyz(self.sweep(x,z),s*lerp(self.waist(x),self.rail(x),h),z)
 
     def skin(self):
         self.part=0
@@ -152,18 +169,34 @@ class Body(Mesh):
               (self.frontdeck-3,self.frontdeck,GRAPHITE),(self.frontdeck,f,WINDOW),(f,self.nose,PAINT)]
         for a,b,mat in runs:
             x=samples(a,b,max(2,int((b-a)/6.)))
-            if self.truck and a<13<b:x=np.unique(np.r_[x,13.])
+            if self.truck and a<30<b:x=np.unique(np.r_[x,30.])
             if mat==PAINT:
                 self.grid(mat,self.deck(x[:,None],samples(-1,1,32)[None,:]),Z,reduce=(2,2))
             else:
                 self.grid(mat,self.deck(x[:,None],samples(-.939,.939,22)[None,:]),Z,reduce=(2,2))
+                # Inside face of the roof. Its curvature must use the same
+                # stations and shrink levels as the upper skin at all LODs.
+                if self.reardeck<=a and b<=self.frontdeck:
+                    u=samples(-.939,.939,22)
+                    self.grid(CARPET,self.deck(x[:,None],u[None,:])-Z*.45,-Z,reduce=(2,2))
+                    if b==self.frontdeck or a==self.reardeck:
+                        edge=self.deck(b if b==self.frontdeck else a,u)
+                        self.strip(BLACK,edge,edge-Z*.57,-X if b==self.frontdeck else X)
                 for s in (-1.,1.):
                     self.grid(PAINT,self.deck(x[:,None],s*samples(.939,1,3)[None,:]),Z,reduce=(2,1))
                     self.tube(BLACK,self.deck(x,s*.939),.77,6)
+                    if self.su:
+                        # The exposed rail returns down towards the doors.
+                        ridge=self.deck(x,s*.982)
+                        self.strip(PAINT,ridge,ridge-Y*s*.91-Z*1.21,Y*s)
+                        self.tube(PAINT,ridge-Y*s*.81-Z*.24,.61,6)
                     # Tuck the end of the A-pillar bolster inboard of
                     # the upper door return, including its first few degrees.
                     setback=.092*np.clip((x-58.)/21.,0.,1.) if self.su else 0.
-                    self.tube(FLOCK,self.deck(x,s*(.948-setback))-Z*2.1,2.6,7)
+                    lining=self.deck(x,s*(.948-setback))-Z*2.1
+                    if not (self.su or self.truck):
+                        lining+=Z*(1.22*np.exp(-((x-1.)/28.)**2))[:,None]
+                    self.tube(FLOCK,lining,2.6,7)
         for s in (-1.,1.):
             self.flank(s)
             if self.truck:
@@ -250,8 +283,8 @@ class Body(Mesh):
             if arch:
                 mid=.5*(end+start)
                 if self.truck:
-                    u=np.array([-1.,-.638,.638,1.])
-                    v=np.array([0.,1.026,1.026,0.])
+                    u=np.array([-1.,-.579,.579,1.])
+                    v=np.array([0.,1.134,1.134,0.])
                 else:
                     phi=samples(-np.pi/2,np.pi/2,32)
                     u=np.sin(phi);v=np.cos(phi)
@@ -296,7 +329,10 @@ class Body(Mesh):
                     # inward above the axle, away from the steering envelope.
                     dy=np.clip(d[:,2:3],0.,1.)
                     lip=p+e*(.38+1.21*dy)-d*(.41+1.01*dy)
-                    self.strip(PAINT,lip,lower+d*2.74,e)
+                    rimjoin=lower+d*2.74
+                    # Blend the stamped arch into the lower return above the sill.
+                    rimjoin[0,0]=lower[0,0];rimjoin[-1,0]=lower[-1,0]
+                    self.strip(PAINT,lip,rimjoin,e)
                     self.strip(PAINT,lip,lip-e*1.03,np.repeat(-d,2,axis=0),reduce=(2,1))
                     self.tube(BLACK,lip-e*.96,.28,6,lod=1)
                 self.panel(BLACK,[*list(tub),np.array([mid,s*44.,self.lip+1])],e)
@@ -338,15 +374,15 @@ class Body(Mesh):
                 self.tube(BLACK,skin[0][:2]+e*.32,.35,6)
             if not arch and (part or (not part and a<start<self.post)):
                 if not self.truck:
-                    handle=(start+(26. if self.su else 18.) if part else (-90. if self.su else -91.))
-                    half=10.51 if self.su else 9.33
+                    handle=(start+(34. if self.su else 25.) if part else (-100. if self.su else -93.))
+                    half=11.56 if self.su else 9.52
                     along=samples(-1.,1.,18)
-                    m=(.786-.008*along if self.su else .802-.001*along)
+                    m=(.788-.008*along if self.su else .81-.003*along)
                     taper=np.clip((1.-abs(along))*5.,0.,1.)
                     # A flush dark blade, chamfered at each end.
                     x0=handle+half*along
-                    top=self.side(x0,m+(.015 if self.su else .018)*taper,s)+e*.64
-                    bottom=self.side(x0+1.91*taper,m-(.015 if self.su else .018)*taper,s)+e*.64
+                    top=self.side(x0,m+(.02 if self.su else .018)*taper,s)+e*.64
+                    bottom=self.side(x0+1.91*taper,m-(.02 if self.su else .018)*taper,s)+e*.64
                     self.strip(BLACK,bottom,top,e)
                     self.tube(BLACK,top,.31,5)
                     self.tube(GRAPHITE,bottom,.34,5)
@@ -355,12 +391,16 @@ class Body(Mesh):
         # Fixed sill under both front door cutouts.
         xx=samples(a+r,b-r,20)
         y=self.wide(xx)-6.-(0. if self.truck else 3.4*((xx-(a+b)*.5)/((b-a)*.5-r))**6)
-        strip=xyz(xx,s*y,self.lip+.3)
+        height=self.lip+.3
+        if self.su:
+            width=((b-a)*.5-r)
+            height=height+1.31+1.68*(1.-np.minimum(1.,((xx-2.)/width)**2))
+        strip=xyz(xx,s*y,height)
         self.strip(PIANO,strip,strip+e*4.-Z*1.2,Z)
         self.strip(GRAPHITE,strip+e*4.-Z*1.2,strip+e*3.-Z*4.,e)
         self.tube(BLACK if self.truck else ALLOY,strip+e*4.6-Z*1.7,.39,6,lod=1)
         if not self.truck:
-            rail=strip+e*3.67+Z*((5.1 if self.su else 2.82)+1.8*((xx-27.)/135.)**2)[:,None]
+            rail=strip+e*3.67+Z*((3.68 if self.su else 2.82)+1.8*((xx-27.)/135.)**2)[:,None]
             self.strip(PIANO if self.su else PAINT,strip+e*4.07-Z*1.15,rail,e)
             self.strip(PIANO if self.su else PAINT,rail,rail-e*7.2,Z)
             # Roll the cut ends back against the liner, leaving enough
@@ -372,7 +412,7 @@ class Body(Mesh):
 
     def window(self,s):
         e=s*Y
-        rear=-141. if self.su else -138.
+        rear=-142. if self.su else -145.
         for a,b,k in [(self.rearwindow,rear,0),(rear,self.post-3,0),
                       (self.post-3,self.post+.42,0),(self.post+.42,self.hinge,1 if s<0 else 2),
                       (self.hinge,self.frontwindow,0)]:
@@ -381,9 +421,9 @@ class Body(Mesh):
             xx=samples(a+(1.15 if k else 0.),b-(2.26 if k else 0.),max(2,math.ceil((b-a)/3.5)))
             mat=WINDOW if glass else (PIANO if a==self.post-3 else PAINT)
             def low(x):
-                extent=46. if self.su else 53.
+                extent=44. if self.su else 52.
                 edge=np.clip((rear+extent-x)/extent,0.,1.)
-                return .015+(.966 if self.su else .981)*edge**(3.08 if self.su else 2.21)
+                return .015+(.966 if self.su else .981)*edge**(3.42 if self.su else 2.84)
             base=low(xx) if a==rear else np.zeros_like(xx)
             if a==rear:
                 tail=self.edge(xx[:,None],s,base[:,None]*np.array([[0.,.49,1.]]))
@@ -401,27 +441,27 @@ class Body(Mesh):
                     self.tube(BLACK,ln+e*.36-Z*.46,.52,6)
                 self.tube(GRAPHITE,surface[:,0]+e*.99,.49,5,lod=1)
                 if a==rear:
-                    x=-107. if self.su else -98.
-                    p=self.edge(x+samples(0.,-5. if self.su else -13.,8),s,samples(float(low(x)),1.,8))
+                    x=-116. if self.su else -108.
+                    p=self.edge(x+samples(0.,4. if self.su else -6.,8),s,samples(float(low(x)),1.,8))
                     self.tube(PIANO,p+e*.46,.96,7,axis=e,flat=1.27)
                     self.tube(BLACK,p+e*1.1,.56,5)
                     # The aft door cutline kinks above the crown of the tyre
                     # and dives diagonally down towards the rocker.
                     v=samples(0.,1.,36)
                     cut=Profile(list(zip([0.,.32,.56,.78,.89,1.],
-                        [-73.,-92.,-105.,-113.,-112.,x] if self.su else [-72.,-86.,-94.,-102.,-103.,x])))
+                        [-77.,-97.,-115.,-128.,-126.,x] if self.su else [-72.,-86.,-97.,-113.,-114.,x])))
                     fore=cut(v)
                     seam=self.side(fore,v,s)
-                    self.tube(GRAPHITE,seam+e*.156,.172,6)
+                    self.tube(BLACK,seam+e*.298,.193,6)
                     self.tube(PIANO,self.edge(xx,s,base)+e*.35,.65,6)
             if k:
                 m=self.edge(self.hinge-(18. if self.su else 13.),s,.061)
-                c=m+e*(17.1 if self.su else 14.3)-X*4.35+Z*(8.8 if self.su else 8.3)
+                c=m+e*(17.1 if self.su else 14.3)-X*(9.1 if self.su else 4.35)+Z*(6.1 if self.su else 8.3)
                 self.rod(PIANO,m-e*.83-Z*3.5,c-e*5.-Z*1.3,2.56,8)
                 self.rod(BLACK,m-e*.88+X*4.,c-e*4.-Z*2.,1.19,8,lod=1)
                 self.ellipsoid(PIANO,c,(6.65,11.6,4.96),n=16,h=8,k=.66)
                 if self.su:
-                    self.ellipsoid(PIANO,c+(X*1.3+Z*2.66),(6.14,11.71,5.21),n=20,h=8,k=.82)
+                    self.ellipsoid(PIANO,c+(X*.83+Z*2.14),(7.19,12.54,5.17),n=20,h=8,k=.82)
                 else:
                     # The painted mirror cap is tall against the glass and
                     # feathers down to a black lip on its outer edge.

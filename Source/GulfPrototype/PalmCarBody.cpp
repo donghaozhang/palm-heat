@@ -1,6 +1,7 @@
 #include "PalmCarBody.h"
 #include "PalmCalima.h"
 #include "PalmCarPaint.h"
+#include "PalmCarPart.h"
 #include "PalmCarWreck.h"
 #include "PalmCityState.h"
 #include "PalmCrashFx.h"
@@ -201,7 +202,7 @@ UMaterialInterface* PaintOn(const UStaticMeshComponent& Piece, const UMaterialIn
 /** Something of ours on a piece of a car, only to be looked at. */
 UStaticMeshComponent* Fix(UStaticMeshComponent& Piece, UStaticMesh* Mesh, UMaterialInterface* First, UMaterialInterface* Second, bool bMoves, bool bShadow)
 {
-    UStaticMeshComponent* const Part = NewObject<UStaticMeshComponent>(Piece.GetOwner(), NAME_None, RF_Transient);
+    UStaticMeshComponent* const Part = NewObject<UPalmCarPart>(Piece.GetOwner(), NAME_None, RF_Transient);
     Part->SetMobility(EComponentMobility::Movable);
     Part->SetupAttachment(&Piece);
     Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);

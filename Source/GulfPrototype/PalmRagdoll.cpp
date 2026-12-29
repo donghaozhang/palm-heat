@@ -41,31 +41,143 @@ void FPalmRagdoll::LayFloor(ACharacter& Body, const FVector& Toward)
     const int32 Far = 2 + FMath::CeilToInt32(Reach / Tile);
     const double Feet = Fell.Z - Capsule->GetScaledCapsuleHalfHeight();
     const FVector Centre = Fell + Way * 60.;
+    constexpr double StepUp = 25.;        // more than a kerb or a stair, less than a planter
+    constexpr double Solid = 1.e9, Nothing = -1.e9;
     FCollisionQueryParams Params(SCENE_QUERY_STAT(PalmRagdollFloor), false, &Body);
+    const auto Look = [&](double X, double Y, double From)
+    {
+        FHitResult Hit;
+        if (!World->LineTraceSingleByObjectType(Hit, FVector(X, Y, From), FVector(X, Y, From - 310.), FCollisionObjectQueryParams(ECC_WorldStatic), Params)) return Nothing;
+        return Hit.bStartPenetrating ? Solid : double(Hit.ImpactPoint.Z);
+    };
+    const auto Some = [](double Z) { return Z > Nothing && Z < Solid; };
     int32 Tiles = 0;
+    const auto Lay = [&](double X, double Y, double HalfX, double HalfY, double Top)
+    {
+        UBoxComponent* Box = NewObject<UBoxComponent>(Slab);
+        Box->SetMobility(EComponentMobility::Static);
+        Box->SetBoxExtent(FVector(HalfX, HalfY, Deep));
+        Box->SetCollisionObjectType(ECC_WorldStatic);
+        Box->SetCollisionEnabled(ECollisionEnabled::PhysicsOnly);
+        Box->SetCollisionResponseToAllChannels(ECR_Ignore);
+        Box->SetCollisionResponseToChannel(ECC_PhysicsBody, ECR_Block);
+        Box->SetGenerateOverlapEvents(false);
+        Box->SetCanEverAffectNavigation(false);
+        if (Tiles == 0) Slab->SetRootComponent(Box);
+        Box->SetWorldLocation(FVector(X, Y, Top - Deep));
+        Box->RegisterComponent();
+        ++Tiles;
+    };
+    // The nearest first: a tile in a wall is as high as the street before it, and goes on from there.
+    TArray<FIntPoint> Order;
     for (int32 Ix = -Far; Ix <= Far; ++Ix)
         for (int32 Iy = -Far; Iy <= Far; ++Iy)
+            if (Reach <= 0. || FMath::PointDistToSegment(FVector(Ix * Tile, Iy * Tile, 0.), FVector::ZeroVector, Way * Reach) <= Tile * 1.5) Order.Add(FIntPoint(Ix, Iy));
+    const auto Away = [&](const FIntPoint& Of) { return FMath::Square(Centre.X + Of.X * Tile - Fell.X) + FMath::Square(Centre.Y + Of.Y * Tile - Fell.Y); };
+    Order.Sort([&](const FIntPoint& One, const FIntPoint& Two) { return Away(One) < Away(Two); });
+    TMap<FIntPoint, double> Seen, Level;        // what a look down found, four to a tile's side; and how high the street is at a tile
+    const auto At = [&](const FIntPoint& Of, int32 A, int32 B)
+    {
+        const FIntPoint Key(Of.X * 4 + A, Of.Y * 4 + B);
+        if (const double* Known = Seen.Find(Key)) return *Known;
+        return Seen.Add(Key, Look(Centre.X + Key.X * Tile * .25, Centre.Y + Key.Y * Tile * .25, Feet + 60.));
+    };
+    for (const FIntPoint& Of : Order)
+    {
+        const double X = Centre.X + Of.X * Tile, Y = Centre.Y + Of.Y * Tile;
+        const auto Street = [&]()
         {
-            const FVector Off(Ix * Tile, Iy * Tile, 0.);
-            if (Reach > 0. && FMath::PointDistToSegment(Off, FVector::ZeroVector, Way * Reach) > Tile * 1.5) continue;
-            const FVector At(Centre.X + Off.X, Centre.Y + Off.Y, Feet);
-            FHitResult Ground;
-            if (!World->LineTraceSingleByObjectType(Ground, At + FVector(0., 0., 60.), At - FVector(0., 0., 250.), FCollisionObjectQueryParams(ECC_WorldStatic), Params))
+            // From the street that is known beside it, or from his feet: what is not climbed that way is a wall, and he lies beside it.
+            double Best = Away(Of), FromX = Fell.X, FromY = Fell.Y, Z = Feet;
+            for (int32 A = -1; A <= 1; ++A)
+                for (int32 B = -1; B <= 1; ++B)
+                {
+                    const FIntPoint Next(Of.X + A, Of.Y + B);
+                    const double* Known = Level.Find(Next);
+                    if (!Known || Away(Next) >= Best) continue;
+                    Best = Away(Next);
+                    FromX = Centre.X + Next.X * Tile;
+                    FromY = Centre.Y + Next.Y * Tile;
+                    Z = *Known;
+                }
+            const int32 Steps = FMath::Max(1, FMath::CeilToInt32(FMath::Sqrt(FMath::Square(X - FromX) + FMath::Square(Y - FromY)) / 15.));
+            bool bWall = false;
+            for (int32 Step = 1; Step <= Steps; ++Step)
+            {
+                const double GoX = FromX + (X - FromX) * Step / Steps, GoY = FromY + (Y - FromY) * Step / Steps;
+                double Found = Look(GoX, GoY, Z + StepUp);
+                if (Found == Solid && !bWall)
+                {
+                    Found = Look(GoX, GoY, Z + 60.);        // a planter before the wall
+                    bWall = Found == Solid;
+                }
+                if (!Some(Found)) continue;
+                Z = Found;
+                bWall = false;
+            }
+            return Z;
+        };
+        double Top = At(Of, 0, 0);
+        if (Away(Of) < FMath::Square(260.))
+        {
+            // A planter, a terrace or stairs under a part of it: as high there as they are, and no higher beside them.
+            const double Corner[4] = { At(Of, -2, -2), At(Of, 2, 2), At(Of, -2, 2), At(Of, 2, -2) };
+            double Low = Solid, High = Nothing;
+            bool bEven = Some(Top), bWallIn = false;
+            for (const double Z : { Top, Corner[0], Corner[1], Corner[2], Corner[3] })
+            {
+                bEven &= Some(Z);
+                bWallIn |= Z == Solid;
+                if (Some(Z)) { Low = FMath::Min(Low, Z); High = FMath::Max(High, Z); }
+            }
+            if (bEven) bEven = FMath::Abs(Corner[0] + Corner[1] - 2. * Top) <= 4. && FMath::Abs(Corner[2] + Corner[3] - 2. * Top) <= 4.;        // a slope
+            if (!bEven && (High > Low + StepUp || (bWallIn && High > Nothing)))        // before a wall there may be a planter too narrow to be met by five looks
+            {
+                double Part[4][4];
+                bool bAny = false;
+                for (int32 A = 0; A < 4; ++A)
+                    for (int32 B = 0; B < 4; ++B)
+                    {
+                        Part[A][B] = Nothing;
+                        bool bWall = false;
+                        for (int32 C = 0; C < 4; ++C)
+                        {
+                            const double Z = At(Of, A - 2 + (C & 1), B - 2 + (C >> 1));
+                            bWall |= Z == Solid;
+                            if (Some(Z)) Part[A][B] = FMath::Max(Part[A][B], Z);
+                        }
+                        if (Part[A][B] == Nothing && bWall) Part[A][B] = Solid;
+                        bAny |= Part[A][B] == Solid;
+                    }
+                const double Beside = Some(Top) ? Top : bAny ? Street() : Low;
+                Level.Add(Of, Beside);
+                bool bLaid[4][4] = {};
+                for (int32 A = 0; A < 4; ++A)
+                    for (int32 B = 0; B < 4; ++B)
+                    {
+                        if (bLaid[A][B]) continue;
+                        const double Z = Part[A][B];
+                        if (Z == Nothing) continue;
+                        const auto Same = [&](int32 I, int32 J) { return !bLaid[I][J] && FMath::Abs(Part[I][J] - Z) <= 1.; };
+                        int32 Wide = 1, Long = 1;
+                        while (B + Wide < 4 && Same(A, B + Wide)) ++Wide;
+                        for (bool bGoes = true; bGoes && A + Long < 4;)
+                        {
+                            for (int32 J = B; J < B + Wide; ++J) bGoes &= Same(A + Long, J);
+                            if (bGoes) ++Long;
+                        }
+                        for (int32 I = A; I < A + Long; ++I)
+                            for (int32 J = B; J < B + Wide; ++J) bLaid[I][J] = true;
+                        Lay(X + (A + Long * .5 - 2.) * Tile * .25, Y + (B + Wide * .5 - 2.) * Tile * .25, Long * Tile * .125, Wide * Tile * .125, Z == Solid ? Beside : Z);
+                    }
                 continue;
-            UBoxComponent* Box = NewObject<UBoxComponent>(Slab);
-            Box->SetMobility(EComponentMobility::Static);
-            Box->SetBoxExtent(FVector(Tile * .5, Tile * .5, Deep));
-            Box->SetCollisionObjectType(ECC_WorldStatic);
-            Box->SetCollisionEnabled(ECollisionEnabled::PhysicsOnly);
-            Box->SetCollisionResponseToAllChannels(ECR_Ignore);
-            Box->SetCollisionResponseToChannel(ECC_PhysicsBody, ECR_Block);
-            Box->SetGenerateOverlapEvents(false);
-            Box->SetCanEverAffectNavigation(false);
-            if (Tiles == 0) Slab->SetRootComponent(Box);
-            Box->SetWorldLocation(FVector(At.X, At.Y, Ground.ImpactPoint.Z - Deep));
-            Box->RegisterComponent();
-            ++Tiles;
+            }
         }
+        if (Top == Nothing) continue;
+        if (Top == Solid) Top = Street();
+        Level.Add(Of, Top);
+        Lay(X, Y, Tile * .5, Tile * .5, Top);
+    }
     if (Tiles == 0) Slab->Destroy();
     else
     {

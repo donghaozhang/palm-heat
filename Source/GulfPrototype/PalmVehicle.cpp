@@ -497,15 +497,25 @@ void APalmVehicle::LogConfiguration(int32 PartsExpected) const
         Road.PitchCompliance,Road.RollCompliance,Road.ImpactPitchScale,Road.ImpactRollScale,BaseMotorAcceleration,BaseTyreGrip,bAtRest ? 1 : 0);
 }
 
-bool APalmVehicle::ConfigureDoors(const FString& MeshPrefix)
+namespace PalmDoorMount
 {
     struct FDoorPivots { const TCHAR* Id; FVector Left; FVector Right; };
     static const FDoorPivots Doors[] = {
 #include "PalmVehicleDoors.inl"
     };
-    for (const FDoorPivots& Hinges : Doors)
+    const FDoorPivots* Find(const FString& Id)
     {
-        if (ModelId != Hinges.Id) continue;
+        for (const FDoorPivots& Mount : Doors)
+            if (Id == Mount.Id) return &Mount;
+        return nullptr;
+    }
+}
+
+bool APalmVehicle::ConfigureDoors(const FString& MeshPrefix)
+{
+    if (const auto* Mount = PalmDoorMount::Find(ModelId))
+    {
+        const auto& Hinges = *Mount;
         UStaticMesh* Cabin = LoadObject<UStaticMesh>(nullptr, *(MeshPrefix + TEXT("_Cabin")));
         UStaticMesh* Left = LoadObject<UStaticMesh>(nullptr, *(MeshPrefix + TEXT("_Door_L")));
         UStaticMesh* Right = LoadObject<UStaticMesh>(nullptr, *(MeshPrefix + TEXT("_Door_R")));
@@ -537,6 +547,17 @@ void APalmVehicle::SetDoorOpening(float Side, float Fraction)
         const FRotator Swing(0, 180.f - Side * Degrees, 0);
         if (ActorHasTag(TEXT("Calima")))
             PalmCalimaLift::Swing(*Door,Side,FMath::Clamp(Fraction,0.f,1.f));
+        else if (!PackRow && ModelId == TEXT("Meteora"))
+        {
+            // A short, rising hinge link clears the fixed nose before the
+            // long panel swings. Always evaluate from the closed position.
+            if (const auto* Mount = PalmDoorMount::Find(ModelId))
+            {
+                const FVector Shut = Side < 0.f ? Mount->Left : Mount->Right;
+                const float Link = FMath::SmoothStep(0.f, 3.f, Degrees);
+                Door->SetRelativeLocationAndRotation(Shut + FVector(0., Side < 0.f ? -7. : 7., 1.8) * Link, Swing);
+            }
+        }
         else Door->SetRelativeRotation(Swing);
     }
     FPalmRide::Door(*this, Side, Fraction);

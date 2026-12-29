@@ -18,6 +18,10 @@ constexpr double Flight = 3300.*3.; // match APalmArcadeProjectile's straight fl
 
 TAutoConsoleVariable<int32> CVarBoom(TEXT("palm.Mantis.Boom"),1,
     TEXT("The lens behind the Mantis. 1: it knows a corner before the turret swings it there, comes in and goes out without a leap, and rides softly over kerbs. 0: as before."));
+TAutoConsoleVariable<int32> CVarPeek(TEXT("palm.Mantis.Peek"),1,
+    TEXT("1: the lens comes in slowly where a low roof keeps hiding the hull of a tank that stands. 0: it stays out."));
+TAutoConsoleVariable<int32> CVarTrace(TEXT("palm.Mantis.Trace"),0,
+    TEXT("1: one line in the log for every frame of the lens behind the Mantis (measurement only)."));
 }
 
 FVector APalmMantisPawn::TubeEnd(FVector& Way) const
@@ -129,6 +133,7 @@ void APalmMantisPawn::CalcCamera(float Dt, FMinimalViewInfo& View)
         Ask.Lift = Lift;
         Ask.Rise = Scope ? 0. : 80.-48.*Canopy;
         Ask.bScope = Scope;
+        Ask.bPeek = !Scope && !bRear && PalmMantisOptics::CVarPeek.GetValueOnGameThread()!=0;
         View.Location = Trail.Move(Ask,Dt,[&](const FVector& From,const FVector& To,bool bCars,FVector* Moves)
         {
             FHitResult Hit;
@@ -165,6 +170,12 @@ void APalmMantisPawn::CalcCamera(float Dt, FMinimalViewInfo& View)
     View.FOV = LensFov;
     View.bConstrainAspectRatio = false;
     WatchLens(Dt,View.Location,Whole,float(Lift),float(Pitch-Bow));
+    if (PalmMantisOptics::CVarTrace.GetValueOnGameThread()!=0)
+    {
+        const FVector From = View.Location-Foot;
+        UE_LOG(LogTemp,Display,TEXT("PALM_MANTISLENS from=%.2f,%.2f,%.2f hull=%.3f yaw=%.3f pitch=%.3f reach=%.2f scope=%d t=%.3f aside=%.2f loft=%.2f"),
+            From.X,From.Y,From.Z,Heading,View.Rotation.Yaw,View.Rotation.Pitch,LensReach,int32(Scope),GetWorld()->GetTimeSeconds(),bBoom ? Trail.Aside : 0.,bBoom ? Trail.Lofted() : 0.);
+    }
 }
 
 // One line when the lens has moved of its own accord, twice a second at most, the same for both booms. In centimetres and degrees of one frame.

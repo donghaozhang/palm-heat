@@ -1,5 +1,6 @@
 #include "PalmTyreWake.h"
 
+#include "PalmMapBeach_Lanes.inl"
 #include "PalmTiny.h"
 
 #include "Components/DecalComponent.h"
@@ -12,8 +13,48 @@
 namespace PalmTyreWake
 {
 constexpr double HalfWide = 22., Shows = 360.;      // cm: half of the strip, a tyre and the ridges beside it; how much road the picture shows before it comes again
-constexpr float Dull = .66f;                        // of the band: as rough as a road that is only damp. Less, and one does not see it from behind the wheel
 constexpr float Slick = .05f;                       // of the ridges: water
+
+/** The puddles' material takes a * (1 + Opacity - a) of a picture whose alpha a goes to a half: minus one is nothing at all, and what is thin closes first. */
+float Opacity(float Share) { return FMath::Lerp(-1.f, 1.4f, FMath::Clamp(Share, 0.f, 1.f)); }
+
+/** The dark band covers what is painted on the road, and a wet road does not do that: where paint can be there is half as much of it. */
+float OnPaint(const FVector& At)
+{
+    float Sides[2] = {1.e6f, 1.e6f}, Off = 1.e6f;
+    for (const PalmMapBeach::FLane& L : PalmMapBeach::Lanes)
+    {
+        const float Fx = L.az * 100.f, Fy = L.ax * 100.f, Wx = L.bz * 100.f - Fx, Wy = L.bx * 100.f - Fy, Length = FMath::Sqrt(Wx * Wx + Wy * Wy);
+        if (Length < 100.f) continue;
+        const float Dx = float(At.X) - Fx, Dy = float(At.Y) - Fy, Long = (Dx * Wx + Dy * Wy) / Length;
+        if (Long > 0.f && Long < Length) { float& Side = Sides[3.f * Wx + Wy > 0.f ? 1 : 0]; Side = FMath::Min(Side, FMath::Abs(Dy * Wx - Dx * Wy) / Length); }
+    }
+    const float Near = FMath::Min(Sides[0], Sides[1]), Far = FMath::Max(Sides[0], Sides[1]);
+    if (Far < 500.f) Off = .5f * (Far - Near);                              // the yellow lines are as far from the one lane as from the other (UPalmStreetWater)
+    if (Far < 1000.f && Far > Near + 400.f) Off = FMath::Min(Off, FMath::Abs(Near - 262.f));       // the white one beside the parked cars
+    for (const PalmMapBeach::FJunction& J : PalmMapBeach::Junctions)        // and where people walk across, on every side of a crossing
+    {
+        const float Away = FMath::Max(FMath::Abs(float(At.X) - J.z * 100.f), FMath::Abs(float(At.Y) - J.x * 100.f));
+        Off = FMath::Min(Off, FMath::Max(0.f, FMath::Abs(Away - 925.f) - 340.f));
+    }
+    return FMath::Lerp(.5f, 1.f, FMath::SmoothStep(36.f, 60.f, Off));
+}
+
+/** Which part of the picture: the band and the ridges ask for it by different names. */
+void Show(UMaterialInstanceDynamic& Look, float Rows)
+{
+    Look.SetVectorParameterValue(TEXT("UVScale"), FLinearColor(.5f, Rows, 0.f, 0.f));
+    Look.SetScalarParameterValue(TEXT("TileV"), Rows - 1.f);
+}
+void Begin(UMaterialInstanceDynamic& Look, float Across, float Along)
+{
+    Look.SetVectorParameterValue(TEXT("UVOffset"), FLinearColor(Across, Along, 0.f, 0.f));
+    Look.SetScalarParameterValue(TEXT("U Offset"), Across);
+    Look.SetScalarParameterValue(TEXT("V Offset"), Along);
+}
+
+constexpr int32 Spare = 16;                         // so many should be free
+constexpr float Soonest = 1.f;                      // seconds; faster than that one sees a strip go
 
 float Grain(int32 X, int32 Y)
 {
@@ -49,9 +90,8 @@ float High(int32 X, int32 Y)
     return Much * FMath::Exp(-FMath::Square((Off - Middle) / Wide)) + .10f * Blot(U * 30.f + 200.f, V * 90.f, 90) * FMath::SmoothStep(.5f, .62f, Off) * (1.f - FMath::SmoothStep(.78f, .92f, Off));
 }
 
-UTexture2D* Picture(TArray<FColor> Dots, bool bColour)
+UTexture2D* Picture(TArray<FColor> Dots, bool bColour, FIntPoint Size = FIntPoint(FPalmTyreWake::Across * 2, FPalmTyreWake::Along))
 {
-    FIntPoint Size(FPalmTyreWake::Across * 2, FPalmTyreWake::Along);
     UTexture2D* const Made = Dots.Num() == Size.X * Size.Y ? UTexture2D::CreateTransient(Size.X, Size.Y, PF_B8G8R8A8) : nullptr;
     if (!Made || !Made->GetPlatformData() || Made->GetPlatformData()->Mips.Num() < 1) return nullptr;
     Made->SRGB = bColour;
@@ -113,11 +153,16 @@ void FPalmTyreWake::Paint(FPictures& Out)
 bool FPalmTyreWake::Hang(UWorld& World, const FPictures& Of)
 {
     using namespace PalmTyreWake;
-    UMaterialInterface* const Lane = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/PalmDetail/M_PalmLane.M_PalmLane"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+    // The band wears the material of the puddles, which draws the water of this very road: dark, and as rough as can be, for the rain takes more than half of it again (UPalmWeather::Soak).
+    UMaterialInterface* const Pool = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/CityBeachStrip/Materials/Decals/Puddles/MI_RoadPuddle02.MI_RoadPuddle02"), nullptr, LOAD_NoWarn | LOAD_Quiet);
     UMaterialInterface* const Raised = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/PalmHeat/Ground/Materials/M_PG_DecalCNR.M_PG_DecalCNR"), nullptr, LOAD_NoWarn | LOAD_Quiet);
-    AActor* const Holder = Lane ? PalmTinyHolder(World) : nullptr;
-    UTexture2D* const Mark = Holder ? Picture(Of.Band, false) : nullptr;
-    if (!Mark) return false;
+    AActor* const Holder = Pool ? PalmTinyHolder(World) : nullptr;
+    TArray<FColor> Prints = Of.Band, Plain;
+    for (FColor& Dot : Prints) Dot = FColor(255, 255, 255, uint8(Dot.A / 2));
+    Plain.Init(FColor(255, 0, 255, 255), 16);           // rough, no metal, open to the sky
+    UTexture2D* const Mark = Holder ? Picture(MoveTemp(Prints), true) : nullptr;
+    UTexture2D* const Matt = Mark ? Picture(MoveTemp(Plain), false, FIntPoint(4, 4)) : nullptr;
+    if (!Matt) return false;
     UTexture2D* const Water = Raised ? Picture(Of.Water, true) : nullptr;
     UTexture2D* const Slopes = Raised ? Picture(Of.Slopes, false) : nullptr;
     bRidges = Water && Slopes;
@@ -125,11 +170,19 @@ bool FPalmTyreWake::Hang(UWorld& World, const FPictures& Of)
     for (FStrip& Strip : Strips)
         for (int32 Part = 0; Part < (bRidges ? 2 : 1); ++Part)
         {
-            UMaterialInstanceDynamic* const Look = UMaterialInstanceDynamic::Create(Part ? Raised : Lane, Holder);
-            if (Part) { Look->SetTextureParameterValue(TEXT("Albedo"), Water); Look->SetTextureParameterValue(TEXT("Normals"), Slopes); }
-            else Look->SetTextureParameterValue(TEXT("Mark"), Mark);
-            Look->SetScalarParameterValue(TEXT("Roughness"), Part ? Slick : Dull);
-            Look->SetScalarParameterValue(TEXT("Strength"), 0.f);
+            UMaterialInstanceDynamic* const Look = UMaterialInstanceDynamic::Create(Part ? Raised : Pool, Holder);
+            if (Part)
+            {
+                Look->SetTextureParameterValue(TEXT("Albedo"), Water); Look->SetTextureParameterValue(TEXT("Normals"), Slopes);
+                Look->SetScalarParameterValue(TEXT("Roughness"), Slick); Look->SetScalarParameterValue(TEXT("Strength"), 0.f);
+            }
+            else
+            {
+                Look->SetTextureParameterValue(TEXT("Base Color"), Mark); Look->SetTextureParameterValue(TEXT("RMA"), Matt);
+                Look->SetVectorParameterValue(TEXT("Albedo Color"), FLinearColor(.010f, .011f, .013f));     // wet asphalt. Any lighter, and by night it is a ribbon of mud
+                Look->SetScalarParameterValue(TEXT("Roughness"), 1.f); Look->SetScalarParameterValue(TEXT("Normal Intensity"), 0.f);
+                Look->SetScalarParameterValue(TEXT("TileU"), -.5f); Look->SetScalarParameterValue(TEXT("Opacity"), -1.f);
+            }
             UDecalComponent* const Decal = NewObject<UDecalComponent>(Holder, NAME_None, RF_Transient);
             Holder->AddInstanceComponent(Decal);
             Decal->DecalSize = FVector(7., 100., 100.);     // flat, for it is not to climb up what stands on the road
@@ -156,18 +209,16 @@ void FPalmTyreWake::Sweep()
     Open = 0;
 }
 
-/** One that has closed, or else the one that has the least of its time left. */
+/** One that has closed. None is ever taken from under the eyes of the player: Close sees to it that some are free, and the last of them are for his own car. */
 int32 FPalmTyreWake::Take(bool bHis) const
 {
-    int32 Best = INDEX_NONE, Used = 0;
+    int32 Best = INDEX_NONE, Used = 0, Free = 0;
     for (int32 I = 0; I < Strips.Num(); ++I)
     {
-        const FStrip& Strip = Strips[I];
-        if (Strip.bOpen && !Strip.bHis) ++Used;
-        if (Best == INDEX_NONE || (Strips[Best].bOpen && (!Strip.bOpen || Strip.Gone > Strips[Best].Gone))) Best = I;
+        if (!Strips[I].bOpen) { Best = I; ++Free; }
+        else if (!Strips[I].bHis) ++Used;
     }
-    if (!bHis && Best != INDEX_NONE && (Used >= Theirs || Strips[Best].bOpen)) return INDEX_NONE;
-    return Best;
+    return bHis || (Used < Theirs && Free > PalmTyreWake::Spare) ? Best : INDEX_NONE;
 }
 
 void FPalmTyreWake::Lay(FStrip& Strip) const
@@ -191,7 +242,7 @@ void FPalmTyreWake::Lay(FStrip& Strip) const
 void FPalmTyreWake::Dress(FStrip& Strip, float Is) const
 {
     Strip.Shown = Is;
-    if (UMaterialInstanceDynamic* const Look = Strip.Look[0].Get()) Look->SetScalarParameterValue(TEXT("Strength"), .95f * Strip.Track * Is);
+    if (UMaterialInstanceDynamic* const Look = Strip.Look[0].Get()) Look->SetScalarParameterValue(TEXT("Opacity"), PalmTyreWake::Opacity(Strip.Track * Is));
     if (UMaterialInstanceDynamic* const Look = Strip.Look[1].Get()) Look->SetScalarParameterValue(TEXT("Strength"), Strip.Ridge * Is * FMath::Sqrt(Is));       // the ridges sink first
 }
 
@@ -199,6 +250,7 @@ void FPalmTyreWake::Roll(uint64 Wheel, const FVector& Ground, const FVector& Up,
 {
     if (!Strips.Num() || Dt <= 0.f) return;
     if (Lines.Num() > 96) for (auto It = Lines.CreateIterator(); It; ++It) if (Now - It.Value().Seen > 1.) It.RemoveCurrent();
+    Track *= PalmTyreWake::OnPaint(Ground);
     FLine& Line = Lines.FindOrAdd(Wheel);
     const double Fast = Moves.Size();
     const bool bNew = Now - Line.Seen > .12 || FVector::DistSquared(Line.To, Ground) > FMath::Square(Fast * Dt + 60.);        // it has been in the air, or it was set down somewhere else
@@ -224,7 +276,7 @@ void FPalmTyreWake::Roll(uint64 Wheel, const FVector& Ground, const FVector& Up,
             Strip->From = Was; Strip->Up = Up; Strip->Wheel = Wheel; Strip->Gone = 0.f; Strip->bOpen = true; Strip->bHis = bHis;
             Strip->Track = Track; Strip->Ridge = bRidges ? Ridge : 0.f; Strip->Closes = Closes;
             for (const TWeakObjectPtr<UMaterialInstanceDynamic>& Look : Strip->Look)
-                if (Look.IsValid()) Look->SetVectorParameterValue(TEXT("UVOffset"), FLinearColor(bComes ? .5f : 0.f, float(FMath::Frac((Line.Run - .4) / PalmTyreWake::Shows)), 0.f, 0.f));
+                if (Look.IsValid()) PalmTyreWake::Begin(*Look, bComes ? .5f : 0.f, float(FMath::Frac((Line.Run - .4) / PalmTyreWake::Shows)));
             Dress(*Strip, 1.f);
             Line.Strip = Next;
             ++Laid;
@@ -235,7 +287,7 @@ void FPalmTyreWake::Roll(uint64 Wheel, const FVector& Ground, const FVector& Up,
     Strip->To = Ground; Strip->Seen = Now;
     // The strip grows with the car, but the picture lies still under it.
     const float Rows = float((FVector::Dist(Strip->From, Ground) + .8) / PalmTyreWake::Shows);
-    for (const TWeakObjectPtr<UMaterialInstanceDynamic>& Look : Strip->Look) if (Look.IsValid()) Look->SetVectorParameterValue(TEXT("UVScale"), FLinearColor(.5f, Rows, 0.f, 0.f));
+    for (const TWeakObjectPtr<UMaterialInstanceDynamic>& Look : Strip->Look) if (Look.IsValid()) PalmTyreWake::Show(*Look, Rows);
     Lay(*Strip);
 }
 
@@ -243,15 +295,26 @@ void FPalmTyreWake::Close(double Now, float Dt)
 {
     // When nearly all of them lie there, the water comes a little sooner, so that nobody sees one go.
     const float Haste = 1.f + .8f * FMath::SmoothStep(.75f, 1.f, float(Open) / Most);
+    // Those of the others go first, then the oldest. They keep what is left of their time, but it is short.
+    int32 Free = 0;
+    for (const FStrip& Strip : Strips) if (!Strip.bOpen || Strip.Closes <= PalmTyreWake::Soonest) ++Free;
+    for (; Free < PalmTyreWake::Spare; ++Free)
+    {
+        FStrip* First = nullptr;
+        for (FStrip& Strip : Strips)
+            if (Strip.bOpen && Strip.Closes > PalmTyreWake::Soonest && Now - Strip.Seen > .05 && (!First || (Strip.bHis != First->bHis ? First->bHis : Strip.Gone > First->Gone))) First = &Strip;
+        if (!First) break;
+        First->Closes = PalmTyreWake::Soonest;
+    }
     Open = 0;
     for (FStrip& Strip : Strips)
     {
         if (!Strip.bOpen) continue;
-        if (Now - Strip.Seen > .05) Strip.Gone += Dt * Haste / Strip.Closes;
+        if (Now - Strip.Seen > .05) Strip.Gone += FMath::Min(Dt, 1.f / 30.f) * FMath::Min(Haste / Strip.Closes, 1.f / PalmTyreWake::Soonest);
         if (Strip.Gone >= 1.f) { Hide(Strip); continue; }
         ++Open;
         const float Is = 1.f - FMath::SmoothStep(.06f, 1.f, Strip.Gone);
-        if (FMath::Abs(Is - Strip.Shown) < .035f) continue;         // in steps nobody sees: each of them makes the renderer look at the material again
+        if (Strip.Closes > PalmTyreWake::Soonest && FMath::Abs(Is - Strip.Shown) < .035f) continue;         // in steps nobody sees: each of them makes the renderer look at the material again
         Dress(Strip, Is);
         Lay(Strip);
     }

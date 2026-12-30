@@ -69,6 +69,11 @@ def finishes(t):
         20:finish((.89,.95,.99),.31,.0,1,255,(.007,.012,.02)),
         21:finish((.073,.079,.089) if t.truck else ((.178,.185,.211) if t.su else (.089,.097,.112)),.297,.74),
         22:finish((.007,.015,.019),.063),
+        # Diffuse surfaces stay legible inside a shaded cabin, unlike chrome.
+        23:finish((.78,.795,.817) if t.truck else (.515,.505,.477) if t.su else (.729,.711,.672),
+                  .402 if t.truck else .47 if t.su else .289,
+                  .0 if t.truck else .12 if t.su else .031,2 if t.truck or t.su else 3,255 if t.truck or t.su else 6),
+        24:finish((.69,.732,.735),.35,.12,glow=(.027,.033,.04)),
         28:finish((.035,.041,.05),.32,.0)
     }
 

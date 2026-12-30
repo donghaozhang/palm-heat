@@ -11,6 +11,8 @@ LIGHT, BRAKE, DRL, SIGNAL, CALIPER, DISC, BLACK, PIPING, HUD, ALLOY, ASSIST = (*
 # EV kits have a separate privacy-glass row for the backlight and rear doors.
 # The shared PHV1 tablet slot stays at 28.
 PRIVACY = 22
+# Optional EV cabin finishes, before the reserved driver-assist slot.
+INLAY, LEGEND = 23,24
 X,Y,Z=np.eye(3)
 def norm(x):
     return x / np.maximum(1.e-12,np.linalg.norm(x,axis=-1,keepdims=True))

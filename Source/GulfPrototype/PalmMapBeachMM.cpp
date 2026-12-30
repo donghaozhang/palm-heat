@@ -12,6 +12,8 @@
 #include "PalmHotelLobby.h"
 #include "PalmVehicle.h"
 #include "CanvasItem.h"
+#include "Fonts/CompositeFont.h"
+#include "Misc/Paths.h"
 #include "CanvasTypes.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
@@ -32,8 +34,54 @@ namespace
 {
 namespace B = PalmMapBeach;
 
-const FLinearColor Cream(.99f, .92f, .72f, 1), Coral(.99f, .39f, .24f, 1), Dark(.018f, .034f, .046f, .86f);
-const FLinearColor Ink(.012f, .020f, .028f, 1);
+namespace Nav = PalmMapBeachMM::Style;
+
+FLinearColor Shade(uint32 Hex, float A=1.f)
+{
+    FLinearColor Result=FLinearColor::FromSRGBColor(FColor(uint8(Hex>>16),uint8(Hex>>8),uint8(Hex)));
+    Result.A=A;
+    return Result;
+}
+
+const FLinearColor Ink=Shade(Nav::Type), Paper=FLinearColor::White, BlueInk=Shade(Nav::Route);
+const FLinearColor Retail=Shade(0x7757bd), Muted=Shade(0x5e7386), Shadow=Shade(0x31455e,.14f);
+
+FLinearColor Surface(uint8 Kind)
+{
+    switch (Kind)
+    {
+        case B::K_Sea: case B::K_Pool: return Shade(Nav::Water);
+        case B::K_Beach: return Shade(Nav::Sand);
+        case B::K_Park: return Shade(Nav::Park);
+        case B::K_Path: return Shade(0xfffbeb);
+        case B::K_Road: case B::K_Junction: return Paper;
+        case B::K_Alley: return Shade(Nav::Alley);
+        case B::K_Building: return Shade(0xd8dfe6);
+        case B::K_Backdrop: return Shade(Nav::Block);
+        case B::K_Plaza: case B::K_Terrace: return Shade(0xefe7de);
+        case B::K_Pavement: return Shade(0xeceff1);
+        default: return Shade(Nav::Land);
+    }
+}
+
+// Thin, light halos on the map. Use the game's translation and Han fallback
+// without the dark drop shadow used for captions over the world.
+void MapText(UCanvas* Canvas, const FString& Value, float X, float Y, float Scale, FLinearColor Color, bool Center=false, bool Halo=false)
+{
+    static const auto Face=[]()
+    {
+        auto Font=MakeShared<FCompositeFont>(NAME_None,FPaths::EngineContentDir()/TEXT("Slate/Fonts/Roboto-Bold.ttf"),
+            EFontHinting::Default,EFontLoadingPolicy::LazyLoad);
+        PalmText::AddHan(*Font);
+        return Font;
+    }();
+    FCanvasTextItem Item(FVector2D(X,Y),FText::FromString(PalmText::T(Value)),
+                         FSlateFontInfo(Face,FMath::Max(7.f,14.f*Scale)),Color);
+    Item.Font=GEngine->GetMediumFont();
+    Item.bCentreX=Center;
+    if (Halo) Item.EnableShadow(FLinearColor(1,1,1,.95f),FVector2D(1.,1.));
+    Canvas->DrawItem(Item);
+}
 
 TAutoConsoleVariable<int32> CVarBeachMap(TEXT("palm.BeachMap"), 1,
     TEXT("The Beach City map's own mini map, big map (M), street and district names: 1 on, 0 off (the map is blank there, as the base track left it). Nothing of it runs on the old map."),
@@ -134,11 +182,26 @@ void DrawTable(AGulfHUD& Hud, UCanvas* Canvas, const FView& V, uint8 Bit, FDrawn
         const int32 XA = FMath::Max(V.PX(R.E0), V.X0), XB = FMath::Min(V.PX(R.E1), V.X1);
         const int32 YA = FMath::Max(V.PY(R.N1), V.Y0), YB = FMath::Min(V.PY(R.N0), V.Y1);
         if (XB <= XA || YB <= YA) return;
-        Hud.DrawRect(B::KindColor[R.Kind], XA, YA, XB - XA, YB - YA);
+        Hud.DrawRect(Surface(R.Kind), XA, YA, XB - XA, YB - YA);
         ++Drawn.Rects;
     };
     const auto Rows = [&](int32 From, int32 To) { for (int32 I = From; I < To; ++I) Row(B::Rects[I]); };
-    Rows(0, B::GroundCount);
+    const auto StreetRow=[](uint8 Kind){return Kind==B::K_Road || Kind==B::K_Junction || Kind==B::K_Alley;};
+    // Paint road edges first and then connect the white lanes over them.
+    for (int32 I=0; I<B::GroundCount; ++I)
+        if (!StreetRow(B::Rects[I].Kind)) Row(B::Rects[I]);
+    const FLinearColor Border=Shade(Nav::Casing);
+    const int32 Margin=V.K>1.5f ? 2 : 1;
+    for (int32 I=0; I<B::GroundCount; ++I)
+    {
+        const auto& R=B::Rects[I];
+        if (!StreetRow(R.Kind) || !(R.Show&Bit) || R.E1<=V.West || R.E0>=V.East || R.N1<=V.South || R.N0>=V.North) continue;
+        const int32 X=FMath::Max(V.X0,V.PX(R.E0)-Margin), Y=FMath::Max(V.Y0,V.PY(R.N1)-Margin);
+        const int32 X2=FMath::Min(V.X1,V.PX(R.E1)+Margin), Y2=FMath::Min(V.Y1,V.PY(R.N0)+Margin);
+        if (X2>X && Y2>Y) Hud.DrawRect(Border,X,Y,X2-X,Y2-Y);
+    }
+    for (int32 I=0; I<B::GroundCount; ++I)
+        if (StreetRow(B::Rects[I].Kind)) Row(B::Rects[I]);
     TArray<FCanvasUVTri> Tris;
     for (const B::FLine& L : B::Lines)
     {
@@ -152,7 +215,7 @@ void DrawTable(AGulfHUD& Hud, UCanvas* Canvas, const FView& V, uint8 Bit, FDrawn
         const FVector2D Side = FVector2D(-Along.Y, Along.X) * FMath::Max(.5, double(Half) * V.K);
         FVector2D P[16] = {A + Side, C + Side, C - Side, A - Side};
         const int32 Count = ClipToBox(P, 4, V);
-        for (int32 I = 1; I + 1 < Count; ++I) AddTri(Tris, P[0], P[I], P[I + 1], B::KindColor[L.Kind]);
+        for (int32 I = 1; I + 1 < Count; ++I) AddTri(Tris, P[0], P[I], P[I + 1], Surface(L.Kind));
     }
     DrawTris(Canvas, Tris);
     Drawn.Tris += Tris.Num();
@@ -165,6 +228,60 @@ void DrawTable(AGulfHUD& Hud, UCanvas* Canvas, const FView& V, uint8 Bit, FDrawn
             const FVector A(At.Min, 0.), C(At.Max, 0.);
             Row({ B::MapEast(A), FMath::Min(B::MapNorth(A), B::MapNorth(C)), B::MapEast(C), FMath::Max(B::MapNorth(A), B::MapNorth(C)), B::K_Building, B::ShowBig | B::ShowMini, -1 });
         }
+}
+
+void SpotDisc(UCanvas* Canvas, FVector2D P, double Radius, FLinearColor Color)
+{
+    TArray<FCanvasUVTri> Mesh;
+    Mesh.Reserve(20);
+    FVector2D Last=P+FVector2D(Radius,0);
+    for (int32 I=1; I<=20; ++I)
+    {
+        const double A=I*(2.*UE_PI/20.);
+        const FVector2D Next=P+FVector2D(FMath::Cos(A)*Radius,FMath::Sin(A)*Radius);
+        AddTri(Mesh,P,Last,Next,Color);
+        Last=Next;
+    }
+    DrawTris(Canvas,Mesh);
+}
+
+void PinMark(UCanvas* Canvas,FVector2D Tip,float S)
+{
+    const FVector2D Head=Tip-FVector2D(0,17*S);
+    TArray<FCanvasUVTri> Mesh;
+    const auto Red=Shade(Nav::Pin);
+    AddTri(Mesh,Tip,Head+FVector2D(-9*S,4*S),Head+FVector2D(9*S,4*S),Red);
+    DrawTris(Canvas,Mesh);
+    SpotDisc(Canvas,Head,10*S,Red);
+    SpotDisc(Canvas,Head,4*S,Shade(0xad231a));
+}
+
+void DrawJourney(UCanvas* Canvas,const FView& V,const PalmMapBeachMM::FGuidance& Trip,float S)
+{
+    const auto ToScreen=[&](FVector2D XY){return V.PF(XY.X*.01,-XY.Y*.01);};
+    const auto Line=Trip.Line;
+    TArray<FCanvasUVTri> Mesh;
+    for (int32 Pass=0;Pass<2;++Pass)
+    {
+        const auto Tint=Pass ? BlueInk : Shade(Nav::Outline);
+        for (int32 I=1;I<Line.Num();++I)
+        {
+            const FVector2D A=ToScreen(Line[I-1]), Bp=ToScreen(Line[I]);
+            const auto Along=(Bp-A).GetSafeNormal();
+            const auto Side=FVector2D(-Along.Y,Along.X)*((Pass ? 2.0 : 3.25)*S);
+            const auto Cap=Along*S;
+            FVector2D P[16]={A+Side-Cap,Bp+Side+Cap,Bp-Side+Cap,A-Side-Cap};
+            const int32 Count=ClipToBox(P,4,V);
+            for (int32 J=1;J+1<Count;++J) AddTri(Mesh,P[0],P[J],P[J+1],Tint);
+        }
+    }
+    DrawTris(Canvas,Mesh);
+    if (Trip.bStop)
+    {
+        const FVector2D End=ToScreen(FVector2D(Trip.Stop));
+        if (End.X>=V.X0+10*S && End.X<=V.X1-10*S && End.Y>=V.Y0+27*S && End.Y<=V.Y1)
+            PinMark(Canvas,End,S);
+    }
 }
 
 struct FArrowArt
@@ -249,7 +366,7 @@ const FArrowArt* ArrowArt(float Length, float EdgePx)
     return Art.Fill.IsValid() && Art.Edge.IsValid() ? &Art : nullptr;
 }
 
-void DrawArrow(UCanvas* Canvas, const FVector2D& At, const FVector2D& Forward, float Length, float EdgePx, const FLinearColor& FillColor = Coral)
+void DrawArrow(UCanvas* Canvas, const FVector2D& At, const FVector2D& Forward, float Length, float EdgePx, const FLinearColor& FillColor = BlueInk)
 {
     FVector2D F = Forward;
     if (!F.Normalize()) F = FVector2D(0., -1.);
@@ -260,7 +377,7 @@ void DrawArrow(UCanvas* Canvas, const FVector2D& At, const FVector2D& Forward, f
         {
             UTexture2D* Texture = Pass == 0 ? Art->Edge.Get() : Art->Fill.Get();
             if (!Texture || !Texture->GetResource()) continue;
-            FCanvasTileItem Tile(FVector2D(At.X - Art->Half, At.Y - Art->Half), Texture->GetResource(), FVector2D(Art->Half * 2., Art->Half * 2.), Pass == 0 ? Ink : FillColor);
+            FCanvasTileItem Tile(FVector2D(At.X - Art->Half, At.Y - Art->Half), Texture->GetResource(), FVector2D(Art->Half * 2., Art->Half * 2.), Pass == 0 ? Paper : FillColor);
             Tile.BlendMode = SE_BLEND_Translucent;
             Tile.Rotation = FRotator(0., Yaw, 0.);
             Tile.PivotPoint = FVector2D(.5, .5);
@@ -277,7 +394,7 @@ void DrawArrow(UCanvas* Canvas, const FVector2D& At, const FVector2D& Forward, f
     const double Radius = Base * (1.9 * L) / Around;
     const double Grow = Radius > 0. ? (Radius + EdgePx) / Radius : 1.;
     TArray<FCanvasUVTri> Tris;
-    AddTri(Tris, In + (Tip - In) * Grow, In + (Left - In) * Grow, In + (Right - In) * Grow, Ink);
+    AddTri(Tris, In + (Tip - In) * Grow, In + (Left - In) * Grow, In + (Right - In) * Grow, Paper);
     AddTri(Tris, Tip, Left, Right, FillColor);
     DrawTris(Canvas, Tris);
 }
@@ -286,32 +403,38 @@ void DrawWord(AGulfHUD& Hud, UCanvas* Canvas, const FView& V, const B::FLabel& L
 {
     const FVector2D P = V.PF(L.East, L.North);
     const float Scale = L.Size * Factor, Em = 21.33f * FMath::Max(.5f, Scale);
-    const FLinearColor Color = L.Tone ? Ink : Cream;
+    const FLinearColor Color = L.Role==1 ? Shade(0x86552b) : L.Tone ? Ink : Shade(0x415c72);
     if (L.FromEast != L.East || L.FromNorth != L.North)
     {
         const FVector2D From = V.PF(L.FromEast, L.FromNorth);
-        Hud.DrawLine(From.X, From.Y, P.X - .3f * Em, P.Y, FLinearColor(Ink.R, Ink.G, Ink.B, .75f), 1.f);
+        Hud.DrawLine(From.X, From.Y, P.X - .3f * Em, P.Y, Shade(0x8b7a68,.58f), 1.f);
         Hud.DrawRect(Ink, FMath::RoundToInt(From.X) - 2, FMath::RoundToInt(From.Y) - 2, 4, 4);
     }
     if (FMath::Abs(L.Angle) < .5f)
     {
-        Hud.Label(L.Name, P.X, P.Y - .67f * Em, Scale, Color, L.Align == 0);
+        MapText(Canvas,L.Name, P.X, P.Y - .60f * Em, Scale, Color, L.Align == 0,true);
         return;
     }
 
     Canvas->Canvas->PushRelativeTransform(FRotationMatrix(FRotator(0., -double(L.Angle), 0.)) * FTranslationMatrix(FVector(P.X, P.Y, 0.)));
-    Hud.Label(L.Name, 0.f, -.67f * Em, Scale, Color, L.Align == 0);
+    MapText(Canvas,L.Name, 0.f, -.60f * Em, Scale, Color, L.Align == 0,true);
     Canvas->Canvas->PopTransform();
 }
 
-// A mark that can be told from any ground by its dark rim: a square, or one that stands on its corner.
+// Keep pickups diamond-shaped. Vehicles and places have circular map badges.
 void DrawMark(UCanvas* Canvas, const FVector2D& At, double Half, double Rim, const FLinearColor& Color, bool bDiamond)
 {
     TArray<FCanvasUVTri> Tris;
+    if (!bDiamond)
+    {
+        if (Rim>0.) SpotDisc(Canvas,At,Half+Rim,Paper);
+        SpotDisc(Canvas,At,Half,Color);
+        return;
+    }
     for (const double R : {Half + Rim, Half})
     {
         const FVector2D Up = bDiamond ? FVector2D(0., -R) : FVector2D(-R, -R), Side(-Up.Y, Up.X);
-        const FLinearColor& Tint = R > Half ? Ink : Color;
+        const FLinearColor& Tint = R > Half ? Paper : Color;
         AddTri(Tris, At + Up, At + Side, At - Up, Tint);
         AddTri(Tris, At + Up, At - Up, At - Side, Tint);
     }
@@ -342,7 +465,7 @@ struct FTideGuide
         const float Y = Top + (Side - 485.f * Scale) * .5f;
         const bool Zh = PalmText::Chinese();
         const FVector Here = Player->GetActorLocation(), Gate = Store->Entrance();
-        const FLinearColor White(.97f,.97f,.94f), Hint(.54f,.69f,.71f), Orange(1.f,.18f,.045f);
+        const FLinearColor White=Ink, Hint=Muted, Orange=Retail;
         const FLinearColor Tints[] = {{.07f,.49f,1.f},{1.f,.09f,.055f},{.80f,.19f,1.f}};
         static_assert(UE_ARRAY_COUNT(Tints) == Count);
 
@@ -352,10 +475,11 @@ struct FTideGuide
         };
         auto Text = [&](const FString& Value, float L, float T, float Size, FLinearColor Colour, bool Center = false)
         {
-            Hud.Label(Value,X+L*Scale,Y+T*Scale,Size*Scale,Colour,Center);
+            MapText(Canvas,Value,X+L*Scale,Y+T*Scale,Size*Scale,Colour,Center);
         };
-        Rect(0,0,266,485,Ink);
-        Rect(0,0,266,3,Orange);
+        Rect(0,3,266,485,Shadow);
+        Rect(0,0,266,485,Paper);
+        Rect(0,0,266,3,Shade(Nav::Sign));
         Text(Zh ? TEXT("海滨街区") : TEXT("BEACH STRIP"),14,11,1.12f,White);
         Text(Zh ? TEXT("局部地图") : TEXT("CLOSE UP"),219,15,.77f,Hint,true);
 
@@ -374,9 +498,9 @@ struct FTideGuide
         const auto Entry = [&](const FVector& P, FLinearColor Colour, const TCHAR* Title, int32 Index)
         {
             const FVector2D Mark = Point(P);
-            if (Inside(Mark)) DrawMark(Canvas,Mark,7.*Scale,1.9*Scale,Colour,Index == 0);
+            if (Inside(Mark)) DrawMark(Canvas,Mark,7.*Scale,1.9*Scale,Colour,false);
             const float Row = 313.f + 35.f * Index;
-            DrawMark(Canvas,FVector2D(X+21.f*Scale,Y+(Row+10.f)*Scale),5.6*Scale,0.,Colour,Index == 0);
+            DrawMark(Canvas,FVector2D(X+21.f*Scale,Y+(Row+10.f)*Scale),5.6*Scale,0.,Colour,false);
             Text(Title,38,Row,Index ? .94f : .79f,White);
             const int32 Metres = FMath::RoundToInt(FVector::Dist2D(P,Here)/100.);
             Text(FString::Printf(TEXT("%d m"),Metres),220,Row,.96f,Hint,true);
@@ -391,7 +515,7 @@ struct FTideGuide
             const FVector Aim = Player->GetActorForwardVector();
             DrawArrow(Canvas,Me,FVector2D(B::DirEast(Aim),-B::DirNorth(Aim)),6.6f*Scale,1.65f*Scale);
         }
-        Rect(13,451,240,1,FLinearColor(.08f,.13f,.17f));
+        Rect(13,451,240,1,Shade(Nav::Block));
         Text(Zh ? TEXT("距你所在位置的直线距离") : TEXT("STRAIGHT-LINE DISTANCE"),13,458,.74f,Hint);
     }
 };
@@ -497,19 +621,22 @@ void PalmMapBeachMM::DrawMini(AGulfHUD& Hud, UCanvas* Canvas, float W, float H, 
     const float Span = CVarBeachMapSpan.GetValueOnGameThread();
     const FView V = MakeView(Left, Top, Size, E, N, Span);
     FDrawn Drawn;
-    Hud.DrawRect(Dark, V.X0 - 4 * S, V.Y0 - 4 * S, (V.X1 - V.X0) + 8 * S, (V.Y1 - V.Y0) + 8 * S);
+    Hud.DrawRect(Paper, V.X0 - 4 * S, V.Y0 - 4 * S, (V.X1 - V.X0) + 8 * S, (V.Y1 - V.Y0) + 8 * S);
     DrawTable(Hud, Canvas, V, V.K >= .3f ? B::ShowBig : B::ShowMini, Drawn);
+    const auto Trip=Guidance(Cast<APalmVehicle>(Pawn),PalmText::Chinese());
+    DrawJourney(Canvas,V,Trip,S);
     if (const auto* Store = FPalmArmory::Find(Hud.GetWorld()))
     {
         const FVector Door = Store->Entrance();
         const FVector2D P(V.PX(B::MapEast(Door)), V.PY(B::MapNorth(Door)));
         if (P.X >= V.X0 + 5 && P.X <= V.X1 - 5 && P.Y >= V.Y0 + 5 && P.Y <= V.Y1 - 5)
-            DrawMark(Canvas, P, 5. * S, 1.2 * S, FLinearColor(1.f,.16f,.05f,1.f), true);
+            DrawMark(Canvas, P, 5. * S, 1.2 * S, Retail, true);
     }
     FVector2D Mark(FMath::Clamp(V.PX(E), V.X0 + 5, V.X1 - 5), FMath::Clamp(V.PY(N), V.Y0 + 5, V.Y1 - 5));
     if (Pawn) DrawArrow(Canvas, Mark, FVector2D(B::DirEast(Facing), -B::DirNorth(Facing)), 6.f * S, 1.6f * S);
     const FString Name = PalmMapBeachMM::PlaceNameHere(Hud.GetWorld(), At);
-    Hud.Label(Name, Left, Top - 29 * S, 1.03f * S, Cream);
+    Hud.DrawRect(Trip.Road ? Shade(Nav::Sign) : Paper,Left-4*S,Top-31*S,Size+8*S,29*S);
+    MapText(Canvas,Trip.Road ? FString(Trip.Road) : Name, Left+4*S, Top-27*S, .87f*S,Trip.Road ? Paper : Ink);
     if (Saying())
     {
         UE_LOG(LogTemp, Display, TEXT("PALM_MM mini world=(%.0f,%.0f) yaw=%.1f map=(E %.1f, N %.1f) name=\"%s\" window=(E %.1f..%.1f, N %.1f..%.1f) span=%.0f px_per_m=%.3f box=(%d,%d,%d,%d) arrow=(%.0f,%.0f) arrow_dir=(%.2f,%.2f) rects=%d tris=%d canvas=(%.0f,%.0f)"),
@@ -523,30 +650,35 @@ void PalmMapBeachMM::DrawBig(AGulfHUD& Hud, UCanvas* Canvas, float W, float H, f
 {
     CSV_SCOPED_TIMING_STAT(PalmMM, DrawBig);
     if (!Canvas || !Canvas->Canvas) return;
-    Hud.DrawRect(Dark, 0, 0, W, H);
-
-    const float Top = H * .12f, Size = H * .74f;
-    Hud.Label(TEXT("MIAMI BEACH"), W * .5f, Top - 56 * S, 2.f * S, Cream, true);
-    const FView V = MakeView((W - Size) * .5f, Top, Size, (B::BoundsWest + B::BoundsEast) * .5f, (B::BoundsSouth + B::BoundsNorth) * .5f, 0.f);
+    const bool Zh=PalmText::Chinese();
+    const APawn* const Pawn=PawnOf(Hud);
+    const auto Trip=Guidance(Cast<APalmVehicle>(Pawn),Zh);
+    const float Size=FMath::Min(H*.84f,W*.62f);
+    const float Top=(H-Size)*.5f;
+    const FView V=MakeView((W-Size)*.5f,Top,Size,(B::BoundsWest+B::BoundsEast)*.5f,(B::BoundsSouth+B::BoundsNorth)*.5f,0.f);
+    Hud.DrawRect(Shade(0xeff3f7,.98f),0,0,W,H);
+    Hud.DrawRect(Shadow,V.X0-6*S,V.Y0-3*S,Size+12*S,Size+13*S);
+    Hud.DrawRect(Paper,V.X0-6*S,V.Y0-6*S,Size+12*S,Size+12*S);
+    MapText(Canvas,TEXT("MIAMI BEACH"),W*.5f,Top*.5f-21*S,1.58f*S,Ink,true);
     FDrawn Drawn;
     DrawTable(Hud, Canvas, V, B::ShowBig, Drawn);
     const UWorld* const World = Hud.GetWorld();
     const APalmController* const PC = Cast<APalmController>(Hud.GetOwningPlayerController());
     const AGulfCharacter* const Hero = PC ? PC->GetHero() : nullptr;
-    const FLinearColor Pale(Cream.R, Cream.G, Cream.B, .5f), White(.95f, .95f, .93f, 1), Mint(.42f, .86f, .72f, 1), Amber(1.f, .57f, .05f, 1);
-    const FLinearColor Red(.9f, .06f, .09f, 1), Blue(.1f, .32f, .95f, 1);
+    const FLinearColor Pale=Shade(0x697d91,.65f), White=Paper, Mint=Shade(0x008571), Amber=Shade(0xd97500);
+    const FLinearColor Red=Shade(Nav::Pin), Blue=Shade(0x414eaa);
     const bool bSirens = Hero && Hero->GetWantedLevel() > 0 && FMath::Fmod(World->GetRealTimeSeconds(), .8) < .4;
 
     // What can be on it. The legend shows the same marks.
-    const auto Car = [&](const FVector2D& P) { DrawMark(Canvas, P, 2.5 * S, 0., Pale, false); };
+    const auto Car = [&](const FVector2D& P) { Hud.DrawRect(Pale,P.X-1.6*S,P.Y-1.6*S,3.2*S,3.2*S); };
     const auto Patrol = [&](const FVector2D& P) { DrawMark(Canvas, P, 4. * S, 1.5 * S, bSirens ? Red : Blue, false); };
-    const auto OwnCar = [&](const FVector2D& P) { DrawMark(Canvas, P, 9. * S, 2.5 * S, Mint, true); };
-    const auto Lift = [&](const FVector2D& P) { DrawMark(Canvas, P, 9. * S, 2.5 * S, Amber, true); };
+    const auto OwnCar = [&](const FVector2D& P) { DrawMark(Canvas, P, 7. * S, 2.0 * S, Mint, false); };
+    const auto Lift = [&](const FVector2D& P) { DrawMark(Canvas, P, 7. * S, 2.0 * S, Amber, true); };
     const auto Clinic = [&](const FVector2D& P)
     {
-        DrawMark(Canvas, P, 8. * S, 2. * S, White, false);
-        Hud.DrawRect(Red, P.X - 5.5f * S, P.Y - 1.8f * S, 11.f * S, 3.6f * S);
-        Hud.DrawRect(Red, P.X - 1.8f * S, P.Y - 5.5f * S, 3.6f * S, 11.f * S);
+        DrawMark(Canvas, P, 8. * S, 2. * S, Red, false);
+        Hud.DrawRect(White, P.X - 5.5f * S, P.Y - 1.8f * S, 11.f * S, 3.6f * S);
+        Hud.DrawRect(White, P.X - 1.8f * S, P.Y - 5.5f * S, 3.6f * S, 11.f * S);
     };
     const auto Station = [&](const FVector2D& P)
     {
@@ -556,7 +688,7 @@ void PalmMapBeachMM::DrawBig(AGulfHUD& Hud, UCanvas* Canvas, float W, float H, f
     const auto Item = [&](const FVector2D& P, FName Kind)
     {
         DrawMark(Canvas, P, 5. * S, 1.5 * S, Kind == TEXT("medkit") ? FLinearColor(1.f, .07f, .11f, 1) : Kind == TEXT("vest") ? FLinearColor(1.f, .64f, .05f, 1) :
-            Kind == TEXT("cash") ? FLinearColor(.1f, .69f, .26f, 1) : White, true);
+            Kind == TEXT("cash") ? Shade(0x149552) : Shade(0x546b83), true);
     };
     const auto Spot = [&](const FVector& P)
     {
@@ -593,9 +725,10 @@ void PalmMapBeachMM::DrawBig(AGulfHUD& Hud, UCanvas* Canvas, float W, float H, f
     const FPalmArmory* Store = FPalmArmory::Find(World);
     const auto Armory = [&](const FVector2D& P)
     {
-        DrawMark(Canvas, P, 11. * S, 0., FLinearColor(.03f,.05f,.08f), true);
-        DrawMark(Canvas, P, 9. * S, 2.5 * S, FLinearColor(1.f,.16f,.05f), true);
-        DrawMark(Canvas, P, 2. * S, 0., White, false);
+        DrawMark(Canvas,P,9.*S,1.8*S,Retail,false);
+        Hud.DrawRect(Paper,P.X-4.5*S,P.Y-2*S,9*S,6*S);
+        Hud.DrawRect(Paper,P.X-2.5*S,P.Y-5*S,5*S,4*S);
+        Hud.DrawRect(Retail,P.X-1.25*S,P.Y-4*S,2.5*S,2*S);
     };
     if (Store) Armory(Spot(Store->Entrance()));
     Clinic(Spot(Places.Clinic));
@@ -605,9 +738,9 @@ void PalmMapBeachMM::DrawBig(AGulfHUD& Hud, UCanvas* Canvas, float W, float H, f
     const UPalmFare* const Fares = UPalmFare::Of(World);
     const bool bLift = Fares && Fares->Mark(Asked, bPerson);
     if (bLift) Lift(Spot(Asked));
-    const APawn* const Pawn = PawnOf(Hud);
     const bool bOwn = Own && !Own->IsHidden() && Own != Pawn;
     if (bOwn) OwnCar(Spot(Own->GetActorLocation()));
+    DrawJourney(Canvas,V,Trip,S);
     FVector At = FVector::ZeroVector;
     FVector2D Mark = FVector2D::ZeroVector;
     if (Pawn)
@@ -615,43 +748,67 @@ void PalmMapBeachMM::DrawBig(AGulfHUD& Hud, UCanvas* Canvas, float W, float H, f
         At = Pawn->GetActorLocation();
         const FVector Facing = Pawn->GetActorForwardVector();
         Mark = Spot(At);
-        DrawArrow(Canvas, Mark, FVector2D(B::DirEast(Facing), -B::DirNorth(Facing)), 8.f * S, 2.f * S);
+        SpotDisc(Canvas,Mark,16*S,Shade(Nav::Route,.23f));
+        DrawArrow(Canvas,Mark,FVector2D(B::DirEast(Facing),-B::DirNorth(Facing)),8.f*S,2.f*S);
     }
 
     {
-        const float NX = V.X1 - 30 * S, NY = V.Y0 + 16 * S;
-        DrawArrow(Canvas, FVector2D(NX, NY + 9 * S), FVector2D(0., -1.), 6.f * S, 1.6f * S, Cream);
-        Hud.Label(TEXT("N"), NX, NY + 13 * S, .8f * LS, Cream, true);
-        const int32 Bar = FMath::RoundToInt(100.f * V.K), BX = V.X1 - FMath::RoundToInt(22 * S) - Bar, BY = V.Y1 - FMath::RoundToInt(20 * S);
-        Hud.DrawRect(Cream, BX, BY, Bar, 2);
-        Hud.DrawRect(Cream, BX, BY - 4, 2, 6);
-        Hud.DrawRect(Cream, BX + Bar - 2, BY - 4, 2, 6);
-        Hud.Label(TEXT("100 M"), BX + Bar * .5f, BY - 6 - 1.03f * 21.33f * .62f * LS, .62f * LS, Cream, true);
+        const FVector2D North(V.X1-28*S,V.Y0+30*S);
+        SpotDisc(Canvas,North+FVector2D(0,2*S),20*S,Shadow);
+        SpotDisc(Canvas,North,20*S,Paper);
+        DrawArrow(Canvas,North,FVector2D(0.,-1.),9.f*S,1.5f*S,Red);
+        MapText(Canvas,TEXT("N"),North.X,North.Y+21*S,.83f*S,Ink,true,true);
+        const int32 Bar=FMath::RoundToInt(100.f*V.K), BX=V.X1-FMath::RoundToInt(23*S)-Bar, BY=V.Y1-FMath::RoundToInt(19*S);
+        Hud.DrawRect(Ink,BX,BY,Bar,2);
+        Hud.DrawRect(Ink,BX,BY-4,2,6);
+        Hud.DrawRect(Ink,BX+Bar-2,BY-4,2,6);
+        MapText(Canvas,TEXT("100 M"),BX+Bar*.5f,BY-5-20*S,.76f*S,Ink,true,true);
     }
+    // A live trip summary and a matching key. Fit both side panels to the
+    // free gutters, independently of map scale and window aspect ratio.
     {
-        const float LX = V.X0 - 170 * S;
-        float LY = V.Y0 + 20 * S;
-        const auto Row = [&](const TCHAR* Word, TFunctionRef<void(const FVector2D&)> Draw, float Scale = 1.1f)
+        const float K=FMath::Min3(S,Size/590.f,V.X0/286.f);
+        const float Width=248*K, Left=(V.X0-Width)*.5f, LX=Left+23*K;
+        const float Y=Top+(Size-545*K)*.5f;
+        const auto Name=Pawn ? PlaceNameHere(World,At) : FString();
+        Hud.DrawRect(Shadow,Left,Y+3*K,Width,545*K);
+        Hud.DrawRect(Paper,Left,Y,Width,545*K);
+        Hud.DrawRect(Shade(Nav::Sign),Left,Y,Width,89*K);
+        const FString Caption = Trip.bArrived ? (Zh ? TEXT("已抵达") : TEXT("Arrived")) :
+            Trip.Road ? (Zh ? TEXT("正在导航") : TEXT("Navigation")) : (Zh ? TEXT("当前位置") : TEXT("Your location"));
+        MapText(Canvas,Caption,Left+17*K,Y+10*K,.84f*K,Shade(0xc2f1e1));
+        const FString Title=Trip.Road ? FString(Trip.Road) : Name;
+        const float NameSize=Title.Len()>17 ? .82f : Title.Len()>12 ? 1.0f : 1.18f;
+        MapText(Canvas,Title,Left+17*K,Y+37*K,NameSize*K,Paper);
+        float LY=Y+116*K;
+        const auto Row=[&](const TCHAR* Word,TFunctionRef<void(const FVector2D&)> Draw,float Factor=1.f)
         {
-            Draw(FVector2D(LX, LY));
-            Hud.Label(Word, LX + 22 * S, LY - 12.7f * Scale * S, Scale * S, Cream);
-            LY += 34 * S;
+            Draw(FVector2D(LX,LY));
+            MapText(Canvas,Word,LX+22*K,LY-11.7f*Factor*K,Factor*K,Ink);
+            LY+=30*K;
         };
-        Row(TEXT("You"), [&](const FVector2D& P) { DrawArrow(Canvas, P, FVector2D(0., -1.), 8.f * S, 2.f * S); });
-        if (bOwn) Row(TEXT("Your car"), OwnCar);
-        if (bLift) Row(bPerson ? TEXT("Wants a lift") : TEXT("Your passenger's stop"), Lift);
-        if (Store) Row(FPalmArmory::Brand, Armory, .75f);
-        Row(TEXT("Clinic"), Clinic);
-        Row(TEXT("Police station"), Station);
-        Row(TEXT("Police car"), Patrol);
-        Row(TEXT("Other cars"), Car);
-        Row(TEXT("First-aid kit"), [&](const FVector2D& P) { Item(P, TEXT("medkit")); });
-        Row(TEXT("Body armor"), [&](const FVector2D& P) { Item(P, TEXT("vest")); });
-        Row(TEXT("Money"), [&](const FVector2D& P) { Item(P, TEXT("cash")); });
-        Row(TEXT("Ammo"), [&](const FVector2D& P) { Item(P, TEXT("ammo")); });
+        Row(TEXT("You"),[&](const FVector2D& P){DrawArrow(Canvas,P,FVector2D(0.,-1.),8.f*K,1.6f*K);});
+        if (Trip.bStop) Row(Zh ? TEXT("导航终点") : TEXT("Destination"),[&](const FVector2D& P){PinMark(Canvas,P+FVector2D(0,10*K),.85f*K);});
+        if (bOwn) Row(TEXT("Your car"),OwnCar);
+        if (bLift) Row(bPerson ? TEXT("Wants a lift") : TEXT("Your passenger's stop"),Lift,.85f);
+        if (Store) Row(FPalmArmory::Brand,Armory,.80f);
+        Row(TEXT("Clinic"),Clinic);
+        Row(TEXT("Police station"),Station);
+        Row(TEXT("Police car"),Patrol);
+        Row(TEXT("Other cars"),Car);
+        Row(TEXT("First-aid kit"),[&](const FVector2D& P){Item(P,TEXT("medkit"));});
+        Row(TEXT("Body armor"),[&](const FVector2D& P){Item(P,TEXT("vest"));});
+        Row(TEXT("Money"),[&](const FVector2D& P){Item(P,TEXT("cash"));});
+        Row(TEXT("Ammo"),[&](const FVector2D& P){Item(P,TEXT("ammo"));});
+        Hud.DrawRect(Shade(Nav::Block),Left+14*K,Y+500*K,Width-28*K,1.5*K);
+        const int32 Metres=FMath::RoundToInt32(FVector::Dist2D(At,Trip.Stop)*.01);
+        const FString Footer=Trip.bStop ?
+            (Zh ? FString::Printf(TEXT("直线距离   %d 米"),Metres) : FString::Printf(TEXT("Direct distance   %d m"),Metres)) :
+            (Zh ? TEXT("海滨街区   ·   道路地图") : TEXT("Beach Strip   /   Streets"));
+        MapText(Canvas,Footer,Left+15*K,Y+510*K,.82f*K,Muted);
     }
-    Guide.Draw(Hud, Canvas, W - V.X1, V.X1, Top, Size, Store, Pawn);
-    Hud.Label(TEXT("M   /   CLOSE MAP"), W * .5f, Top + Size + 12 * S, S, Cream, true);
+    Guide.Draw(Hud,Canvas,W-V.X1,V.X1,Top,Size,Store,Pawn);
+    MapText(Canvas,TEXT("M   /   CLOSE MAP"),W*.5f,Top+Size+14*S,.88f*S,Ink,true);
     if (Saying())
     {
         UE_LOG(LogTemp, Display, TEXT("PALM_MM big world=(%.0f,%.0f) map=(E %.1f, N %.1f) window=(E %.1f..%.1f, N %.1f..%.1f) px_per_m=%.3f box=(%d,%d,%d,%d) arrow=(%.0f,%.0f) rects=%d tris=%d names=%d cars=%d police=%d items=%d own=%d lift=%d canvas=(%.0f,%.0f)"),

@@ -112,7 +112,8 @@ void Fit(UPoseableMeshComponent* Rider, FTransform& Root, float Side, float Phas
             {.714,Cross ? Point(X0+40.,42.,Z0+2.) : Point(X0+56.,54.,Floor+14.)},
             {.781,Cross ? Point(X0+7.,17.,Z0+17.) : Rest},
             {.848,Cross ? Point(X0+10.,-16.,Z0+17.) : Rest},
-            {.906,Cross ? Point(X0+58.,-30.3,Floor+(Truck ? 16.4 : 17.36)) : Rest},
+            // Take the trailing calf around the pickup's taller console.
+            {.906,Cross ? Point(X0+58.,Truck ? -30.98 : -30.3,Floor+(Truck ? 16.4 : 17.36)) : Rest},
             {.934,Cross && !Truck ? Rest+FVector(0.,0.,1.43) : Rest}, {.966,Rest}
         };
         const FName Shoulder=Left ? TEXT("upperarm_l") : TEXT("upperarm_r");
@@ -135,7 +136,15 @@ void Fit(UPoseableMeshComponent* Rider, FTransform& Root, float Side, float Phas
             {.857,Cross ? Point(X0+24.,14.,Z0+39.) : Wheel}, {.956,Wheel}
         };
         const float Touch=Ramp(Phase,.0f,Lead ? .085f : .057f)*(1.f-Ramp(Phase,.927f,.99f));
-        PlaceLimb(Rider,Shoulder,Elbow,Palm,Lead ? Follow(Brace,Phase) : Follow(Pull,Phase),
+        // Sweep the fingers behind the lower rim on the way from the
+        // door. When crossing the console both wrists approach later,
+        // as the shoulders square up. Leave the seated grip unchanged.
+        FVector Reach=Lead ? Follow(Brace,Phase) : Follow(Pull,Phase);
+        if (Cross)
+            Reach.X-=.94*Ramp(Phase,.89f,.94f)*(1.f-Ramp(Phase,.956f,.989f));
+        else if (Left)
+            Reach.X-=1.32*Ramp(Phase,.71f,.756f)*(1.f-Ramp(Phase,.801f,.861f));
+        PlaceLimb(Rider,Shoulder,Elbow,Palm,Reach,
             Point(-.72,Lead ? -.58 + (Truck && Cross ? .163*Ramp(Phase,.767f,.851f)*(1.f-Ramp(Phase,.889f,.946f)) : 0.) : .7,-.46),Touch);
         const float Weight=Ramp(Phase,.008f,.101f)*(1.f-Ramp(Phase,.92f,.992f));
         if (Weight < .001f) continue;

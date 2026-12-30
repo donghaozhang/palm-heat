@@ -2,9 +2,10 @@
 import math
 import numpy as np
 from volt_cockpit import bridge, wheel
+from volt_rear import backseat
 from volt_mesh import (X,Y,Z, norm, lerp, scaled, FLOCK,WINDOW,METAL,SEAT,CARPET,
                        TREAD,BRIGHT,GRAPHITE,INSERT,SCREEN,PIANO,PAINT,LIGHT,BRAKE,DRL,
-                       SIGNAL,CALIPER,DISC,BLACK,PIPING,HUD,ALLOY,ASSIST)
+                       SIGNAL,CALIPER,DISC,BLACK,PIPING,HUD,ALLOY,ASSIST,INLAY,LEGEND)
 
 def wheels(t):
     # Lathes are in the local axle frame. The caliper lives on the carrier.
@@ -95,137 +96,261 @@ def wheels(t):
                   (.83,gap*.5+1.79,1.31),rounding=.43,lod=1)
     t.part=0
 
-def chair(t,x,y,z,rear):
+def chair(t,x,y,z):
     # Sides of the cushion rise around the thighs. Leave the seat pan below
     # the pelvis and keep the upper bolster well behind the shoulder line.
-    a=math.radians(17. if rear else (13. if t.truck else 20.))
+    a=math.radians(13. if t.truck else 20.)
     up=Z*math.cos(a)-X*math.sin(a)
     forward=norm(np.cross(Y,up))
     frame=(forward,Y,up)
     p=np.array([x,y,z])
-    if not rear:
-        p-=X*2.28+Z*(5.02 if t.truck else 4.53)
-    lean=p-X*(13.5 if rear else (19.4 if t.truck else 17.6))
-    if not rear:lean+=Z*3.39
+    p-=X*2.28+Z*(5.02 if t.truck else 4.53)
+    lean=p-X*(19.4 if t.truck else 17.6)
+    lean+=Z*3.39
     t.box(FLOCK,p+X*8.56-Z*11.8,(23.,25.,5.5),rounding=3.)
     t.ellipsoid(SEAT,p+X*10.4-Z*6.7,(26.,24.,7.2),n=22,h=10,k=.61)
     back=lean+up*32.-X*2.2
     t.ellipsoid(SEAT,back,(7.5,24.,31.3),frame=frame,n=22,h=10,k=.62)
     t.ellipsoid(INSERT,back+forward*6.8,(1.33,16.,27.),frame=frame,n=16,h=8,k=.63)
-    if not rear:
-        t.ellipsoid(INSERT,p+X*12.-Z*.69,(20.,15.2,1.27),n=16,h=8,k=.58)
-        t.box(FLOCK,back-forward*5.,(3.1,20.,27.4),frame=frame,rounding=2.)
+    t.ellipsoid(INSERT,p+X*12.-Z*.69,(20.,15.2,1.27),n=16,h=8,k=.58)
+    t.box(FLOCK,back-forward*5.,(3.1,20.,27.4),frame=frame,rounding=2.)
     for side in (-1.,1.):
-        at=lean+Y*side*19.9+forward*(5. if rear else 4.36)
-        if rear:
-            t.ellipsoid(SEAT,at+up*30.,(7.4,6.1,26.),frame=frame,n=14,h=8,k=.66)
-        else:
-            # The wing narrows into the yoke instead of ending in a ball.
-            # Fold it towards the seat centre at shoulder height.
-            a=np.linspace(0.,math.tau,21)[None,:]
-            height=np.linspace(-1.46,1.49,17)[:,None]
-            z=30.+scaled(np.sin(height),.707)*25.76
-            q=np.clip((z-33.)/23.,0.,1.)
-            rad=np.cos(height)**.684
-            u=7.16*rad*scaled(np.cos(a),.672)-q*q*(2.13 if t.su else 2.98)
-            v=(5.69 if t.truck else 5.52)*rad*scaled(np.sin(a),.677)-q*q*(2.71 if t.truck else 3.63)
-            ring=at+forward*u[:,:,None]+side*Y*v[:,:,None]+up*z[:,:,None]
-            uv=np.stack(np.broadcast_arrays(a*6.12,z),axis=-1)/14.4
-            ns=norm(np.cross(np.gradient(ring,axis=1),np.gradient(ring,axis=0)))*side
-            t.grid(SEAT,ring,ns,normal=ns,uv=uv,reduce=(2,2))
-            for i,end in [(0,-1.),(-1,1.)]:t.panel(SEAT,ring[i,:-1],up*end)
-            t.tube(INSERT,ring[:,3]+ns[:,3]*.037,.141,5,axis=Y,lod=1)
-            t.tube(FLOCK,ring[:,8]+ns[:,8]*.011,.116,5,axis=Y,lod=1)
+        at=lean+Y*side*19.9+forward*4.36
+        # The wing narrows into the yoke instead of ending in a ball.
+        # Fold it towards the seat centre at shoulder height.
+        a=np.linspace(0.,math.tau,21)[None,:]
+        height=np.linspace(-1.46,1.49,17)[:,None]
+        z=30.+scaled(np.sin(height),.707)*25.76
+        q=np.clip((z-33.)/23.,0.,1.)
+        rad=np.cos(height)**.684
+        u=7.16*rad*scaled(np.cos(a),.672)-q*q*(2.13 if t.su else 2.98)
+        v=(5.69 if t.truck else 5.52)*rad*scaled(np.sin(a),.677)-q*q*(2.71 if t.truck else 3.63)
+        ring=at+forward*u[:,:,None]+side*Y*v[:,:,None]+up*z[:,:,None]
+        uv=np.stack(np.broadcast_arrays(a*6.12,z),axis=-1)/14.4
+        ns=norm(np.cross(np.gradient(ring,axis=1),np.gradient(ring,axis=0)))*side
+        t.grid(SEAT,ring,ns,normal=ns,uv=uv,reduce=(2,2))
+        for i,end in [(0,-1.),(-1,1.)]:t.panel(SEAT,ring[i,:-1],up*end)
+        t.tube(INSERT,ring[:,3]+ns[:,3]*.037,.141,5,axis=Y,lod=1)
+        t.tube(FLOCK,ring[:,8]+ns[:,8]*.011,.116,5,axis=Y,lod=1)
         t.ellipsoid(SEAT,p+Y*side*20.+X*11.2-Z*4.21,(23.,4.7,7.2),n=14,h=8,k=.73)
-        if not rear:
-            t.tube(INSERT,ring[:,0]+ns[:,0]*.015,.148,5,axis=Y,lod=1)
-            t.rod(INSERT,p+Y*side*17.5+X*4.+Z*1.8,p+Y*side*17.5+X*30.+Z*1.5,.28,5,lod=1)
+        t.tube(INSERT,ring[:,0]+ns[:,0]*.015,.148,5,axis=Y,lod=1)
+        t.rod(INSERT,p+Y*side*17.5+X*4.+Z*1.8,p+Y*side*17.5+X*30.+Z*1.5,.28,5,lod=1)
+        if side*y<0.:
             t.box(BLACK,p+Y*side*27.2+X*1.-Z*3.,(2.21,1.94,6.5),lod=1)
             t.box(BRAKE,p+Y*side*27.2+X*1.+Z*3.7,(1.5,1.6,.58),lod=0)
+        else:
+            # Outboard trim carries the seat controls, not a second latch.
+            switch=p+Y*side*25.14+X*12.4-Z*11.
+            t.box(GRAPHITE,switch,(14.1,.553,3.93),rounding=.51,lod=1)
+            t.box(ALLOY,switch+Y*side*.631+X*6.,(4.31,.47,.91),lod=1)
+            t.rod(BRIGHT,switch+Y*side*1.12+X*2.84,switch+Y*side*1.12+X*9.6,.18,5,lod=0)
+            t.rod(ALLOY,switch+Y*side*.72-X*4.33+Z*2.67,switch+Y*side*.72-X*2.7-Z*1.98,.773,7,lod=1)
+            t.rod(METAL,switch-X*9.78,switch+Y*side*1.24-X*9.78,1.477,11,lod=1)
         t.rod(BRIGHT,lean+Y*side*6.4+up*58.,lean+Y*side*6.4+up*66.,.73,6,lod=1)
-    rest=lean+up*(63 if rear else 68)
-    if rear:
-        t.ellipsoid(SEAT,rest,(6.9,13.7,9.),frame=frame,k=.6,n=18,h=8)
+    rest=lean+up*68.
+    # Wrapped head restraint with a welt where the crown meets the
+    # side panels. The shoulders and the contact face retain their fit.
+    height=10.8
+    half=13.7
+    k=.54 if t.truck else .585 if t.su else .56
+    t.ellipsoid(SEAT,rest,(6.9,half,height),frame=frame,k=k,n=28,h=14)
+    theta=np.linspace(0.,math.tau,49)
+    for offset in (-1.,1.):
+        f=.818*offset
+        scale=(1.-abs(f)**(2./k))**(k*.5)
+        ring=rest+Y*half*f+scale*(
+            forward*7.055*scaled(np.cos(theta)[:,None],k)+up*10.91*scaled(np.sin(theta)[:,None],k))
+        t.tube(FLOCK,ring,.103,5,lod=1,loop=True,axis=Y)
+        # Top stitch on the welt follows arc length, not ellipse angle.
+        arc=np.r_[0.,np.cumsum(np.linalg.norm(np.diff(ring,axis=0),axis=-1))]
+        def sew(d):
+            p=np.array([np.interp(d,arc,v) for v in ring.T])-Y*.262*offset
+            return p+norm(p-rest-Y*half*f)*.025
+        for d in np.arange(.1,arc[-1]-.76,.942):
+            t.rod(INSERT,sew(d),sew(d+.562),.075,4,lod=0,cap=False)
+    # Separate satin backing and flush map pocket with rolled upper
+    # binding and a fine reveal; nothing extends into the next row.
+    backplate=back-forward*8.14-up*8.32
+    t.box(GRAPHITE,backplate,(.49,17.46,14.72),frame=frame,rounding=.42,lod=1)
+    t.box(FLOCK,backplate-forward*.47-up*.17,(.27,17.12,14.22),frame=frame,rounding=.19,lod=1)
+    t.rod(BLACK,backplate+up*13.8-Y*17.,backplate+up*13.8+Y*17.,.51,6,lod=1)
+    t.rod(INSERT,backplate+up*13.1-Y*16.7-forward*.73,backplate+up*13.1+Y*16.7-forward*.73,.14,6,lod=0)
+    # Dark trim caps on the shoulder shell meet the vertical seam.
+    for sg in (-1.,1.):
+        cap=back-forward*8.066+up*16.
+        t.tube(GRAPHITE,[cap+sg*Y*z+up*h for z,h in [(19.,-7.),(19.,7.),(18.4,9.34),(15.2,11.04),(3.4,11.04)]],.251,5,lod=1)
+        t.rod(INSERT,back-forward*8.23+up*16.+Y*sg*3.,back-forward*8.23+up*16.+Y*sg*12.,.186,6,lod=1)
+    # Fit the seams to the actual cushion surface. The two sedans have
+    # a smooth centre panel. The truck retains horizontal pleats.
+    def inset(y,z):
+        cap=max(0.,1.-abs(y/16.)**(2./.63)-abs(z/27.)**(2./.63))**.315
+        return back+forward*(6.8+1.32*cap)+Y*y+up*z
+    if t.truck:
+        for j in range(5):
+            t.tube(SEAT,[inset(r,(j-2)*8.13) for r in (-14.,-11.,-7.,0.,7.,11.,14.)],.208,5,lod=1)
+        for j in range(5):
+            base=p+X*(j*5.+2.)+Z*.53
+            t.tube(INSERT,[base+Y*w-Z*(abs(w)/14.)**3*.32 for w in (-14.,-9.,0.,9.,14.)],.148,5,lod=0)
     else:
-        # Wrapped head restraint with a welt where the crown meets the
-        # side panels. The shoulders and the contact face retain their fit.
-        height=10.8
-        half=13.7
-        k=.54 if t.truck else .585 if t.su else .56
-        t.ellipsoid(SEAT,rest,(6.9,half,height),frame=frame,k=k,n=28,h=14)
-        theta=np.linspace(0.,math.tau,49)
-        for offset in (-1.,1.):
-            f=.818*offset
-            scale=(1.-abs(f)**(2./k))**(k*.5)
-            ring=rest+Y*half*f+scale*(
-                forward*7.055*scaled(np.cos(theta)[:,None],k)+up*10.91*scaled(np.sin(theta)[:,None],k))
-            t.tube(FLOCK,ring,.103,5,lod=1,loop=True,axis=Y)
-            # Top stitch on the welt follows arc length, not ellipse angle.
-            arc=np.r_[0.,np.cumsum(np.linalg.norm(np.diff(ring,axis=0),axis=-1))]
-            def sew(d):
-                p=np.array([np.interp(d,arc,v) for v in ring.T])-Y*.262*offset
-                return p+norm(p-rest-Y*half*f)*.025
-            for d in np.arange(.1,arc[-1]-.76,.942):
-                t.rod(INSERT,sew(d),sew(d+.562),.075,4,lod=0,cap=False)
-        # Separate satin backing and flush map pocket with rolled upper
-        # binding and a fine reveal; nothing extends into the next row.
-        backplate=back-forward*8.14-up*8.32
-        t.box(GRAPHITE,backplate,(.49,17.46,14.72),frame=frame,rounding=.42,lod=1)
-        t.box(FLOCK,backplate-forward*.47-up*.17,(.27,17.12,14.22),frame=frame,rounding=.19,lod=1)
-        t.rod(BLACK,backplate+up*13.8-Y*17.,backplate+up*13.8+Y*17.,.51,6,lod=1)
-        t.rod(INSERT,backplate+up*13.1-Y*16.7-forward*.73,backplate+up*13.1+Y*16.7-forward*.73,.14,6,lod=0)
-        # Dark trim caps on the shoulder shell meet the vertical seam.
-        for sg in (-1.,1.):
-            cap=back-forward*8.066+up*16.
-            t.tube(GRAPHITE,[cap+sg*Y*z+up*h for z,h in [(19.,-7.),(19.,7.),(18.4,9.34),(15.2,11.04),(3.4,11.04)]],.251,5,lod=1)
-            t.rod(INSERT,back-forward*8.23+up*16.+Y*sg*3.,back-forward*8.23+up*16.+Y*sg*12.,.186,6,lod=1)
-    for j in range(5):
-        base=back+forward*8.05+up*(j-2)*8.3
-        t.rod(SEAT,base-Y*15.,base+Y*15.,.4,5,lod=1)
-    if not rear:
-        for j in range(6):
-            base=p+X*(j*5.+2.)+Z*.69
-            t.rod(SEAT,base-Y*14.1,base+Y*14.1,.33,5,lod=0)
+        for side in (-1.,1.):
+            pts=[(side*r,h) for r,h in ((10.1,-21.),(11.2,-16.),(12.3,-8.),(12.81,3.),
+                                         (12.8,13.),(11.88,19.),(10.08,21.),(6.,22.33),(0.,22.97))]
+            t.tube(SEAT,[inset(r,h) for r,h in pts],.168,5,lod=1)
+        if t.su:
+            for h in (-11.26,10.51):
+                t.tube(SEAT,[inset(r,h-.013*r*r) for r in (-12.,-8.,-4.,0.,4.,8.,12.)],.147,5,lod=1)
 
 def cabin(t):
     t.part=0
     px,py,pz=t.pelvis
     w=np.array(t.axle)
     for side in (-1.,1.):
-        chair(t,px,abs(py)*side,pz,False)
-        chair(t,px-(96. if t.truck else 84.),abs(py)*side,pz-(0. if t.truck else 4.),True)
+        chair(t,px,abs(py)*side,pz)
+    backseat(t)
     # Pedals and footwell are set from the same floor plane as the driver IK.
-    for i,y in enumerate((py-12,py+12)):
-        t.box(ALLOY,(px+88.74,y,t.floor+14.),(1.43,4.9,6.+i),rounding=.75,lod=1)
-        for z in range(4):t.box(FLOCK,(px+87.27,y,t.floor+10.3+2.4*z),(.17,4.,.35),lod=0)
+    # Cant each pad to the swept shoe, not the dashboard. The yoke
+    # saloon hangs both pedals. The other two have a floor pivot on
+    # the accelerator and a hanging brake.
+    wall=t.axle[0]+51.
+    for gas,y in enumerate((py-12,py+12)):
+        organ=gas and (t.truck or t.su)
+        if organ:
+            w,h,lanes=(3.02,11.74,3) if t.truck else (3.31,11.31,4)
+            rate,base,height=.40,77.49,12.39
+        elif gas:
+            w,h,lanes=3.11,7.24,3
+            rate,base,height=.55,74.46,16.41
+        else:
+            w,h,lanes=(6.87,3.79,9) if t.su else (5.71,4.37,6) if t.truck else (6.,4.78,6)
+            rate,base,height=.48,75.89,17.48
+        up=norm(Z+X*rate)
+        inward=norm(X-Z*rate)
+        frame=(inward,Y,up)
+        face=np.array((px+base+height*rate,y,t.floor+height))
+        if organ:
+            # The pin meets the lower end of the pedal at the mat.
+            pad=face-up*(h-.74)+inward*1.61
+            pivot=np.array((pad[0],y,t.floor+1.92))
+            t.box(FLOCK,pivot-Z*.71,(3.09,w+.93,.69),lod=1)
+            t.rod(GRAPHITE,pivot-Y*(w+.63),pivot+Y*(w+.63),1.12,9,lod=1)
+            t.rod(ALLOY,pivot-Y*(w+.89),pivot+Y*(w+.89),.57,7,lod=0)
+            t.box(BLACK,pivot+X*3.82+Z*4.01,(2.67,w-.54,5.21),frame=frame,lod=1)
+        else:
+            pivot=np.array((wall-3.71,y,t.floor+29.61))
+            a=face+inward*1.92
+            t.box(FLOCK,(wall-1.94,y,pivot[2]),(2.21,2.44,3.26),lod=1)
+            t.box(GRAPHITE,(a+pivot)*.5,(1.04,1.42,np.linalg.norm(a-pivot)*.5),frame=(norm(np.cross(Y,pivot-a)),Y,norm(pivot-a)),lod=1)
+            t.rod(METAL,pivot-Y*2.19,pivot+Y*2.19,1.38,9,lod=0)
+            t.rod(ALLOY,pivot-Y*2.52,pivot+Y*2.52,.74,7,lod=0)
+        bevel=.41 if t.truck else .97 if t.su else 1.43
+        t.box(BLACK,face+inward*1.89,(1.16,w+.14,h+.14),frame=frame,rounding=bevel,lod=1)
+        t.box(BRIGHT,face+inward*.621,(.416,w,h),frame=frame,rounding=.402,lod=1)
+        for offset in np.linspace(1.08-w,w-1.08,lanes):
+            trim=2.71 if t.truck and organ else .84
+            t.box(FLOCK,face+offset*Y+inward*.167+up*(trim-.84),(.167,.31,h-trim),frame=frame,lod=0)
+        if t.truck and organ:
+            t.rod(ALLOY,face-up*(h-1.94)-inward*.03,face-up*(h-1.94)+inward*.25,.42,8,lod=0)
+    if t.truck:
+        # Ribbed kick panel folded into the raised centre tunnel.
+        kink=np.array((px+69.71,0.,t.floor+1.03))
+        tangent=norm(X*.476+Z)
+        normal=norm(X-Z*.476)
+        half=16.48
+        t.box(GRAPHITE,kink+tangent*half+normal*1.42,(1.62,18.91,half+.26),frame=(normal,Y,tangent),lod=1)
+        t.box(GRAPHITE,kink-X*15.+Z*.46,(15.1,18.91,.97),lod=1)
+        for side in (-1.,1.):
+            for rib in range(5):
+                start=kink+Y*side*(5.84+rib*2.69)
+                t.box(ALLOY,start+Z*1.37-X*15.,(14.94,.77,.34),lod=0)
+                t.box(ALLOY,start+tangent*(half+.64)-normal*.24,(.34,.77,half-.62),frame=(normal,Y,tangent),lod=0)
     for side in (-1.,1.):
-        t.box(CARPET,(px+47,side*40,t.floor+.29),(31,21,.26),lod=1)
+        # A bound mat runs from the seat rails to the toe board. The
+        # grooves occupy the forward end and stay flush near the heels.
+        end=t.axle[0]+49.76
+        center=(px+16.+end)*.5
+        half=end-center
+        mat=np.array((center,side*40.,t.floor+.29))
+        t.box(CARPET,mat,(half,22.12,.26),lod=1)
+        for rim in (-1.,1.):
+            t.box(FLOCK,mat+Y*rim*22.08+Z*.21,(half,.28,.27),lod=1)
+        # The reinforced heel area sits just under the soles, including
+        # the lower approach of the passenger-side slide across the seat.
+        if side<0.:
+            patch=np.array((px+59.42,py,t.floor+1.14))
+            t.box(BLACK,patch,(9.97,18.64,.69),rounding=.61,lod=1)
+            for rib in range(-8,9):
+                t.box(GRAPHITE,patch+Z*.69+Y*2.13*rib,(9.41,.64,.132),lod=0)
+        if t.truck:
+            for rib in range(-7,8):
+                t.box(GRAPHITE,mat+X*(half-9.1)+Z*.282+Y*2.61*rib,(8.42,.67,.157),lod=0)
     # Keep the console clear of the knees regardless of exterior shoulder height.
-    dz=t.pivots[1][2]+19.8
+    dz=t.pivots[1][2]+(26.25 if t.truck else 19.8)
     dx=t.axle[0]+32.
     t.box(FLOCK,(dx+5.,0,dz-5.),(17.,79.,8.4),rounding=4.28)
+    # The footwell has a dark bulkhead all the way to the outboard kick
+    # panels. The piano-black air outlet sits above the bright trim.
+    h=dz-t.floor-10.
+    t.box(CARPET,(dx+19.,0.,t.floor+.48*h),(1.55,78.15,.53*h))
+    for side in (-1.,1.):
+        t.box(FLOCK,(dx+10.,side*77.93,t.floor+.515*h),(13.09,3.64,h*.537))
+        # Keep the dash end behind the bright insert as the door seals.
+        t.box(GRAPHITE,(dx-4.,side*76.48,dz-12.),(10.95,1.69,8.19),rounding=.93)
     if t.truck:
-        t.box(BRIGHT,(dx-11.5,0,dz-5.),(1.6,78.,3.74),rounding=.63)
-        # The white strip wraps from the wide dash onto both angular doors.
-        for j,side in enumerate((-1.,1.)):
-            t.part=j+1
-            t.box(ALLOY,(25.,side*83.,dz-.69),(48.,2.58,5.21),rounding=.7)
-            t.box(BRIGHT,(25.,side*80.76,dz-1.),(48.,.44,4.98),rounding=.42)
-            t.box(PIANO,(31.,side*80.24,dz-5.67),(19.,.44,.75),rounding=.42)
-        t.part=0
+        # The truck uses a folded composite blade and coloured liner.
+        # Its cut returns sit on the doors, not on the fixed cross-car pad.
+        y=np.array([-79.,-72.,-58.,-18.,18.,58.,72.,79.])
+        u=np.clip((abs(y)-58.)/21.,0.,1.)
+        a=np.stack([dx-13.-2.51*u,y,dz+1.69-.66*u],axis=-1)
+        b=a-Z*4.21-X*.46
+        c=b+X*3.14-Z*6.06
+        t.strip(INLAY,a,b,-X)
+        t.strip(INLAY,b,c,-X-Z*.42)
+        t.strip(LEGEND,a,a+X*.67+Z*.13,Z)
+        t.strip(BLACK,c,c+X*2.82,-Z)
+        t.tube(GRAPHITE,a+X*.34+Z*.77,.55,5)
+        t.tube(PIPING,a+Z*.197,.079,5)
     else:
-        t.box(INSERT if t.su else SEAT,(dx-11.48,0,dz-5.),(1.6,78.,2.9),rounding=1.27)
-        t.box(FLOCK,(dx-4.95,py,dz+.23),(10.54,24.28,4.91),rounding=4.34)
-    t.box(METAL,(dx-13.1,0,dz-8.),(.5,77.5,.65),lod=1)
-    t.box(PIPING,(dx-13.2,0,dz-2.28),(.58,77.5,.17))
-    t.box(PIANO,(dx-12.91,45.,dz-.36),(.39,28.69,.92),rounding=.17)
-    t.box(FLOCK,(dx+3.,42.,dz-13.3),(12.4,31.4,5.73),rounding=1.76)
-    t.box(GRAPHITE,(dx-9.53,42.,dz-12.6),(.42,31.1,4.64),rounding=.34)
-    t.box(METAL,(dx-9.97,42.,dz-11.1),(.33,6.6,.34),rounding=.31,lod=1)
+        # Separate brow, side pockets and a recessed backing. Previously a
+        # solid block in front of the instruments hid their lower half.
+        sw=13.41 if t.su else 16.
+        sh=4.47 if t.su else 5.26
+        # Offset the binnacle against the driver's real sightline. On the
+        # low saloon the hand-rest of the yoke used to occlude the speed.
+        rise=1.64 if t.su else 6.32
+        top=dz+rise+3.7+sh
+        t.box(SEAT if t.su else INLAY,(dx-11.69,0,dz-6.65),(1.71,78.,3.83),rounding=.96)
+        t.box(PIANO,(dx-12.06,0.,dz-1.36),(1.13,78.,1.23),rounding=.42)
+        t.box(FLOCK,(dx-7.14,py,dz+3.5+rise*.5),(5.1,sw+4.51,sh+1.33+rise*.5),rounding=1.35)
+        y=np.array([-sw-8.,-sw-6.,-sw-3.9,-sw-2.65,-sw-1.03,sw+1.03,sw+2.65,sw+3.9,sw+6.,sw+8.])
+        elev=np.interp(abs(y),[sw,sw+1.,sw+2.8,sw+4.1,sw+6.,sw+8.],[.0,-.09,-.62,-1.91,-4.61,-7.31])
+        front=np.stack([dx-16.76+np.abs(y)*.015,py+y,top+.92+elev],axis=-1)
+        # Return the rear skin into the scuttle with a soft ramp.
+        ridge=front+X*8.16-Z*.23
+        end=np.stack([np.full_like(y,dx+10.6),py+y,np.full_like(y,dz+2.19)],axis=-1)
+        t.strip(FLOCK,front,ridge,Z)
+        t.strip(FLOCK,ridge,end,Z+X*.38)
+        for s in (-1,1):
+            side=front[0 if s<0 else -1]
+            p=side-Z*(side[2]-(dz+1.11))
+            t.quad(FLOCK,side,p,p+X*14.,side+X*8.17-Z*.23,Y*s)
+            t.quad(GRAPHITE,side,p,p-Y*s*4.4,side-Y*s*4.4,-X)
+        t.box(FLOCK,(dx-13.56,py,dz+1.56),(2.47,sw+1.22,1.66+rise*.19),rounding=1.2)
+        t.strip(GRAPHITE,front,front-Z*.69,-X)
+        t.strip(BLACK,front-Z*.69,front-Z*.69+X*5.,-Z)
+        t.tube(INLAY if t.su else METAL,front+Z*.09,.145,5,lod=1)
+        t.box(PIPING,(dx-13.47,0,dz-2.85),(.159,77.5,.115))
+        t.box(METAL,(dx-13.52,0,dz-10.),(.26,77.5,.31),lod=1)
+        t.box(FLOCK,(dx+3.,42.,dz-15.17),(13.15,31.4,4.98),rounding=1.56)
+        t.box(GRAPHITE,(dx-10.45,42.,dz-14.21),(.42,31.1,3.24),rounding=.34)
+        t.box(METAL,(dx-10.97,42.,dz-12.97),(.33,6.6,.24),rounding=.21,lod=1)
+        if not t.su:
+            # Satin reveal between the vents and the white upholstered bow.
+            t.box(GRAPHITE,(dx-13.48,0,dz-3.82),(.33,77.5,1.18),rounding=.24,lod=1)
+            t.box(ALLOY,(dx-13.82,0,dz-4.96),(.11,77.42,.081),lod=1)
+        else:
+            for h in (-4.33,-4.61):
+                t.rod(FLOCK,(dx-13.401,-77.,dz+h),(dx-13.401,77.,dz+h),.067,4,lod=0)
     t.box(FLOCK,(dx-12.,0.,dz-5.7),(4.,9.,3.5),rounding=1.5)
-    for y in (-69.,-14.,13.,64.):
-        t.box(PIANO,(dx-13.59,y,dz-5.),(.47,7.,1.61),lod=1)
-        for j in (-1.,1.):t.box(METAL,(dx-14.01,y,dz-5.+j*.77),(.28,7.,.16),lod=0)
     # The cowl has a much longer run on the pickup. Keep the ends inside
     # the pillar returns and taper the upper pad to meet the curved glass.
     f=t.frontwindow
@@ -283,10 +408,16 @@ def cabin(t):
         t.box(PIANO,center-facing*.05,(.15,ww+.35,hh+.35),frame=(facing,along,up))
         plane=center+facing*.16
         a=along*ww;b=up*hh
-        t.quad(slot,plane-a-b,plane+a-b,plane+a+b,plane-a+b,facing,uv=[[0,1],[1,1],[1,0],[0,0]])
+        # The lower quarter of the instrument atlas holds two independent
+        # round gauges. Keep the rectangular cluster clear of their UVs.
+        bottom=.75 if slot==HUD else 1.
+        t.quad(slot,plane-a-b,plane+a-b,plane+a+b,plane-a+b,facing,uv=[[0,bottom],[1,bottom],[1,0],[0,0]])
         t.rod(ASSIST,center+up*(hh+.52)-along*ww*.64,center+up*(hh+.52)+along*ww*.64,.28,6)
-    display((dx-20.,0.,dz+1.1),(20.55,11.61) if t.truck else (17.8,10.01) if t.su else (18.9,10.5),SCREEN,-.145 if t.su else -.065)
+    stack=dz+(2.58 if t.su else 2.05 if t.truck else 1.73)
+    display((dx-20.,0.,stack),(20.55,11.61) if t.truck else (17.51,10.93) if t.su else (18.9,10.5),SCREEN,-.109 if t.su else -.065)
     if not t.truck:
-        display((dx-14.44,py,dz+3.01),(13.41,4.47) if t.su else (16.,5.26),HUD,0.)
-    bridge(t,dx,dz)
+        display((dx-16.41,py,dz+3.48+rise),(13.41,4.47) if t.su else (16.,5.26),HUD,0.)
+    # A taller truck fascia must not tip the passenger-side console into
+    # the leg transfer corridor. Its base belongs to the seat hardpoints.
+    bridge(t,dx,dz-6.45 if t.truck else dz)
     wheel(t)

@@ -206,7 +206,7 @@ struct FPalmPilot
             State==EState::Arrived ? FColor(86,238,168) :
             Active() ? FColor(35,222,255) : FColor(204,216,229);
         Display.Paint(V,V.Body,V.ModelId,int32(State)+Mode*8,Status(State,false),RouteName(),
-                      Active() ? Path.Preview() : TConstArrayView<FVector2D>(),Signal,HasStop() ? &Destination : nullptr);
+                      Active() ? Path.MapPreview() : TConstArrayView<FVector2D>(),Signal,HasStop() ? &Destination : nullptr);
     }
     void Tick(APalmVehicle& V,float Dt)
     {
@@ -260,7 +260,7 @@ struct FPalmPilot
         PalmMapBeachMM::FGuidance Out;
         const FPalmPilot* P = Vehicle ? Vehicle->Pilot.Get() : nullptr;
         if (!P || !Vehicle->Driver || Vehicle->IsBoarding() || (!P->Active() && P->State!=EState::Arrived)) return Out;
-        if (P->Active()) Out.Line = P->Path.Preview();
+        if (P->Active()) Out.Line = P->Path.MapPreview();
         Out.Road = P->RouteName(bChinese);
         Out.bStop = P->HasStop();
         Out.bArrived = P->State==EState::Arrived;

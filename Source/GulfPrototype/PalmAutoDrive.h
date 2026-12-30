@@ -78,6 +78,18 @@ public:
         return TConstArrayView<FVector2D>(Way.GetData()+Here,FMath::Min(96,Way.Num()-Here));
     }
 
+    /** The steering look-ahead can run beyond the stop for braking. Only draw
+     *  through the planner's actual stopping sample. An unconstrained cruise
+     *  or a stop beyond the loaded stretch still gets the whole preview. */
+    TConstArrayView<FVector2D> MapPreview() const
+    {
+        const auto Samples=Preview();
+        if (!bPlace || StopFar<0. || Samples.IsEmpty()) return Samples;
+        int32 Count=0;
+        while (Count<Samples.Num() && Far.IsValidIndex(Here+Count) && Far[Here+Count]<=StopFar) ++Count;
+        return TConstArrayView<FVector2D>(Samples.GetData(),Count);
+    }
+
 private:
     struct FAhead
     {

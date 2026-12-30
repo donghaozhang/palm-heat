@@ -1,4 +1,4 @@
-"""Non-interactive cockpit textures. Drive status has a separate live material."""
+"""Cockpit atlases. The live regions are updated by PalmTripScreen.inl."""
 from PIL import Image,ImageDraw,ImageFont
 import numpy as np
 import math
@@ -6,6 +6,80 @@ from functools import lru_cache
 
 @lru_cache(None)
 def face(size):return ImageFont.load_default(size)
+
+def miniature(t,art,left,top,width,height):
+    """Bake a product view of this exact mesh into the parked-car card.
+    Render locally, with a depth buffer and softbox response. No network,
+    photographic images, or extra runtime passes are needed.
+    """
+    scale=2
+    ww,hh=width*scale,height*scale
+    def unit(a):return a/np.maximum(1e-12,np.linalg.norm(a,axis=-1,keepdims=True))
+    front=unit(np.array([.72,-1.,.457 if t.truck else .406]))
+    right=unit(np.cross(front,[0.,0.,1.]))
+    up=unit(np.cross(right,front))
+    basis=np.stack((right,-up,front),axis=1)
+    paint=np.array([69.,146.,231.]) if t.su else np.array([161.,172.,186.]) if t.truck else np.array([226.,233.,238.])
+    base=np.array([[29,34,42],[36,56,71],[113,123,133],[59,67,73],[27,33,41],[29,35,44],
+                   [193,202,216],[57,63,72],[46,56,65],[22,27,34],[24,32,41],paint,
+                   [213,229,246],[218,29,44],[250,251,255],[219,87,45],[223,53,40],[84,90,98],
+                   [13,16,23],[154,172,191],[20,29,39],[119,127,138],[30,46,59],[144,151,165],
+                   [235,238,234],[24,29,37],[24,29,37],[24,29,37],[28,32,39]])
+    chunks=[]
+    for k,groups in enumerate(t.packed()):
+        for mat,(v,indices) in groups.items():
+            # The middle LOD includes the door trim and the turned wheels.
+            p=v[:,:3]*[-1.,-1.,1.]+np.asarray(t.pivots[k])
+            vi=v[:,3:6]*[-1.,-1.,1.]
+            camera=(p-[0.,0.,t.height*.51])@basis
+            camera[:,:2]*=(1720./(1720.-camera[:,2]))[:,None]
+            a=np.clip(vi@unit(np.array([.62,-.48,.82])),0,1)
+            b=np.clip(vi@unit(np.array([-1.,.21,.47])),0,1)
+            glint=2.*vi*(vi@front)[:,None]-front
+            sky=np.clip(.62+glint[:,2]*2.4,0.,1.)
+            env=.47+.434*a+.34*b+.19*sky
+            shine=49.*np.exp(-((glint[:,2]-.44)/.176)**2)+89.*np.maximum(0.,glint@unit(np.array([-.45,-.73,.48])))**26
+            if mat in (12,13,14,15):env[:]=1.;shine*=.1
+            if mat in (1,22):env+=.245*sky;shine*=.57
+            elif mat not in (2,6,11,21):shine*=.095
+            rgb=env[:,None]*base[mat]+shine[:,None]*np.array([.93,.977,1.])
+            rgb*=np.clip(.65+.35*p[:,2:3]/35.,.62,1.)
+            chunks.append(np.column_stack((camera,np.clip(rgb,0,255)))[indices[1]])
+    tri=np.concatenate(chunks)
+    lo=tri[:,:,:2].min(axis=(0,1));hi=tri[:,:,:2].max(axis=(0,1))
+    tri[:,:,:2]=(tri[:,:,:2]-(lo+hi)*.5)*min(.97*ww/(hi[0]-lo[0]),.92*hh/(hi[1]-lo[1]))+[ww*.5,hh*.49]
+    zbuffer=np.zeros(hh*ww,np.int64)
+    for j in range(0,len(tri),512):
+        block=tri[j:j+512]
+        low=np.ceil(block[:,:,:2].min(1)).astype(int)
+        extent=np.maximum(0,np.floor(block[:,:,:2].max(1)).astype(int)-low+1)
+        area=extent[:,0]*extent[:,1]
+        sel=np.repeat(np.arange(len(block)),area)
+        if not len(sel):continue
+        k=np.arange(len(sel))-(np.cumsum(area)-area)[sel]
+        x=low[sel,0]+k%extent[sel,0];y=low[sel,1]+k//extent[sel,0]
+        origin=block[:,0]
+        ed=block[:,1]-origin;sd=block[:,2]-origin
+        cross=ed[:,0]*sd[:,1]-sd[:,0]*ed[:,1]
+        inv=np.divide(1.,cross,out=np.zeros_like(cross),where=abs(cross)>1.e-7)[sel]
+        a=x-origin[sel,0];b=y-origin[sel,1]
+        u=(a*sd[sel,1]-b*sd[sel,0])*inv
+        v=(b*ed[sel,0]-a*ed[sel,1])*inv
+        keep=(u>=-1.e-6)&(v>=-1.e-6)&(u+v<1.000001)&(inv!=0)
+        i=sel[keep]
+        value=origin[i,2:]+ed[i,2:]*u[keep,None]+sd[i,2:]*v[keep,None]
+        depth=np.rint((value[:,0]+720.)*64.).astype(np.int64)
+        c=np.clip(np.rint(value[:,1:]),0,255).astype(np.int64)
+        packed=(depth<<24)|(c[:,0]<<16)|(c[:,1]<<8)|c[:,2]
+        np.maximum.at(zbuffer,y[keep]*ww+x[keep],packed)
+    panel=np.array(art.crop((left,top,left+width,top+height)),dtype=float)
+    y,x=np.mgrid[-.5:.5:complex(height),-.5:.5:complex(width)]
+    shadow=np.exp(-((x/.41)**4+((y-.289+x*.236)/.123)**2))
+    panel*=1.-.68*shadow[:,:,None]
+    pixels=np.repeat(np.repeat(panel,2,0),2,1)
+    mask=zbuffer.reshape(hh,ww)>0
+    pixels[mask]=(zbuffer[zbuffer>0,None]>>np.array([16,8,0]))&255
+    art.paste(Image.fromarray(np.uint8(pixels.reshape(height,2,width,2,3).mean((1,3)))),(left,top))
 
 def display(t,cluster):
     col=tuple(int(q*209)+35 for q in t.luminous)
@@ -54,7 +128,7 @@ def display(t,cluster):
     def car(x,y,r):
         def box(a,b,c,e,color,z=5):
             plate((x+r*a,y+r*b,x+r*c,y+r*e),color,max(1,round(z*r)))
-        paint=(30,146,177) if t.su else (168,176,187) if t.truck else (205,43,59)
+        paint=(22,161,250) if t.su else (168,176,187) if t.truck else (221,227,236)
         d.ellipse((x-37*r,y-61*r,x+37*r,y+66*r),fill=(26,32,39))
         for a in (-1,1):
             for b in (-1,1):box(a*26-4,b*33-9,a*26+4,b*33+9,(5,9,13),2)
@@ -71,76 +145,106 @@ def display(t,cluster):
             d.line((cx+i*n*.24,cy-m,cx+i*n,cy+m),gray,4)
             for k in (0,.27,.56,.84):
                 d.line((cx+i*n*(.085+k*.32),cy-m+2*m*k,cx+i*n*(.132+k*.32),cy-m+2*m*(k+.155)),(152,167,187),3)
+    def gradient(y0,y1,a,b):
+        for y in range(y0,y1):
+            l=(y-y0)/(y1-y0)
+            d.line((0,y,w,y),tuple(round((1.-l)*i+j*l) for i,j in zip(a,b)))
+    def azure(x,y,r):
+        for a in range(r,-1,-1):
+            k=math.sin((1-a/r)*math.pi*.49)
+            d.ellipse((x-a,y-a,x+a,y+a),fill=tuple(round((1-k)*i+k*j) for i,j in zip((22,34,48),(19,97,153))))
     if cluster:
+        # Speed, orientation and live pilot mode only replace the central
+        # 352 by 256 pixels. The flanking illustrations remain stationary.
+        ink=(236,243,249)
+        gradient(0,384,(6,10,18),(12,24,39) if t.su else (16,24,37))
+        if not t.truck:
+            accent=(22,196,218) if t.su else (73,138,243)
+            for a in (0.,math.pi):
+                path=[(int(510+226*math.cos(a+b*.01)),int(198+217*math.sin(a+b*.01))) for b in range(-60,61)]
+                d.line(path,accent,width=5 if t.su else 3)
+            for xx in (16,762):
+                d.line((xx,321,xx+235,321),(49,68,83),3)
+                d.line((xx,323,xx+155,323),accent,2)
+            if t.su:
+                car(147,179,1.757)
+                text(148,346,'SU7',white,24,'mm')
+                text(869,346,'ELECTRIC',white,22,'mm')
+            else:
+                miniature(t,art,7,107,246,146)
+                text(130,346,'MODEL S',ink,21,'mm')
+                text(872,346,'DUAL MOTOR',ink,21,'mm')
+            lanes(874,184,115,112)
+            car(874,222,.987)
+            text(510,161,'0',ink,174,'mm')
+            text(512,286,'km/h',gray,30,'mm')
+            text(512,38,t.badge,ink,24,'mm')
+            text(512,346,'PALM HEAT',gray,20,'mm')
         if t.su:
-            plate((8,8,1016,504),(12,29,48),36,(18,60,72))
-            car(168,254,2.77)
-            for j,l in enumerate(('FRONT','REAR')):
-                text(41,64+348*j,l,col,24)
-            text(316,55,'P   R   N   D',white,40)
-            text(324,371,'SU7   /   ELECTRIC',gray,32)
-            lanes(777,245,146,165)
-            car(777,293,1.28)
-            for j in range(18):
-                plate((307+j*18,238,318+j*18,283),col if j<12 else dim,4)
-        else:
-            for j,x in enumerate((164,860)):
-                for i in range(31):
-                    d.arc((x-137,111,x+137,386),126+i*8.75,132+i*8.75,
-                          white if i%5==0 else col if i<20 else dim,6 if i%5 else 11)
-                text(x,245,('ENERGY','DRIVE')[j],white,37,'mm')
-            lanes(512,257,171,175)
-            car(512,325,1.65)
-            text(512,43,t.badge,white,34,'mm')
-            text(512,460,'PALM HEAT',gray,25,'mm')
+            for j,x in enumerate((784,928)):
+                d.ellipse((x-62,386,x+62,510),fill=(7,13,22),outline=(101,128,152),width=2)
+                d.arc((x-55,393,x+55,503),142,388,accent if not j else (80,149,211),4)
+                text(x,444,'0' if j==0 else 'SU7',ink,44 if j==0 else 32,'mm')
+                text(x,473,'km/h' if j==0 else 'MAX',gray,15,'mm')
+        if not t.su:
+            # Separate inset for the rear console in the lower atlas row.
+            accent=(32,177,197) if t.truck else (64,154,224)
+            plate((13,385,273,511),(8,15,25),10,dim)
+            text(144,403,'REAR  /  CABIN',white,13,'mm')
+            for u in (66,222):
+                d.arc((u-25,421,u+25,471),120,423,accent,4)
+                text(u,445,'AIR',white,14,'mm')
+            for j in range(3):
+                y=432+12*j
+                d.line((116,y,170,y),col if j==1 else gray,3)
+            d.line((35,481,252,481),dim,1)
+            for u in (71,119,167,215):
+                d.rounded_rectangle((u-6,489,u+6,499),2,fill=accent if u==119 else gray)
         return np.asarray(art)
     if t.su:
-        text(27,12,'SU7  /  PALM HEAT',white,21)
-        text(368,12,'DRIVE       CABIN       ENERGY       MAP',gray,17)
-        plate((16,51,228,431),(22,40,73),16,dim)
-        for i in range(24,0,-1):
-            d.ellipse((121-i*4,227-i*7,121+i*4,227+i*7),fill=(20,109-i*2,150-i*3))
-        car(121,225,1.88)
-        text(119,394,'VEHICLE',white,18,'mm')
-        route(240,51,721,431,False)
-        plate((732,51,1006,431),(50,39,57),16)
-        # Original sunset card. Deliberately no album art or third party UI.
-        for y in range(183):
-            f=y/182
-            d.line((747,y+67,990,y+67),(int(100+150*f),int(55+70*f),int(128-54*f)),1)
-        d.ellipse((818,99,924,205),fill=(255,209,146))
-        for y in range(191,250,9):
-            d.line((747,y,990,y),(78,41,85),5)
-        d.polygon([(747,249),(747,173),(803,216),(847,246),(876,207),(906,229),(990,179),(990,249)],(20,21,48))
-        text(760,276,'SOUTH BEACH',white,23)
-        text(759,318,'COASTAL DRIVE',gray,17)
-        text(759,364,'WATERFRONT',col,15)
+        gradient(0,512,(27,31,52),(8,11,27))
+        plate((13,48,229,431),(22,34,48),16,dim)
+        azure(121,199,102)
+        car(121,201,1.83)
+        text(121,359,'VEHICLE',white,17,'mm')
+        text(121,395,'PALM HEAT',gray,13,'mm')
+        route(240,48,719,431,False)
+        plate((731,48,1006,431),(22,30,49),16,dim)
+        miniature(t,art,741,102,256,155)
+        text(750,68,'SU7',white,22)
+        text(750,267,'DRIVER PROFILE',col,16)
+        text(750,296,'COAST ROAD',white,24)
+        d.line((753,348,980,348),dim,2)
+        for j in range(3):
+            x=792+j*76
+            d.ellipse((x-15,376,x+15,406),outline=white,width=2)
+            if j==1:d.line((x,380,x,391),col,3)
+            else:d.line((x-6,391,x+6,391),white,3)
+        text(20,13,'SU7     /     ELECTRIC',white,18)
+        text(779,14,'PALM HEAT    /    ROAD',gray,16)
     else:
-        day=not t.truck
-        n=370 if day else 406
-        text(20,12,t.badge,white,24)
-        text(739,16,'PALM HEAT    /    NAVIGATION',gray,16)
+        # On the truck a graphite grid sits below the parked model. The
+        # silhouette and reflections are baked from the actual PHV1 mesh.
+        width=400 if t.truck else 368
+        ink=(33,44,56);smoke=(75,95,113)
+        gradient(0,451,(233,236,238),(197,206,214) if t.truck else (219,225,229))
+        text(23,13,t.badge,ink,22)
+        text(752,16,'PALM HEAT   /   NAVIGATION',smoke,16)
         if t.truck:
-            d.polygon([(16,412),(16,50),(n-17,50),(n-17,412)],(24,29,34))
-            text(39,81,'TERRAIN',gray,21)
-            for j in range(7):
-                d.line((25,372-j*16,n-30,370-j*16),dim,1)
-            for i in range(9):
-                d.line((188,252,45+i*36,392),dim,1)
-            d.polygon([(39,268),(114,212),(183,150),(319,207),(356,247),(323,285),(86,285)],(168,178,187))
-            d.polygon([(116,215),(186,162),(262,200),(263,215)],(22,36,45))
-            d.line((49,248,343,199),(218,230,239),3)
-            for x in (101,291):
-                d.regular_polygon((x,273,41),8,fill=(10,13,17),outline=(211,215,219))
-                d.regular_polygon((x,273,25),8,fill=(62,69,78),outline=(96,104,116))
-            text(39,384,'DUAL DRIVE   /   CHASSIS',white,17)
-        else:
-            text(27,69,'P      R      N      D',white,21)
-            lanes(182,268,145,136)
-            car(182,304,1.29)
-            text(32,385,'MODEL S',gray,17)
-        route(n,48,1004,431,day)
-    d.line((16,447,1007,447),dim,1)
+            for k in range(7):
+                d.line((5,293+12*k,389,274+k*12),(183,192,204),1)
+            for i in range(8):
+                d.line((201,232,-160+i*97,381),(183,192,204),1)
+        miniature(t,art,6,99,width-17,234)
+        text(25,68,'DUAL MOTOR     /    AWD',smoke,16)
+        text(26,364,'CYBERTRUCK' if t.truck else 'MODEL S',ink,28)
+        text(26,403,'STAINLESS STEEL' if t.truck else 'PEARL WHITE',smoke,15)
+        route(width,48,1007,431,True)
+    d.line((14,449,1007,449),dim,2)
     for i,s in enumerate(('CABIN','MAP','DRIVE','VIEW','VENTS','ENERGY')):
-        text(80+i*171,478,s,col if i==1 else white,18,'mm')
+        x=72+i*173
+        c=col if i==1 else white
+        d.rounded_rectangle((x-54,473,x-34,493),radius=5,fill=(49,82+i*12,166+i*9),outline=c,width=1)
+        d.line((x-48,483,x-40,483),white,2)
+        text(x+14,482,s,c,17,'mm')
     return np.asarray(art,dtype=np.uint8)

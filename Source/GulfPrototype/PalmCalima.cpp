@@ -34,6 +34,9 @@ constexpr int32 Pictures = 10, Finishes = 23, MaxSlots = 29, Depths = 3;
 // Optional EV-only row between the common finishes and the tablet.
 // Older PHV1 files (including the first EVs) still have 23 rows.
 constexpr uint32 RearPane=22;
+// The cockpit extension keeps the same ten maps. Satin trim and lettering
+// occupy two formerly unused rows. Old kits still end at glass or paint.
+constexpr uint32 Inlay=23,Legend=24,TrimRows=2;
 constexpr int64 PackedLimit = 12 * 1024 * 1024, RawLimit = 20 * 1024 * 1024;
 // Never derive a path from a user-supplied vehicle name.
 constexpr int32 ElectricCount=UE_ARRAY_COUNT(ElectricModels);
@@ -173,13 +176,13 @@ struct FPart
         }
     }
 
-    bool Read(FMemoryReader& In, int32& Points, int32* Faces, TArrayView<FSection> More, bool bCalima, bool bPrivacy)
+    bool Read(FMemoryReader& In, int32& Points, int32* Faces, TArrayView<FSection> More, bool bCalima, bool bPrivacy, bool bTrim)
     {
         float X=0, Y=0, Z=0;
         uint32 Count=0;
         In << X << Y << Z << Count;
         Pivot=FVector(X,Y,Z);
-        if (In.IsError() || Pivot.ContainsNaN() || Pivot.GetAbsMax()>300. || !Count || Count>uint32(Finishes+(bPrivacy?1:0))) return false;
+        if (In.IsError() || Pivot.ContainsNaN() || Pivot.GetAbsMax()>300. || !Count || Count>uint32(Finishes+(bPrivacy?1:0)+(bTrim?TrimRows:0u))) return false;
         TArray<FSection> Groups;
         Groups.SetNum(Count);
         for (FSection& S : Groups)
@@ -187,7 +190,9 @@ struct FPart
             uint32 Size=0, Use[Depths]{};
             In << S.Finish << Size;
             for (auto& N : Use) In << N;
-            if (In.IsError() || (S.Finish>=RearPane && S.Finish!=28 && !(bPrivacy && S.Finish==RearPane)) || Slots.Contains(S.Finish) ||
+            const bool bLocalTrim=bTrim && (S.Finish==Inlay || S.Finish==Legend);
+            if (In.IsError() || (S.Finish>=RearPane && S.Finish!=28 && !bLocalTrim &&
+                !(bPrivacy && S.Finish==RearPane)) || Slots.Contains(S.Finish) ||
                 Size<3 || Size>65535 || (Points+=int32(Size))>180000) return false;
             Slots.Add(S.Finish);
             S.Corners.SetNumUninitialized(Size);
@@ -293,7 +298,8 @@ struct FKit
         In.Seek(384); // Embedded attribution travels with the mesh.
         uint32 Pics=0, Mats=0, PiecesInFile=0;
         In << Pics << Mats << PiecesInFile;
-        const bool bPrivacy=!bCalima && Mats==Finishes+1;
+        const bool bTrim=!bCalima && Mats==Finishes+1+TrimRows && Pics==Pictures;
+        const bool bPrivacy=!bCalima && (Mats==Finishes+1 || bTrim);
         if ((Pics!=9 && Pics!=Pictures) || (Mats!=Finishes && !bPrivacy)) return false;
         if (PiecesInFile!=Parts && !(bAero && bPrivacy && PiecesInFile==MaxParts)) return false;
         PieceCount=int32(PiecesInFile);
@@ -339,7 +345,7 @@ struct FKit
         TArray<FSection> Tail;
         bTail=bWantsTail && ReadTail(Tail);
         for (int32 K=0; K<PieceCount; ++K)
-            if (!Pieces[K].Read(In,Points,Faces,K==0 ? MakeArrayView(Tail) : TArrayView<FSection>(),bCalima,bPrivacy && K==0)) return false;
+            if (!Pieces[K].Read(In,Points,Faces,K==0 ? MakeArrayView(Tail) : TArrayView<FSection>(),bCalima,bPrivacy && K==0,bTrim && (K<3 || K==7))) return false;
         if (PieceCount==MaxParts)
         {
             const FVector Lever=Pieces[BladePart].Pivot-Pieces[LinkPart].Pivot;
@@ -498,7 +504,7 @@ bool Assemble(UObject* Owner, FPackage& Out,const FString& Id)
                 // Reduce the base veil on the windscreen only, retaining
                 // the material's wet, cracks, and inner-surface treatment.
                 const bool bPickup=Id==TEXT("Cybertruck");
-                const float Density=K==0 ? (bPickup ? .201f : .149f) : (bPickup ? .443f : .387f);
+                const float Density=K==0 ? (bPickup ? .247f : .166f) : (bPickup ? .504f : .418f);
                 Glazing->SetScalarParameterValue(TEXT("Clear"),Density);
                 Glazing->SetVectorParameterValue(TEXT("Tint"),FLinearColor(.0065f,.011f,.014f,1.f));
             }
@@ -509,7 +515,7 @@ bool Assemble(UObject* Owner, FPackage& Out,const FString& Id)
             {
                 if (auto* Rear=Glaze(Clear,Owner,0.f))
                 {
-                    const float Veil=Id==TEXT("Cybertruck") ? .69f : .575f;
+                    const float Veil=Id==TEXT("Cybertruck") ? .748f : .668f;
                     Rear->SetScalarParameterValue(TEXT("Clear"),Veil);
                     Rear->SetVectorParameterValue(TEXT("Tint"),FLinearColor(.005f,.012f,.016f,1.f));
                     Lay(RearPane,Rear);

@@ -338,13 +338,9 @@ struct FPalmTripScreen
             Dot(I,J,3,FColor(227,143,46));
         }
 
-        // The planner returns a limited preview. Its last sample is NOT
-        // necessarily the stop. Trim only when the actual kerb is reached.
-        int32 Count=Preview.Num();
+        // Shared with the HUD, already trimmed to the planned kerb.
+        const int32 Count=Preview.Num();
         const FVector2D Goal=Waypoint ? Project(FVector2D(*Waypoint)) : Centre;
-        if (Waypoint)
-            for (int32 I=1; I<Count; ++I)
-                if ((Project(Preview[I])-Goal).SizeSquared()<9.) { Count=I+1; break; }
         for (int32 R : {6,4})
             for (int32 I=1; I<Count; ++I)
                 Stroke(Project(Preview[I-1]),Project(Preview[I]),R,R==6 ? Navy : Blue);
@@ -362,28 +358,43 @@ struct FPalmTripScreen
         }
         if (Waypoint)
         {
-            // Clip along the bearing. For very close stops use a short
-            // leader outside the vehicle halo to keep the heading visible.
+            // Clip distant pins along their bearing. At close range a smaller
+            // target and a metre label leave the heading arrow readable.
             FVector2D Delta=Goal-Centre;
             double Fraction=1.;
             if (Goal.X<20.) Fraction=FMath::Min(Fraction,(20.-Centre.X)/Delta.X);
             if (Goal.X>W-21.) Fraction=FMath::Min(Fraction,(W-21.-Centre.X)/Delta.X);
             if (Goal.Y<119.) Fraction=FMath::Min(Fraction,(119.-Centre.Y)/Delta.Y);
             if (Goal.Y>H-83.) Fraction=FMath::Min(Fraction,(H-83.-Centre.Y)/Delta.Y);
+            const int32 Metres=FMath::RoundToInt32(Delta.Size()/Scale);
             Delta*=Fraction;
-            const bool ClosePin=Delta.SizeSquared()<55.*55.;
-            const int32 I=FMath::RoundToInt32(ClosePin ? Centre.X+53. : Centre.X+Delta.X);
-            const int32 J=FMath::RoundToInt32(ClosePin ? Centre.Y : Centre.Y+Delta.Y);
-            if (ClosePin) Stroke(FVector2D(CX+25,CY),FVector2D(I,J),1,Red);
-            for (int32 Edge : {2,0})
+            const int32 I=FMath::RoundToInt32(Centre.X+Delta.X);
+            const int32 J=FMath::RoundToInt32(Centre.Y+Delta.Y);
+            if (Delta.SizeSquared()<65.*65.)
             {
-                const FColor Fill=Edge ? FColor::White : Red;
-                Dot(I,J-22,14+Edge,Fill);
-                for (int32 K=0; K<=16; ++K) Rect(I-K*3/4-Edge,J-K,1+2*(K*3/4+Edge),1,Fill);
+                if (Delta.SizeSquared()>24.*24.)
+                {
+                    Dot(I,J,10,FColor::White);
+                    Dot(I,J,8,Red);
+                    Dot(I,J,3,FColor(166,32,29));
+                }
+                const int32 L=CX+(Delta.X>0. ? -154 : 50);
+                Card(L,CY-18,104,36,13,FColor::White);
+                Dot(L+16,CY,7,Red);
+                const FString Label=FString::FromInt(Metres)+TEXT(" M");
+                Text(*Label,L+29,CY-10,3,Ink);
             }
-            Dot(I,J-22,6,FColor(166,32,29));
+            else
+            {
+                for (int32 Edge : {2,0})
+                {
+                    const FColor Fill=Edge ? FColor::White : Red;
+                    Dot(I,J-22,14+Edge,Fill);
+                    for (int32 K=0; K<=16; ++K) Rect(I-K*3/4-Edge,J-K,1+2*(K*3/4+Edge),1,Fill);
+                }
+                Dot(I,J-22,6,FColor(166,32,29));
+            }
         }
-
         const int32 Banner=FMath::Max(180,84+FCString::Strlen(RoadName)*18);
         const int32 Mode=State&7;
         Card(13,16,Banner,76,15,Shadow);

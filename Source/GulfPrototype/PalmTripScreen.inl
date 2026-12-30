@@ -3,6 +3,7 @@
 #include "Engine/Texture2D.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "PalmRoster.h"
+#include "PalmMapBeach_MiniMap.inl"
 #include "TextureResource.h"
 
 struct FPalmTripScreen
@@ -94,6 +95,106 @@ struct FPalmTripScreen
                 }
         }
     }
+    void Dot(int32 CX,int32 CY,int32 Radius,FColor Ink)
+    {
+        for (int32 J=-Radius; J<=Radius; ++J)
+        {
+            const int32 Half=FMath::FloorToInt32(FMath::Sqrt(float(Radius*Radius-J*J)));
+            Rect(CX-Half,CY+J,2*Half+1,1,Ink);
+        }
+    }
+
+    void Card(int32 X,int32 Y,int32 Wide,int32 Tall,int32 Radius,FColor Ink)
+    {
+        const int32 D=2*Radius;
+        Rect(X+Radius,Y,Wide-D,Tall,Ink);
+        Rect(X,Y+Radius,Wide,Tall-D,Ink);
+        for (int32 J : {Y+Radius,Y+Tall-1-Radius})
+            for (int32 I : {X+Radius,X+Wide-1-Radius}) Dot(I,J,Radius,Ink);
+    }
+
+    // The same city survey as the HUD. Snap adjoining edges to the same
+    // pixel boundary to prevent seams between the narrow survey strips.
+    void Streets(const FVector2D& Origin,double Scale)
+    {
+        namespace B=PalmMapBeach;
+        const FColor Land(245,243,239),Edge(193,204,214),Asphalt(255,255,255);
+        const FColor Sea(166,218,248),Beach(251,237,199);
+        const auto X=[&](double E){ return FMath::RoundToInt32(Origin.X+E*Scale); };
+        const auto Y=[&](double N){ return FMath::RoundToInt32(Origin.Y-N*Scale); };
+        const auto Tile=[&](const B::FRect& R,FColor Ink,int32 Border)
+        {
+            const int32 A=X(R.E0)-Border,C=X(R.E1)+Border;
+            if (C<=0 || A>=W || C<=A) return;
+            const int32 T=Y(R.N1)-Border,U=Y(R.N0)+Border;
+            if (U>0 && T<H && U>T) Rect(A,T,C-A,U-T,Ink);
+        };
+        Rect(0,0,W,H,Land);
+        for (const auto& R : B::Rects)
+        {
+            if (!(R.Show&B::ShowBig)) continue;
+            switch (R.Kind)
+            {
+                case B::K_Sea: Tile(R,Sea,0); break;
+                case B::K_Land: Tile(R,Land,0); break;
+                case B::K_Beach: Tile(R,Beach,0); break;
+                case B::K_Park: Tile(R,FColor(190,230,196),0); break;
+                case B::K_Path: Tile(R,FColor(243,251,234),0); break;
+                case B::K_Backdrop: Tile(R,FColor(232,232,231),0); break;
+                case B::K_Building: Tile(R,FColor(222,226,231),0); break;
+                case B::K_Pool: Tile(R,FColor(159,213,240),0); break;
+                default: break;
+            }
+        }
+        // All casings precede all fills. Intersections stay open and road
+        // lengths follow the survey, even on streets with several lanes.
+        for (int32 Border : {2,0})
+        {
+            const FColor Ink=Border ? Edge : Asphalt;
+            for (const auto& R : B::Rects)
+                if ((R.Show&B::ShowBig) && (R.Kind==B::K_Road || R.Kind==B::K_Junction || R.Kind==B::K_Alley))
+                    Tile(R,Ink,Border);
+            for (const auto& L : B::Lines)
+                if ((L.Show&B::ShowBig) && L.Kind==B::K_Road)
+                    Stroke(FVector2D(X(L.E0),Y(L.N0)),FVector2D(X(L.E1),Y(L.N1)),
+                           FMath::Max(1,FMath::RoundToInt32(L.Width*.45*Scale))+Border,Ink);
+        }
+        // Label the visible extent of a broad bay or beach. Unlike a fixed
+        // point this remains readable when the original label is off-screen.
+        const int32 Row=H/2;
+        for (int32 Start=0; Start<W;)
+        {
+            const FColor Sample=Pixels[Row*W+Start];
+            int32 End=Start+1;
+            while (End<W && Pixels[Row*W+End]==Sample) ++End;
+            if ((Sample==Beach || Sample==Sea) && End-Start>120)
+            {
+                const int32 Mid=(Start+End)/2;
+                const TCHAR* Name=B::District(float((Mid-Origin.X)/Scale),float((Origin.Y-Row)/Scale));
+                const int32 Width=FCString::Strlen(Name)*12;
+                if (Width && Width+12<=End-Start)
+                {
+                    const FColor Shade=Sample==Sea ? FColor(34,106,157) : FColor(135,99,42);
+                    Text(Name,Mid-Width/2,Row-5,2,FColor::White);
+                    Text(Name,Mid-Width/2,Row-7,2,Shade);
+                    break;
+                }
+            }
+            Start=End;
+        }
+        for (const auto& Place : B::Places)
+        {
+            if (Place.Role!=1) continue;
+            const int32 I=X(Place.East),J=Y(Place.North);
+            if (I<9 || J<9 || I>=W-9 || J>=H-9) continue;
+            Dot(I,J,9,FColor::White);
+            Dot(I,J,8,FColor(149,89,185));
+            Rect(I-5,J-3,2,7,FColor::White);
+            Rect(I-2,J-1,7,3,FColor::White);
+            Rect(I+3,J+2,2,2,FColor::White);
+        }
+    }
+
     int32 GaugeSpeed=INDEX_NONE, GaugeHeading=INDEX_NONE, GaugeState=INDEX_NONE;
     bool GaugeFirstMove=false;
 
@@ -202,7 +303,7 @@ struct FPalmTripScreen
     }
 
     void Paint(const APalmVehicle& V,UStaticMeshComponent* Body,const FString& Id,int32 State,const TCHAR* Status,
-               const TCHAR* RoadName,TConstArrayView<FVector2D> Preview,FColor Signal)
+               const TCHAR* RoadName,TConstArrayView<FVector2D> Preview,FColor Signal,const FVector* Waypoint=nullptr)
     {
         const double Now=V.GetWorld()->GetTimeSeconds();
         if (State==LastState && Now<Next) return;
@@ -216,59 +317,104 @@ struct FPalmTripScreen
         W=(Small ? 720 : 1008)-X;
         H=384;
         Pixels.SetNumUninitialized(W*H,EAllowShrinking::No);
+        // Pixels are stored in the sRGB albedo atlas. Keep the camera
+        // north-up and reserve extra street space in front of the vehicle.
+        constexpr double Scale=.84; // pixels per metre
         const FVector2D Here(V.GetActorLocation());
-        const FVector2D Centre(W*.53,223.);
-        const auto Project=[&](const FVector2D& Where)
-        {
-            return Centre+FVector2D(Where.X-Here.X,Where.Y-Here.Y)*.0086;
-        };
-        const bool Truck=Id==TEXT("Cybertruck");
-        const bool Day=!Small && !Truck;
-        const FColor Land=Day ? FColor(206,216,218) : Truck ? FColor(30,35,41) : FColor(19,29,56);
-        const FColor Edges=Day ? FColor(167,186,190) : Truck ? FColor(48,57,65) : FColor(44,56,86);
-        const FColor Road=Day ? FColor(251,250,244) : Truck ? FColor(129,145,157) : FColor(94,128,173);
-        const FColor Line=Day && ((State&7)==1) ? FColor(34,107,211) : Signal;
-        Rect(0,0,W,H,Land);
-        if (Truck)
-        {
-            // The grid is anchored to the same world transform as the streets.
-            const int32 GX=(FMath::RoundToInt(Centre.X-Here.X*.0086)%48+48)%48;
-            const int32 GY=(FMath::RoundToInt(Centre.Y-Here.Y*.0086)%48+48)%48;
-            for (int32 I=GX;I<W;I+=48) Rect(I,0,1,H,FColor(44,51,57));
-            for (int32 I=GY;I<H;I+=48) Rect(0,I,W,1,FColor(44,51,57));
-        }
-        for (int32 I=0; I<2; ++I)
-            for (const auto& Lane : PalmMapBeach::Lanes)
-            {
-                if (Lane.exit || Lane.entry) continue;
-                const auto A=Project(FVector2D(Lane.az,Lane.ax)*100.);
-                const auto B=Project(FVector2D(Lane.bz,Lane.bx)*100.);
-                Stroke(A,B,I ? 2 : 5,I ? Road : Edges);
-            }
-        for (int32 I=1; I<Preview.Num(); ++I) Stroke(Project(Preview[I-1]),Project(Preview[I]),4,Line);
+        const FVector2D Nose=FVector2D(V.GetActorForwardVector()).GetSafeNormal();
+        const FVector2D Centre=FVector2D(W*.46,H*.51)-Nose*39.;
+        const FVector2D Origin=Centre-Here*(Scale*.01);
+        const auto Project=[&](const FVector2D& Where){ return Origin+Where*(Scale*.01); };
+        const FColor Blue(26,115,232),Navy(22,72,170),Ink(43,62,77),Shadow(181,193,202),Red(233,66,53);
+        Streets(Origin,Scale);
         for (const auto& Entry : UPalmRoster::Cars(V.GetWorld()))
         {
             const auto* Other=Entry.Get();
             if (!Other || Other==&V || Other->IsHidden() || !Other->IsInTraffic()) continue;
             const auto At=Project(FVector2D(Other->GetActorLocation()));
-            Rect(FMath::RoundToInt(At.X)-2,FMath::RoundToInt(At.Y)-2,5,5,FColor(255,179,95));
+            if (At.X<0 || At.Y<0 || At.X>=W || At.Y>=H) continue;
+            const int32 I=FMath::RoundToInt32(At.X),J=FMath::RoundToInt32(At.Y);
+            Dot(I,J,4,FColor::White);
+            Dot(I,J,3,FColor(227,143,46));
         }
-        const FVector2D Nose(V.GetActorForwardVector().X,V.GetActorForwardVector().Y);
+
+        // The planner returns a limited preview. Its last sample is NOT
+        // necessarily the stop. Trim only when the actual kerb is reached.
+        int32 Count=Preview.Num();
+        const FVector2D Goal=Waypoint ? Project(FVector2D(*Waypoint)) : Centre;
+        if (Waypoint)
+            for (int32 I=1; I<Count; ++I)
+                if ((Project(Preview[I])-Goal).SizeSquared()<9.) { Count=I+1; break; }
+        for (int32 R : {6,4})
+            for (int32 I=1; I<Count; ++I)
+                Stroke(Project(Preview[I-1]),Project(Preview[I]),R,R==6 ? Navy : Blue);
+
+        const int32 CX=FMath::RoundToInt32(Centre.X),CY=FMath::RoundToInt32(Centre.Y);
+        Dot(CX,CY,25,FColor(173,213,255));
+        Dot(CX,CY,21,FColor::White);
+        Dot(CX,CY,18,Blue);
         const FVector2D Right(-Nose.Y,Nose.X);
-        for (int32 Border : {6,3})
-            for (int32 Side : {-1,1})
-                Stroke(Centre+Nose*15.,Centre-Nose*10.+Right*(10.*Side),Border,
-                    Border==6 ? FColor(13,53,101) : FColor::White);
-        const FColor Dark=Small ? FColor(15,20,39) : Truck ? FColor(17,20,24) : FColor(27,41,59);
-        Rect(0,0,W,90,Dark);
-        Rect(0,86,W,4,Signal);
-        Rect(0,H-41,W,41,Dark);
-        const FString Speed=FString::FromInt(Kmh);
-        Text(*Speed,14,14,8,FColor::White);
-        Text(TEXT("KM/H"),Speed.Len()*48+19,47,3,FColor(170,190,211));
-        Text(Status,W-16-FCString::Strlen(Status)*24,26,4,Signal);
-        Text(RoadName,18,H-30,3,FColor(206,220,232));
-        Text(TEXT("N"),W-29,H-30,3,FColor::White);
+        for (int32 I=-10; I<=14; ++I)
+        {
+            const FVector2D P=Centre+Nose*I;
+            const double Half=(14.-I)*.43,Gap=FMath::Max(0.,(-6.-I)*2.35);
+            for (double Side : {-1.,1.}) Stroke(P+Right*(Side*Gap),P+Right*(Side*Half),1,FColor::White);
+        }
+        if (Waypoint)
+        {
+            // Clip along the bearing. For very close stops use a short
+            // leader outside the vehicle halo to keep the heading visible.
+            FVector2D Delta=Goal-Centre;
+            double Fraction=1.;
+            if (Goal.X<20.) Fraction=FMath::Min(Fraction,(20.-Centre.X)/Delta.X);
+            if (Goal.X>W-21.) Fraction=FMath::Min(Fraction,(W-21.-Centre.X)/Delta.X);
+            if (Goal.Y<119.) Fraction=FMath::Min(Fraction,(119.-Centre.Y)/Delta.Y);
+            if (Goal.Y>H-83.) Fraction=FMath::Min(Fraction,(H-83.-Centre.Y)/Delta.Y);
+            Delta*=Fraction;
+            const bool ClosePin=Delta.SizeSquared()<55.*55.;
+            const int32 I=FMath::RoundToInt32(ClosePin ? Centre.X+53. : Centre.X+Delta.X);
+            const int32 J=FMath::RoundToInt32(ClosePin ? Centre.Y : Centre.Y+Delta.Y);
+            if (ClosePin) Stroke(FVector2D(CX+25,CY),FVector2D(I,J),1,Red);
+            for (int32 Edge : {2,0})
+            {
+                const FColor Fill=Edge ? FColor::White : Red;
+                Dot(I,J-22,14+Edge,Fill);
+                for (int32 K=0; K<=16; ++K) Rect(I-K*3/4-Edge,J-K,1+2*(K*3/4+Edge),1,Fill);
+            }
+            Dot(I,J-22,6,FColor(166,32,29));
+        }
+
+        const int32 Banner=FMath::Max(180,84+FCString::Strlen(RoadName)*18);
+        const int32 Mode=State&7;
+        Card(13,16,Banner,76,15,Shadow);
+        Card(12,12,Banner,76,15,Mode==4 ? FColor(166,45,35) : FColor(8,127,112));
+        // A route pictogram, with no implied turn when driving manually.
+        Stroke(FVector2D(32,65),FVector2D(32,50),2,FColor::White);
+        Stroke(FVector2D(32,50),FVector2D(53,50),2,FColor::White);
+        Stroke(FVector2D(53,50),FVector2D(53,34),2,FColor::White);
+        Dot(32,65,6,FColor::White); Dot(53,34,6,FColor::White);
+        Text(RoadName,80,25,3,FColor::White);
+        Text(Status,80,58,2,Mode==4 ? FColor::White : Signal);
+        Dot(W-41,45,28,Shadow);
+        Dot(W-41,42,28,FColor::White);
+        Text(TEXT("N"),W-48,28,3,Ink);
+        for (int32 I=0; I<7; ++I) Rect(W-41-I,52+I,2*I+1,1,Red);
+
+        Card(13,H-77,122,68,20,Shadow);
+        Card(12,H-81,122,68,20,FColor::White);
+        Number(Kmh,73,H-59,4,Ink);
+        Text(TEXT("KM/H"),51,H-34,2,Ink);
+        if (const TCHAR* Street=PalmMapBeach::Street(float(Here.X*.01),float(-Here.Y*.01)))
+        {
+            const int32 Size=FCString::Strlen(Street)*18+32<=W-161 ? 3 : 2;
+            const int32 Width=FCString::Strlen(Street)*6*Size+32;
+            if (Width<=W-161)
+            {
+                Card(W-11-Width,H-59,Width,50,21,Shadow);
+                Card(W-12-Width,H-63,Width,50,21,FColor::White);
+                Text(Street,W+5-Width,H-38-7*Size/2,Size,Ink);
+            }
+        }
         Upload(Texture,X,48);
         if (!Reported)
         {

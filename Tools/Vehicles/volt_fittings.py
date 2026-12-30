@@ -31,22 +31,35 @@ def splits(t,c,axis,h,a):
             t.rod(METAL,p+axis*.25,p+axis*1.28,1.09,6,lod=1)
             t.rod(BRIGHT,p+axis*1.18,p+axis*1.34,.86,6,lod=0)
             t.rod(ALLOY,p+axis*1.32,p+axis*1.46,.61,8,lod=0)
-    # The outer faces rise towards the barrel while the bridge dips at the hub.
-    pad(ALLOY,[(-.377,8.09,12.61),(-.31,15.33,14.09),(.31,15.33,14.09),
-                (.377,8.09,12.61)],.36,3.39,GRAPHITE)
+    # Seven squared lands stand proud of the six-lug spider. A channel
+    # between each pair of forged ribs opens onto the disc behind them.
+    pad(ALLOY,[(-.374,8.36,12.62),(-.367,10.83,13.66),(-.252,16.69,14.81),
+               (.252,16.69,14.81),(.367,10.83,13.66),(.374,8.36,12.62)],.42,3.33,GRAPHITE)
     for sign in (-1.,1.):
-        pad(ALLOY,[(sign*.012,14.73,14.03),(sign*.154,25.47,14.64),
-                   (sign*.293,25.47,14.64),(sign*.315,14.74,14.03)],.284,3.12,METAL)
-    # Radial raised sidewall lugs and diagonal sipes are entirely rubber.
-    pad(BLACK,[(-.238,28.09,14.56),(-.166,32.14,14.62),(.166,32.14,14.62),
-               (.238,28.09,14.56)],.238,.62,FLOCK,1)
+        # Each fork has a narrow raised face and a separate machined bevel.
+        pad(ALLOY,[(sign*.110,15.98,14.78),(sign*.168,24.96,14.62),
+                   (sign*.229,25.46,14.53),(sign*.299,24.83,14.54),
+                   (sign*.265,15.72,14.71)],.34,3.02,METAL)
+        e=pt(sign*.277,15.02,14.68)
+        t.quad(GRAPHITE,pt(sign*.368,10.38,13.38),e,e-axis*.99,
+               pt(sign*.352,10.34,12.19),axis,lod=1)
+    # A continuous raised shoulder around the bead, angular pads interrupted
+    # by the little stepped-in bridges used for sidewall lettering.
+    pad(BLACK,[(-.315,27.33,14.56),(-.289,30.46,14.88),(-.226,32.04,15.05),
+               (.226,32.04,15.05),(.289,30.46,14.88),(.315,27.33,14.56)],.26,.89,FLOCK,1)
     k=math.pi/7.
-    pad(FLOCK,[(k-.191,27.59,14.50),(k-.13,29.45,14.56),
-               (k+.13,29.45,14.56),(k+.191,27.59,14.50)],.14,.52,GRAPHITE,1)
+    pad(FLOCK,[(k-.11,27.62,14.57),(k-.164,31.34,14.81),
+               (k+.164,31.34,14.81),(k+.11,27.62,14.57)],.26,.98,BLACK,1)
+    rimline=[pt(-.318,29.22,14.83),pt(-.226,32.18,15.05),pt(.226,32.18,15.05),
+             pt(.318,29.22,14.83)]
+    t.tube(GRAPHITE,rimline,.19,5,lod=0)
+    # A single tyre balance mark near the valve, shown at close range only.
+    if a==math.pi*.5:
+        t.rod(BRAKE,pt(-1.936,27.69,14.23),pt(-1.936,27.69,15.14),.98,16,lod=0)
     for n in range(6):
         q=n*math.tau/42.
-        t.rod(BLACK,pt(q,36.41,14.26),pt(q+.049,39.64,13.84),.36,5,lod=0)
-        t.rod(FLOCK,pt(q+.011,36.72,14.49),pt(q+.053,39.49,14.15),.14,4,lod=0)
+        t.rod(BLACK,pt(q,36.79,14.27),pt(q+.049,39.19,13.14),.47,6,lod=0)
+        t.rod(FLOCK,pt(q+.011,36.96,14.45),pt(q+.053,39.24,13.27),.165,5,lod=0)
 
 def forged(t,c,side,h,rim,angle):
     axis=Y*side
@@ -108,7 +121,7 @@ def sidewall(t,c,axis,h,rim,r):
     # sidewall so the edges catch light without a floating white texture.
     band=(rim+3.+r-4.)*.5+(.74 if t.truck else 0.)
     sign=-1. if axis[1]>0 else 1.
-    height=2.58 if t.truck else 1.72
+    height=2.02 if t.truck else 1.72
     for shift,text in ((1.49,'PALM HEAT'),(4.66,'ALL TERRAIN' if t.truck else 'SPORT')):
         def arc(x,z):
             u=shift+sign*x/band

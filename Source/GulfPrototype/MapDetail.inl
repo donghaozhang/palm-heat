@@ -54,7 +54,27 @@ void DrawMap()
         const double Scale = 1. / FMath::Max(.35, 1. + Forward * .00043);
         return FVector2D(496. + Zoom * (North * Dx - East * Dy) * Scale, 1894. - Forward * .85 * Scale);
     };
-    Sprite(TEXT("mappanel"), 99, 1583, 794, 478);
+    namespace Nav = PalmMapBeachMM::Style;
+    const bool bChinese = PalmText::Chinese();
+    const auto Trip = PalmMapBeachMM::Guidance(Car,bChinese);
+    const auto Disc = [&](FVector2D Centre, double R, uint32 Color, float Alpha=1.f)
+    {
+        FVector2D Prev(R,0.);
+        for (int I=1; I<=20; ++I)
+        {
+            const double T = I * (2. * UE_PI / 20.);
+            const FVector2D Next(R*FMath::Cos(T),R*FMath::Sin(T));
+            Tri(Centre,Centre+Prev,Centre+Next,Color,Alpha);
+            Prev=Next;
+        }
+    };
+    const auto Capsule = [&](float X,float Y,float W,float H,uint32 Color,float Alpha=1.f)
+    {
+        const float R=H*.5f;
+        Rect(X+R,Y,W-H,H,Color,Alpha);
+        Disc({X+R,Y+R},R,Color,Alpha);
+        Disc({X+W-R,Y+R},R,Color,Alpha);
+    };
     const FVector2D Clip[] = {{124,1585}, {868,1585}, {891,1608}, {891,2036}, {868,2059}, {124,2059}, {101,2036}, {101,1608}};
     auto Fill = [&](FVector2D A, FVector2D B, FVector2D C, FVector2D D, uint32 RGB, float Alpha)
     {
@@ -85,6 +105,7 @@ void DrawMap()
         }
         for (int i = 2; i < Count; ++i) Tri(P[0], P[i-1], P[i], RGB, Alpha);
     };
+    Fill({99,1583},{894,1583},{894,2062},{99,2062},Nav::Land,1.f);
     auto Area = [&](double X, double Y, double U, double V, uint32 RGB, float Alpha)
     {
         X = FMath::Max(X, Focus.X - Radius);
@@ -100,9 +121,9 @@ void DrawMap()
     auto Lot = [&](double X, double Y, double U, double V, int Lido = 0)
     {
         const double W = StoryMap ? (Lido ? .29 : .185) : .44;
-        const uint32 RGB = Lido == 2 ? 0xff3347 : 0xd2d0cd;
-        const float Alpha = Lido ? .93f : .56f;
-        Area(X,Y,U,V,RGB,Lido == 2 ? .35f : .105f);
+        const uint32 RGB = Lido == 2 ? Nav::Pin : Lido ? 0x9882c3 : 0xcdd3db;
+        const float Alpha = Lido ? .93f : .84f;
+        Area(X,Y,U,V,Lido ? RGB : Nav::Block,Lido ? .47f : 1.f);
         Area(X,Y,U,Y+W,RGB,Alpha);
         Area(X,V-W,U,V,RGB,Alpha);
         Area(X,Y+W,X+W,V-W,RGB,Alpha);
@@ -125,32 +146,49 @@ void DrawMap()
     };
     if (StoryMap)
     {
-        for (const auto& P : Roads) Area(P.X-.32,P.Y-.32,P.U+.32,P.V+.32,0x908f92,.62f);
-        for (const auto& P : Roads) Area(P.X,P.Y,P.U,P.V,0x303644,.97f);
+        for (const auto& P : Roads) Area(P.X-.32,P.Y-.32,P.U+.32,P.V+.32,Nav::Casing,1.f);
+        for (const auto& P : Roads) Area(P.X,P.Y,P.U,P.V,Nav::Road,1.f);
         for (const auto& P : Blocks) Lot(P.X,P.Y,P.U,P.V);
     }
     else
     {
-        for (const auto& P : PalmMapBeach::Rects)
+        // Use the same transform for the road casings, carriageways and route.
+        // Draw casings together first so a crossing has no seams through it.
+        for (int Pass=0; Pass<3; ++Pass)
         {
-            if (!(P.Show & PalmMapBeach::ShowMini) || P.E0 > Focus.X + Radius || P.E1 < Focus.X - Radius ||
-                -P.N1 > Focus.Y + Radius || -P.N0 < Focus.Y - Radius) continue;
-            switch (P.Kind)
+            for (const auto& P : PalmMapBeach::Rects)
             {
-            case PalmMapBeach::K_Sea: Area(P.E0,-P.N1,P.E1,-P.N0,0x26465a,.9f); break;
-            case PalmMapBeach::K_Land: Area(P.E0,-P.N1,P.E1,-P.N0,0x1f2230,.86f); break;
-            case PalmMapBeach::K_Beach: Area(P.E0,-P.N1,P.E1,-P.N0,0x504541,.92f); break;
-            case PalmMapBeach::K_Park: Area(P.E0,-P.N1,P.E1,-P.N0,0x263734,.93f); break;
-            case PalmMapBeach::K_Road:
-            case PalmMapBeach::K_Junction:
-            case PalmMapBeach::K_Alley: Area(P.E0,-P.N1,P.E1,-P.N0,0x525763,.99f); break;
-            case PalmMapBeach::K_Building: Lot(P.E0,-P.N1,P.E1,-P.N0); break;
-            default: break;
+                if (!(P.Show & PalmMapBeach::ShowMini) || P.E0 > Focus.X + Radius || P.E1 < Focus.X - Radius ||
+                    -P.N1 > Focus.Y + Radius || -P.N0 < Focus.Y - Radius) continue;
+                const bool Road = P.Kind==PalmMapBeach::K_Road || P.Kind==PalmMapBeach::K_Junction || P.Kind==PalmMapBeach::K_Alley;
+                if (Road)
+                {
+                    if (Pass==0) continue;
+                    const double Edge = Pass==1 ? 3./Zoom : 0.;
+                    Area(P.E0-Edge,-P.N1-Edge,P.E1+Edge,-P.N0+Edge,
+                         Pass==1 ? Nav::Casing : P.Kind==PalmMapBeach::K_Alley ? Nav::Alley : Nav::Road,1.f);
+                    continue;
+                }
+                if (Pass) continue;
+                uint32 Shade = Nav::Land;
+                switch (P.Kind)
+                {
+                    case PalmMapBeach::K_Sea:
+                    case PalmMapBeach::K_Pool: Shade=Nav::Water; break;
+                    case PalmMapBeach::K_Beach: Shade=Nav::Sand; break;
+                    case PalmMapBeach::K_Park: Shade=Nav::Park; break;
+                    case PalmMapBeach::K_Path: Shade=0xfffbeb; break;
+                    case PalmMapBeach::K_Building: Lot(P.E0,-P.N1,P.E1,-P.N0); continue;
+                    case PalmMapBeach::K_Land: break;
+                    default: continue;
+                }
+                Area(P.E0,-P.N1,P.E1,-P.N0,Shade,1.f);
             }
+            if (!Pass) continue;
+            for (const auto& P : PalmMapBeach::Lines)
+                if ((P.Show & PalmMapBeach::ShowMini) && P.Kind==PalmMapBeach::K_Road)
+                    Ribbon(Project(P.E0,-P.N0),Project(P.E1,-P.N1),.5*P.Width*Zoom+(Pass==1 ? 3. : 0.),Pass==1 ? Nav::Casing : Nav::Road,1.f);
         }
-        for (const auto& P : PalmMapBeach::Lines)
-            if ((P.Show & PalmMapBeach::ShowMini) && P.Kind == PalmMapBeach::K_Road)
-                Ribbon(Project(P.E0,-P.N0),Project(P.E1,-P.N1),.5 * P.Width * Zoom,0x525763,1.f);
     }
     const bool Breached = StoryMap && Car && Focus.Y > 111. && Focus.X > 17.;
     if (UPalmHotelLobby::Asked()) Lot(17.5,112,39.5,127,Breached ? 2 : 1);
@@ -162,7 +200,7 @@ void DrawMap()
             auto Step = [&](double X, double Y)
             {
                 const FVector2D Next = Project(X,Y);
-                Ribbon(Last, Next, Pass ? 8. : 18., 0xffdf30, Pass ? .96f : .25f);
+                Ribbon(Last, Next, Pass ? 8. : 13., Pass ? Nav::Route : Nav::Outline, 1.f);
                 Last = Next;
             };
             if (Breached && Focus.X < 106.)
@@ -172,6 +210,21 @@ void DrawMap()
             else if (Focus.Y < 117.)
             {
                 Step(-4.,Focus.Y+13.); Step(-4.,Focus.Y+63.);
+            }
+        }
+    }
+    if (!StoryMap && !Trip.Line.IsEmpty())
+    {
+        for (int Pass=0; Pass<2; ++Pass)
+        {
+            FVector2D Last(496.,1894.);
+            for (const auto& Sample : Trip.Line)
+            {
+                const FVector2D Next = Project(Sample.X*.01,Sample.Y*.01);
+                if ((Next-Last).SizeSquared() < 2.) continue;
+                const FVector2D Cap=(Next-Last).GetSafeNormal()*1.75;
+                Ribbon(Last-Cap,Next+Cap,Pass ? 9. : 13.,Pass ? Nav::Route : Nav::Outline,1.f);
+                Last=Next;
             }
         }
     }
@@ -220,19 +273,31 @@ void DrawMap()
                 Fill(Q - FVector2D(0,Half), Q + FVector2D(Half,0), Q + FVector2D(0,Half), Q - FVector2D(Half,0), bRim ? 0x10131b : RGB, bRim ? .9f : 1.f);
             }
         }
-        // Use the same coral target as the map legend, at the door, never through the player arrow.
+        // A shopping bag for the store, kept distinct from the red route stop.
         if (const auto* Store = FPalmArmory::Find(Pawn->GetWorld()))
         {
             bool bVisible = false;
-            const FVector2D DoorPin = Held(Store->Entrance(), bVisible);
+            const FVector2D Bag = Held(Store->Entrance(), bVisible);
             if (bVisible)
             {
-                for (const int32 DotSize : {30, 24, 16, 6})
-                {
-                    const double R = double(DotSize);
-                    const uint32 Tint = DotSize == 6 ? 0xfff3dd : DotSize == 24 ? 0xff592d : 0x10131b;
-                    Fill(DoorPin - FVector2D(0,R), DoorPin + FVector2D(R,0), DoorPin + FVector2D(0,R), DoorPin - FVector2D(R,0), Tint, 1.f);
-                }
+                Disc(Bag,29.,0xffffff);
+                Disc(Bag,24.,0x7757bd);
+                Rect(Bag.X-12,Bag.Y-7,24,18,0xffffff);
+                Line(Bag.X-6,Bag.Y-7,Bag.X-6,Bag.Y-13,4,0xffffff);
+                Line(Bag.X+6,Bag.Y-7,Bag.X+6,Bag.Y-13,4,0xffffff);
+                Line(Bag.X-6,Bag.Y-13,Bag.X+6,Bag.Y-13,4,0xffffff);
+            }
+        }
+        if (Trip.bStop)
+        {
+            bool bOn=false;
+            const FVector2D Tip=Held(Trip.Stop,bOn);
+            if (bOn && Tip.Y > 1664.)
+            {
+                const auto PinCentre=Tip-FVector2D(0,33);
+                Tri(Tip,PinCentre+FVector2D(21,7),PinCentre+FVector2D(-21,7),Nav::Pin);
+                Disc(PinCentre,22.,Nav::Pin);
+                Disc(PinCentre,8.,0xffffff);
             }
         }
         // Who waves for a lift, or where somebody wants to go.
@@ -259,7 +324,12 @@ void DrawMap()
         else Sprite(TEXT("mapcar"),Edge.X-Size*.5f,Edge.Y-Size*.5f,Size,Size,bOnMap ? 1.f : .75f);      // off the map: at its edge, the way to it
     }
     if (Stars && !bScenario) PalmWantedNow::Sweeps(*Target, Pawn->GetWorld(), Clip, Project, Origin, Scale);      // where they look for him, and which way
-    Sprite(TEXT("maprim"),99,1583,794,478);
+    for (int I=0; I<8; ++I)
+    {
+        const auto& A=Clip[I];
+        const auto& B=Clip[(I+1)%8];
+        Line(A.X,A.Y,B.X,B.Y,8,0xffffff);
+    }
     if (Stars && (Breached || !StoryMap))
     {
         const double Pulse = FMath::Sin(Now * 5.25);
@@ -286,8 +356,40 @@ void DrawMap()
         if (Nearest[0]) Mark(*Nearest[0], !Alert, 68.f, true);
         if (Nearest[1]) Mark(*Nearest[1], Alert, 68.f, true);
     }
-    const double Bearing = (StoryMap ? 1. : -1.) * FMath::Min(357. / FMath::Max(.001, FMath::Abs(Dx)), 204. / FMath::Max(.001, FMath::Abs(Dy)));
-    Sprite(TEXT("mapnorth"),472 + Dx * Bearing,1798 - Dy * Bearing,48,48);
-    Sprite(TEXT("maparrow"),395,1682,202,251);
+    // Compass rotates with the projected north vector. The vehicle points up.
+    const FVector2D Compass(835,1640), North(-Dx,Dy), East(-Dy,-Dx);
+    Disc(Compass+FVector2D(0,4),37,0x263e59,.18f);
+    Disc(Compass,36,0xffffff);
+    Tri(Compass-North*26.,Compass+East*12.,Compass-East*12.,0x8996a5);
+    Tri(Compass+North*26.,Compass-East*12.,Compass+East*12.,Nav::Pin);
+    if (Trip.Road && !StoryMap)
+    {
+        const FString Title=Trip.bArrived ? (bChinese ? TEXT("已抵达") : TEXT("Arrived")) : Trip.Road;
+        const float Wide=FMath::Min(562.f,Words(Title,0,0,32,0,1.f).GetTextSize(1.f).X/Scale+94.f);
+        Capsule(120,1605,Wide,68,Nav::Sign);
+        Line(158,1653,158,1624,6,0xffffff);
+        Line(158,1624,144,1639,6,0xffffff);
+        Line(158,1624,172,1639,6,0xffffff);
+        Text(Title,194,1622,32,0xffffff);
+    }
+    // True transverse ground scale at the location of the vehicle.
+    const int ScaleMetres=Zoom>9. ? 5 : 20;
+    const float BarWidth=ScaleMetres*Zoom;
+    Capsule(123,1985,BarWidth+125,52,0xffffff);
+    Rect(146,2009,BarWidth,5,Nav::Type);
+    Rect(146,2001,4,13,Nav::Type);
+    Rect(142+BarWidth,2001,4,13,Nav::Type);
+    FLabelItem Unit=Words(FString::Printf(TEXT("%d m"),ScaleMetres),159+BarWidth,1997,26,Nav::Type,1.f);
+    Target->DrawItem(Unit);
+    const FVector2D Dot(496,1894);
+    Disc(Dot,82,Nav::Route,.14f);
+    Disc(Dot,54,Nav::Route,.20f);
+    for (const bool Rim : {true,false})
+    {
+        const double R=Rim ? 1.22 : 1.;
+        const auto Nose=Dot+FVector2D(0,-49)*R, Tail=Dot+FVector2D(0,15)*R;
+        Tri(Nose,Tail,Dot+FVector2D(-37,35)*R,Rim ? 0xffffff : Nav::Route);
+        Tri(Nose,Dot+FVector2D(37,35)*R,Tail,Rim ? 0xffffff : Nav::Outline);
+    }
     if (bScenario) Sprite(TEXT("maptools"),911,1583,82,478);
 }

@@ -1,14 +1,14 @@
 {
   "Cybertruck": {
-    "vertices": 118662,
+    "vertices": 127921,
     "triangles": [
-      143144,
-      58218,
-      33258
+      150448,
+      61542,
+      34472
     ],
     "parts": 12,
-    "bytes": 3786205,
-    "sha256": "255ac06e11ab91fdbefe1b55387b5ee31d2dce54e5df8337bc03f80b524c5b96",
+    "bytes": 4109612,
+    "sha256": "f13d976835ce4b3bf6be24e2b089d34acdbaa7c5e60225d120e813371bd11e5c",
     "anchors": [
       [
         0.0,
@@ -86,15 +86,15 @@
     "mass": 3010.0
   },
   "SU7": {
-    "vertices": 149363,
+    "vertices": 159768,
     "triangles": [
-      209584,
-      99740,
-      61324
+      219878,
+      106468,
+      66550
     ],
     "parts": 14,
-    "bytes": 5901667,
-    "sha256": "1422006d22439137ccb27c9f88c4aa46c7fe652a2b9169b2ed12898a8890c597",
+    "bytes": 6241400,
+    "sha256": "082e786d47795e6b86c99b35c9191c4fe68a951627af9916f1dd03d91155f0c2",
     "anchors": [
       [
         0.0,
@@ -182,15 +182,15 @@
     "mass": 2205.0
   },
   "ModelS": {
-    "vertices": 128156,
+    "vertices": 136019,
     "triangles": [
-      180614,
-      83026,
-      52530
+      188672,
+      88532,
+      55618
     ],
     "parts": 12,
-    "bytes": 5233506,
-    "sha256": "1d422b205c512b4fa741d3ceb5b3d050451270f81625b915a966420736a208ce",
+    "bytes": 5593533,
+    "sha256": "dc2de8d9f1501773ed287f4114f57cea2cdd70c15c69e21a7530e2658f376cff",
     "anchors": [
       [
         0.0,

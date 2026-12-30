@@ -2,6 +2,7 @@
 // stick inputs. Road physics, signals, crashes and the player keep authority.
 #include "PalmAuto.h"
 #include "PalmAutoDrive.h"
+#include "PalmMapBeachMM.h"
 #include "PalmMapBeach_Lanes.inl"
 #include "PalmTripScreen.inl"
 
@@ -205,7 +206,7 @@ struct FPalmPilot
             State==EState::Arrived ? FColor(86,238,168) :
             Active() ? FColor(35,222,255) : FColor(204,216,229);
         Display.Paint(V,V.Body,V.ModelId,int32(State)+Mode*8,Status(State,false),RouteName(),
-                      Active() ? Path.Preview() : TConstArrayView<FVector2D>(),Signal);
+                      Active() ? Path.Preview() : TConstArrayView<FVector2D>(),Signal,HasStop() ? &Destination : nullptr);
     }
     void Tick(APalmVehicle& V,float Dt)
     {
@@ -252,7 +253,26 @@ struct FPalmPilot
             NextReport=Time+.25;
         }
     }
+    bool HasStop() const { return Mode != 0 && (Active() || State==EState::Arrived); }
+
+    static PalmMapBeachMM::FGuidance ForHUD(const APalmVehicle* Vehicle, bool bChinese)
+    {
+        PalmMapBeachMM::FGuidance Out;
+        const FPalmPilot* P = Vehicle ? Vehicle->Pilot.Get() : nullptr;
+        if (!P || !Vehicle->Driver || Vehicle->IsBoarding() || (!P->Active() && P->State!=EState::Arrived)) return Out;
+        if (P->Active()) Out.Line = P->Path.Preview();
+        Out.Road = P->RouteName(bChinese);
+        Out.bStop = P->HasStop();
+        Out.bArrived = P->State==EState::Arrived;
+        if (Out.bStop) Out.Stop = P->Destination;
+        return Out;
+    }
 };
+
+PalmMapBeachMM::FGuidance PalmMapBeachMM::Guidance(const APalmVehicle* Vehicle, bool bChinese)
+{
+    return FPalmPilot::ForHUD(Vehicle,bChinese);
+}
 
 void APalmVehicle::TogglePilot()
 {

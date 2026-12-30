@@ -55,6 +55,7 @@ def glass(t,s):
         x=samples(a+(1.26 if part else 0.),b-(1.94 if part else 0.),max(2,int((b-a)/6.)))
         if a<30<b:x=np.unique(np.r_[x,30.])
         base=t.edge(x,s,0.);top=t.edge(x,s,1.)
+        if part:top-=Z*.36
         if mat==PAINT:
             t.strip(PAINT,base,top,e)
             if b<=-108.:
@@ -125,6 +126,15 @@ def tonneau(t):
             t.tube(m,t.deck(xx,s*v)+Z*.66,r,6)
     t.box(BLACK,(-116.,0,134.),(2.75,79.,18.5))
     t.strip(PRIVACY,t.deck(-115.,vv)-Z*1.1,t.deck(-115.,vv)-Z*28.,X)
+    # The cabin camera case and the removable mirror hang from the
+    # windscreen beam. Keep both below the sloping steel header.
+    rake=norm(t.deck(50.,0.)-t.deck(42.,0.))
+    n=norm(np.cross(rake,Y))
+    c=t.deck(46.49,0.)-n*3.01
+    t.box(BLACK,c,(12.4,7.14,3.47),frame=(rake,Y,n),rounding=2.13)
+    centre=np.array((35.,0.,155.))
+    t.rod(GRAPHITE,c-n*2.38,centre+1.26*X,1.49,9)
+    t.centre_mirror(centre)
     # Single full-length windshield wiper, located on the driver's A pillar.
     w=t.deck(samples(38.,195.,20),np.linspace(-.91,-.889,21))+Z*1.5
     t.tube(BLACK,w,1.39,7)
@@ -316,3 +326,30 @@ def trim(t):
                 if s>0:
                     t.box(BLACK,(x-4.14,0,27.47),(1.36,8.,4.78),rounding=.49)
                     t.box(PIANO,(x-5.56,0,27.47),(.093,5.74,3.51),lod=1)
+
+    tail_clearance(t)
+
+def tail_clearance(t):
+    # Raise the folded rear step and tow socket as a unit. The sheet above
+    # shortens up to the lamp band. The return below blends into the skid
+    # plate aft of the rear wheel. All anchors and suspension stay put.
+    rise=9.2
+    for patches in t.parts[0].values():
+        for v,_ in patches:
+            # Body vertices are already in packed engine coordinates.
+            pick=(v[:,0]>228.)&(v[:,2]<116.)
+            if not np.any(pick):continue
+            u=v[pick].astype(float)
+            x=u[:,0];z=u[:,2]
+            a=np.minimum(1.,(x-228.)/44.)
+            b=np.minimum(1.,(116.-z)/49.)
+            dx=np.where(a<1.,b*(rise/44.),0.)
+            dz=1.-np.where(b<1.,a*(rise/49.),0.)
+            u[:,2]+=rise*a*b
+            # Tangents follow the derivative. Normals use its inverse transpose.
+            u[:,8]=u[:,8]*dz+u[:,6]*dx
+            u[:,5]/=dz
+            u[:,3]-=u[:,5]*dx
+            u[:,3:6]=norm(u[:,3:6])
+            u[:,6:9]=norm(u[:,6:9])
+            v[pick]=u

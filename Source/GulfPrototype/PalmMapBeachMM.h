@@ -9,6 +9,25 @@ class UCanvas;
 namespace PalmMapBeachMM
 {
 
+    // Borrowed for one HUD draw only, in world centimetres. The preview is a
+    // sliding look-ahead. Its last sample is not necessarily the destination.
+    struct FGuidance
+    {
+        TConstArrayView<FVector2D> Line;
+        FVector Stop = FVector::ZeroVector;
+        const TCHAR* Road = nullptr;
+        bool bStop = false;
+        bool bArrived = false;
+    };
+    FGuidance Guidance(const APalmVehicle* Vehicle, bool bChinese);
+
+    namespace Style
+    {
+        constexpr uint32 Land=0xf5f3ef, Block=0xe1e5e9, Water=0xa6daf8, Sand=0xffedc9, Park=0xc6e9c6;
+        constexpr uint32 Road=0xffffff, Casing=0xc5cfd9, Alley=0xfafcfd, Main=0xffedb3;
+        constexpr uint32 Route=0x1a73e8, Outline=0x1454b9, Pin=0xe94235, Sign=0x087f70, Type=0x304357;
+    }
+
     GULFPROTOTYPE_API bool On(const UObject* WorldContext);
 
     void DrawMini(AGulfHUD& Hud, UCanvas* Canvas, float W, float H, float S);

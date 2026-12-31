@@ -136,8 +136,8 @@ def wheel(t):
             at=p(.23,s*11.22,-7.05)
             t.rod(FLOCK,at-up*.37,p(.1,s*10.9,-2.),1.55,9)
             t.rod(ALLOY,at+down*.7,at-down*1.53,1.94,18)
-            t.rod(PIANO,at-down*1.53,at-down*1.79,1.76,18)
-            t.ring(CALIPER if s>0 else METAL,at-down*1.81,Y*1.69,up*1.69,.196,22,5,lod=1)
+            t.rod(CALIPER if s>0 else PIANO,at-down*1.53,at-down*1.79,1.76,18)
+            t.ring(CALIPER if s>0 else METAL,at-down*1.81,Y*1.69,up*1.69,.26,22,5,lod=1)
             mark=at-down*1.88
             if s<0:
                 t.ring(LEGEND,mark,Y*.72,up*.72,.084,15,4,start=2.02,span=5.39,lod=0)
@@ -154,7 +154,7 @@ def wheel(t):
         pad=np.column_stack((7.62*scaled(np.cos(a),.879),7.42*scaled(np.sin(a),.841)-.62))
         shell(FLOCK,pad,-3.11,3.16,.148)
         shell(FLOCK,pad*.819,-3.41,-2.30,.051)
-        t.ring(ALLOY,p(-3.396,0,-.512),Y*6.21,up*6.04,.083,40,5,exponent=.857,lod=1)
+        t.ring(METAL,p(-3.396,0,-.512),Y*6.21,up*6.04,.083,40,5,exponent=.857,lod=1)
         # Small embossed lettering instead of a luminous label.
         def mark(path):
             t.tube(METAL,[p(-3.482,y,z-.523) for y,z in path],.083,5,lod=0)
@@ -170,8 +170,8 @@ def wheel(t):
               (2.48,.38),(2.72,.29),(2.76,-.38)])
         mark([(1.79,.27),(1.79,-.38)])
         shell(FLOCK,[(-5.,-5.),(5.,-5.),(2.8,-14.53),(-2.8,-14.53)],-1.56,2.43,.07)
-        shell(ALLOY,[(-3.21,-6.97),(3.21,-6.97),(1.86,-14.91),(-1.86,-14.91)],-2.,-.1,.078)
-        shell(GRAPHITE,[(-2.75,-7.),(2.75,-7.),(1.61,-12.94),(-1.61,-12.94)],-2.09,-1.33,.083,1)
+        shell(BRIGHT,[(-3.21,-6.97),(3.21,-6.97),(1.86,-14.91),(-1.86,-14.91)],-2.,-.1,.078)
+        shell(ALLOY,[(-2.75,-7.),(2.75,-7.),(1.61,-12.94),(-1.61,-12.94)],-2.09,-1.33,.083,1)
         shell(BRIGHT,[(-1.99,-12.69),(1.99,-12.69),(1.82,-14.76),(-1.82,-14.76)],-2.22,-1.73,.073,1)
     else:
         # The central spoke goes right to the rim. Keep the two footwells
@@ -228,7 +228,7 @@ def bridge(t,dx,dz):
     t.box(BLACK,(px+6.69,0.,t.floor+11.6),(45.31,10.8,11.6),rounding=2.7)
     # The console is a shell. Its top is built outwards from the holes,
     # so there is no full-width face floating inside either cup well.
-    finish=INLAY if t.su else METAL if t.truck else GRAPHITE
+    finish=ALLOY if t.su else METAL if t.truck else GRAPHITE
     sidefinish=SEAT if t.su else FLOCK
     depth=9.21
     t.box(sidefinish,p(26.,0.,-depth),(28.15,11.68,.72),frame=axis,rounding=.67)
@@ -261,6 +261,24 @@ def bridge(t,dx,dz):
             t.strip(GRAPHITE,foot,foot-Y*sign*11.2,-Z,lod=1)
             t.tube(SEAT,top,.376,6)
             t.tube(METAL,top+Z*.34,.107,5,lod=1)
+        # The cushion flares towards the lower dash, either side of the
+        # aluminium switch tray. Keep the seat end below the elbow rest.
+        stations=np.array([-.81,.56,3.,12.,21.,27.,31.,39.,46.,49.,52.,53.14])
+        flare=np.interp(stations,[-.81,3.,18.,26.,35.,40.,49.,53.14],[.18,.65,.69,.28,.18,.22,2.55,3.12])
+        for sign in (-1.,1.):
+            shape=np.array([[11.13,.75],[11.58,1.08],[11.85,1.09],[12.06,.80],
+                            [12.18,.24],[12.21,-.86],[12.16,-3.3],[11.36,-7.85]])
+            grow=np.array([0.,.19,.45,.76,.94,1.,.84,.0])
+            radius=shape[None,:,0]+flare[:,None]*grow[None,:]
+            lift=shape[None,:,1]+.29*flare[:,None]*grow[None,:]
+            pad=p(stations[:,None,None],radius[:,:,None]*sign,lift[:,:,None])
+            t.grid(SEAT,pad,Y*sign+.6*n,reduce=(1,2))
+            for i in (0,-1):t.panel(SEAT,pad[i],v*(-1 if i==0 else 1))
+            t.tube(METAL,pad[:,0]+n*.124,.137,5,lod=1)
+            t.tube(INSERT,pad[:,3]+n*.06,.099,5,lod=1)
+            t.tube(FLOCK,pad[:,5]+sign*Y*.041,.105,5,lod=1)
+            # Satin cap and recessed shadow around the leading phone shelf.
+            t.rod(PIANO,p(26.22,sign*.35,1.01),p(26.22,sign*11.,1.01),.212,6,lod=1)
         # A brushed return follows the rocker panel. The switch shafts,
         # tablet and their interactive targets remain at factory positions.
         for y in (-11.18,11.18):
@@ -372,13 +390,13 @@ def bridge(t,dx,dz):
     if t.su:
         pocket(finish,12.86,3.21,13.27,8.07,11.43,5.71,7.18,'long')
         slab(finish,-.41,26.13,-11.28,-4.86)
-        t.box(METAL,p(12.7,-7.72,.84),(11.81,2.49,.19),frame=axis,rounding=.16,lod=1)
+        t.box(PIANO,p(12.7,-7.72,.84),(11.81,2.49,.19),frame=axis,rounding=.16,lod=1)
         for j in range(4):
             c=p(4.39+j*4.26,-7.81,1.11)
             t.box(BLACK,c,(1.79,1.78,.49),frame=axis,rounding=.43)
-            t.box(GRAPHITE,c+n*.43,(1.22,1.49,.32),frame=axis,rounding=.26,lod=1)
+            t.box(BRIGHT,c+n*.43,(1.22,1.49,.32),frame=axis,rounding=.26,lod=1)
             for y in (-.89,-.44,0.,.44,.89):
-                t.rod(ALLOY,c+n*.758+v*.044+Y*y,c+n*.758+v*.987+Y*y,.069,4,lod=0,cap=False)
+                t.rod(GRAPHITE,c+n*.758+v*.044+Y*y,c+n*.758+v*.987+Y*y,.069,4,lod=0,cap=False)
             t.rod(BRIGHT,c+n*.77-v*.61-1.18*Y,c+n*.77-v*.61+1.18*Y,.16,5,lod=0)
             for s in (-1.,1.):
                 dot=c+Y*s*.57+v*1.36+n*.514
@@ -403,6 +421,7 @@ def bridge(t,dx,dz):
     # Two distinct flocked phone cradles. Sink each charging mat under
     # the border instead of intersecting the cup rim with a single plate.
     end=46.79 if not t.truck else 39.19
+    if t.su:finish=FLOCK
     slab(finish,begin,begin+1.16,-11.28,11.28)
     slab(finish,end,53.,-11.28,11.28)
     a=begin+1.16
@@ -426,9 +445,9 @@ def bridge(t,dx,dz):
         t.quad(FLOCK,b,c,p(end,9.86*s,.79),p(a,9.86*s,.79),-s*Y)
         t.quad(FLOCK,b,near,p(a,.43*s,.79),p(a,9.86*s,.79),v)
         t.quad(FLOCK,far,c,p(end,9.86*s,.79),p(end,.43*s,.79),-v)
-        t.rod(finish,near,far,.484,6,lod=1)
+        t.rod(FLOCK if t.su else finish,near,far,.484,6,lod=1)
         t.rod(GRAPHITE,near+v*1.17+n*.37,b+v*1.17+n*.37,.569,7,lod=1)
-        t.rod(ALLOY,p(a,10.09*s,.852),p(end,10.09*s,.852),.127,5,lod=1)
+        t.rod(METAL if t.su else ALLOY,p(a,10.09*s,.852),p(end,10.09*s,.852),.127,5,lod=1)
     t.quad(CARPET,p(a,-.43,.79-fall),p(a,.43,.79-fall),p(end,.43,.64),p(end,-.43,.64),n)
     t.box(finish,p(end+1.,0.,.89),(1.02,10.,.16),frame=axis,lod=1)
     if t.su:
@@ -436,22 +455,20 @@ def bridge(t,dx,dz):
             t.box(GRAPHITE,p(end+1.,s*2.14,1.07),(.289,.85,.086),frame=axis,lod=1)
             t.box(BLACK,p(end+1.,s*2.14,1.148),(.14,.63,.035),frame=axis,lod=1)
     if t.su:
-        # An add-on pod sits directly on the tablet rail. Its two round
-        # windows sample live speed and heading in the cluster atlas.
-        z=dz+18.28
-        t.box(FLOCK,(dx-17.13,0.,z),(2.73,4.59,4.03),rounding=1.77)
-        t.box(GRAPHITE,(dx-18.03,0.,z-3.61),(2.62,5.44,.75),rounding=.49)
-        for j,y in enumerate((-4.52,4.52)):
-            c=np.array([dx-20.06,y,z])
-            t.rod(PIANO,c,c+X*5.51,4.31,26)
-            t.rod(FLOCK,c+X*2.01,c+X*2.01-Z*4.91,1.96,8)
-            t.ring(BRIGHT,c-X*.13,Y*4.08,Z*4.08,.213,28,5)
-            theta=np.linspace(0.,math.tau,33)[:-1]
-            x0=784.+j*144.
-            xy=np.stack([np.cos(theta),np.sin(theta)],axis=1)
-            rim=c-X*.23 + xy @ np.array([Y,Z])*3.882
-            uv=(xy*[62.,-62.]+[x0,448.])/[1024.,512.]
-            t.patch(HUD,rim,[(0,k,k+1) for k in range(1,len(rim)-1)],-X,uv=uv)
+        # The stock screen has a clear upper edge. Place the live
+        # speed and heading circles inside its left card. They are still
+        # fed by the two dynamic UV regions of the instrument atlas.
+        facing=norm(-X-Y*.109+Z*.18)
+        across=norm(np.cross(facing,Z))
+        upright=np.cross(across,facing)
+        origin=np.array([dx-20.,0.,dz+2.58])+facing*.252
+        angle=np.linspace(0.,math.tau,36,endpoint=False)
+        xy=np.stack([np.cos(angle),np.sin(angle)],axis=1)
+        for j,cy in enumerate((147.,327.)):
+            centre=origin+across*((121.-512.)*35.02/1024.)+upright*((256.-cy)*21.86/512.)
+            rim=centre + xy @ np.array([across,upright])*2.79
+            uv=(xy*[62.,-62.]+[784.+j*144.,448.])/[1024.,512.]
+            t.patch(HUD,rim,[(0,k,k+1) for k in range(1,len(rim)-1)],facing,uv=uv,lod=1)
         # Two five-key banks wrap the fluted volume knob. The rocker tops
         # are separated by an undercut through which the backplate shows.
         hub=np.array([dx-22.36,0.,dz-10.32])
@@ -470,8 +487,8 @@ def bridge(t,dx,dz):
         for side in (-1.,1.):
             for j in range(5):
                 key=hub+side*Y*(4.32+2.935*j)-X*.13
-                t.box(ALLOY,key,(.92,1.324,.836),rounding=.41,lod=1)
-                t.box(GRAPHITE,key-X*.85,(.2,1.266,.683),lod=1)
+                t.box(METAL,key,(.92,1.324,.836),rounding=.41,lod=1)
+                t.box(INLAY,key-X*.85,(.2,1.266,.683),lod=1)
                 t.rod(BRIGHT,key-X*1.12-Z*.493-Y*1.15,key-X*1.12-Z*.493+Y*1.15,.102,5,lod=1)
                 o=key-X*1.081+Z*.136
                 if j==0:
@@ -515,7 +532,7 @@ def door_trim(t,s):
         bottom=np.interp(x,[-28.,-17.,42.,59.,73.,79.],[41.76,43.2,46.4,48.8,58.2,62.9])
         pos=79.87+f*.6
     elif t.su:
-        height=z-9.27+f*1.83
+        height=z-6.22+f*1.97
         bottom=np.interp(x,[-28.,-10.,0.,9.,18.,25.,31.,38.,49.,54.,60.,65.,73.],
                          [36.,36.23,36.71,39.,44.,48.,50.32,52.49,54.,54.,55.37,58.28,67.])
         pos=79.59+f*1.21
@@ -551,6 +568,10 @@ def door_trim(t,s):
         line3=lerp(upper,lip,.78)-e*(.062+.58*strength[:,None])
         t.grid(SEAT if t.su else INLAY,np.stack([upper,line1,line2,line3,lip],axis=1),-e,reduce=(2,1))
         if t.su:
+            # A silver reveal frames the recess above the swept grab.
+            cavity=lip[4:-1]-e*.48+Z*1.22
+            hem(METAL,cavity,.211)
+            hem(GRAPHITE,cavity-Z*.269,.104,0)
             hem(INSERT,line1-e*.064,.107)
             hem(INSERT,line1-e*.071-Z*.36,.071,0)
             # Ribbed dark inlay under the window ledge.
@@ -603,6 +624,17 @@ def door_trim(t,s):
         button=line([(26.06,78.29,43.46),(31.45,78.32,46.2),(40.41,78.51,49.87)]) if t.su else line([(28.,78.61,40.68),(33.,78.4,46.46),(37.47,78.35,49.77)])
         hem(PIANO,button,1.16)
         hem(BRIGHT,button-e*1.06+Z*.18,.359)
+        if t.su:
+            # Return the door-coloured insert down to the forward speaker.
+            a=line([(38.,78.2,50.73),(45.,78.17,52.32),(52.,78.69,53.15),
+                    (59.,79.01,51.6),(64.,79.36,47.4),(70.,80.36,39.34)])
+            b=line([(38.,79.2,49.79),(45.,79.63,50.32),(53.,79.81,49.98),
+                    (58.,79.92,46.32),(63.,80.01,41.12),(70.,80.39,38.5)])
+            t.strip(SEAT,a,b,-e)
+            hem(BRIGHT,a-e*.151,.116,1)
+            hem(FLOCK,b,.185,1)
+            t.strip(GRAPHITE,a,a+e*2.11,Z)
+            hem(METAL,rest-e*2.08-Z*1.84,.118,1)
         t.rod(GRAPHITE,at(33.,79.36,39.),at(34.,81.17,37.53),1.18,7,lod=1)
     # Window rockers. Four at the driver, one on the passenger side.
     for i in range(4 if s<0 else 1):

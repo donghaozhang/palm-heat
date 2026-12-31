@@ -3,6 +3,7 @@
 #include "GameFramework/PlayerController.h"
 #include "PalmSceneLighting.h"
 #include "PalmPad.h"
+#include "PalmPlaces.h"
 #include "PalmController.generated.h"
 namespace PalmMapBeachMM { struct FGuidance; }
 class AGulfCharacter;
@@ -38,6 +39,8 @@ public:
     bool UsesPad() const { return Pad.bActive; }
     bool ReadTrip(PalmMapBeachMM::FGuidance& Out, bool Chinese) const;
     void ForgetTrip();
+    const TArray<PalmPlaces::FPlace>& MapPlaces() const { return Places; }
+    int32 MapSelection() const { return PlaceIndex; }
     FVector2D MapCursor() const { return CursorUV; }
     bool CursorVisible() const { return bMapPoint; }
     bool MapRejected() const { return FPlatformTime::Seconds()<RejectUntil; }
@@ -74,7 +77,13 @@ private:
     void TickNavigation(float Dt);
     bool HandleNavigation(const FInputKeyEventArgs& Params);
     bool PointWithMouse(bool Click);
-    void ConfirmDestination();
+    TArray<PalmPlaces::FPlace> Places;
+    TArray<FString> Favourites;
+    bool bReadFavourites=false;
+    int32 PlaceIndex=INDEX_NONE;
+    void FocusPlace(int32 Index);
+    void SavePlace();
+    void ConfirmDestination(bool bAssist=false);
     TSharedPtr<FPalmCoastMission> CoastRun;
     EPalmScreen Screen = EPalmScreen::Title;
     UPROPERTY() TObjectPtr<UAudioComponent> Ambience;

@@ -15,6 +15,54 @@ from volt_cabin import cabin,wheels
 
 CARS=('Cybertruck','SU7','ModelS')
 
+def upholstery():
+    # The SU7 hide and its normal map cover 14.4 cm on the seat. Sample
+    # periodically so a grazing light does not expose the edge of a tile.
+    rng=np.random.default_rng(76311)
+    n=512
+    y,x=np.mgrid[:n,:n]/float(n)
+    def field(size):
+        a=rng.standard_normal((size,size))
+        u,v=size*x,size*y
+        i,j=np.int32(u),np.int32(v)
+        s=u-i;r=v-j
+        s=s*s*(3.-2.*s);r=r*r*(3.-2.*r)
+        def row(k):return (1.-s)*a[k,i]+s*a[k,(i+1)%size]
+        return row(j)*(1.-r)+row((j+1)%size)*r
+    # Irregular grain islands, small follicles and an underlying fold at
+    # a larger scale. The matte colour and relief use independent weights.
+    u=45.*x+.36*field(7)+.086*field(37)
+    v=58.*y+.44*field(6)+.079*field(43)
+    ox,oy=rng.uniform(.09,.91,(2,58,45))
+    ix,iy=np.int32(np.floor(u)),np.int32(np.floor(v))
+    first=np.full_like(x,100.)
+    second=first.copy()
+    for a in (-1,0,1):
+        for b in (-1,0,1):
+            i=ix+a;j=iy+b
+            key=(j%58,i%45)
+            d=(u-i-ox[key])**2+(v-j-oy[key])**2
+            second=np.minimum(second,np.maximum(first,d))
+            first=np.minimum(d,first)
+    furrow=np.exp(-((np.sqrt(second)-np.sqrt(first))/.136)**2)
+    pores=np.exp(-first/.012)
+    wrinkle=field(14)
+    vein=np.exp(-(wrinkle/.106)**2)
+    nap=field(114)
+    fine=rng.normal(0.,1.,x.shape)
+    relief=6.*nap+1.67*fine-17.*furrow-12.*pores-8.*vein+9.*wrinkle
+    hide=232.+3.8*nap+2.6*fine-12.4*furrow-12.*pores-6.*vein+4.6*wrinkle
+    # A staggered set of recessed vents with a compressed, polished rim.
+    # Different phase on alternate rows, including across the tile seam.
+    rows=y*32.
+    dx=(x*28.+np.floor(rows)*.5)%1.-.5
+    dy=(rows%1.-.5)*.875
+    dist=np.sqrt(dx*dx+dy*dy)
+    hole=1./(1.+np.exp((dist-.153)*67.))
+    lip=np.exp(-((dist-.205)/.049)**2)
+    grain=hide*.94+4.*lip-139.*hole
+    return hide,grain,relief,relief*.72+9.*lip-68.*hole
+
 def maps(t):
     rng=np.random.default_rng(440)
     y,x=np.mgrid[:256,:256]
@@ -27,9 +75,6 @@ def maps(t):
     hide=np.clip(236.+grain*5.1+base*2.48-np.exp(-(base/.22)**2)*4.03,181,254)
     fabric=198.+grain*5.3+np.sin(x*math.pi/2.)*3.2+np.cos(y*math.pi/2.)*2.6
     cell=((x+4*(y//8%2))%8-4.)**2+(y%8-4.)**2
-    if t.su:
-        # Stronger pore relief for the narrow red welts under grazing light.
-        hide=np.clip(hide-6.5*np.exp(-(base/.29)**2)+1.2*grain,168,254)
     cloth=np.clip(fabric-66.*np.exp(-cell/1.34)+4.4*np.exp(-((cell-5.)/3.)**2),93,246)
     tyre=np.clip(219+grain*8,145,249)
     marks=(np.abs((y+.72*abs(x%64-32))%31-15)<1.87)
@@ -39,13 +84,19 @@ def maps(t):
     # grain without turning distant panels into noisy horizontal stripes.
     streak=rng.normal(0.,5.8,(256,1))
     brushed=np.clip(232+streak+.45*np.roll(streak,1,axis=0)+grain*.91,192,255)
-    def flat(a):return np.repeat(a.astype(np.uint8)[:,:,None],3,axis=2)
+    if t.su:hide,cloth,wrinkle,dimples=upholstery()
+    def flat(a):return np.repeat(np.uint8(np.clip(a,0.,255.))[:,:,None],3,axis=2)
     def normals(a,k):
-        sy,sx=np.gradient(a/255.)
+        if a.shape==(512,512):
+            sy,sx=[(np.roll(a,-1,i)-np.roll(a,1,i))/510. for i in (0,1)]
+        else:
+            sy,sx=np.gradient(a/255.)
         n=np.stack([-sx*k,sy*k,np.ones_like(sy)],axis=-1)
         return np.uint8(np.rint((1.+n/np.linalg.norm(n,axis=-1,keepdims=True))*127.5))
     return [display(t,False),display(t,True),np.full((8,8,3),255,np.uint8),flat(hide),flat(cloth),flat(tyre),
-            normals(hide,.99),normals(cloth,1.26),normals(tyre,1.02),normals(brushed,.93)]
+            normals(wrinkle,3.12) if t.su else normals(hide,.99),
+            normals(dimples,2.94) if t.su else normals(cloth,1.26),
+            normals(tyre,1.02),normals(brushed,.93)]
 
 def finishes(t):
     # RGB is in linear space. Slot 28 is never baked into the screen bitmap.
@@ -56,18 +107,18 @@ def finishes(t):
         0:finish((.020,.022,.028),.47,.0,3,6),
         1:finish((.076,.136,.158),.076,.4),
         2:finish((.232,.263,.302),.276,.75,2,9),
-        3:finish(p,.48,.03,3,6),
+        3:finish(p,.382 if t.su else .48,.03,3,6),
         4:finish((.037,.038,.044),.79,.0,4,7),
         5:finish((.024,.025,.028) if t.truck else (.034,.035,.039),.687,0.,5,8),
         6:finish((.723,.76,.798),.232 if t.su else .205,.74 if t.su else .92),
         7:finish((.031,.038,.046) if t.truck else (.032,.035,.042),.418 if t.truck else .356,.21 if t.truck else .34),
-        8:finish(tuple(q*.96 for q in p),.53,.0,4,7),
+        8:finish(tuple(q*.915 for q in p),.485,.0,4,7) if t.su else finish(tuple(q*.96 for q in p),.53,.0,4,7),
         9:finish((.98,.98,.98),.29,0.,0,255,(.008,.014,.024)),
         10:finish((.006,.007,.011),.203,.38),
-        11:finish(t.color,.282 if t.truck else .182,.887 if t.truck else .476 if t.su else .29,2,9 if t.truck else 255),
+        11:finish(t.color,.282 if t.truck else .151 if t.su else .182,.887 if t.truck else .514 if t.su else .29,2,9 if t.truck else 255),
         12:finish((.62,.73,.875),.22,.64,glow=(.124,.17,.29)),
         13:finish((.119,.0009,.002) if t.truck else (.193,.0011,.004),.224,.34,glow=(.014 if t.truck else .101,.00047,.0003)),
-        14:finish((.54,.70,.86),.19,.22,glow=(.695,.844,1.04) if t.su else (.495,.63,.811)),
+        14:finish((.54,.70,.86),.19,.22,glow=(.92,1.11,1.37) if t.su else (.495,.63,.811)),
         15:finish((.60,.133,.007),.19,.24,glow=(.36,.075,.0)),
         16:finish((.86,.025,.007) if not t.truck else (.18,.19,.23),.3,.41),
         17:finish((.16,.166,.17),.365,.68,2,9),

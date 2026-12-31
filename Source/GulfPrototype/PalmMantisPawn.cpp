@@ -263,6 +263,12 @@ float APalmMantisPawn::TakeDamage(float Amount, const FDamageEvent& Event, ACont
 void APalmMantisPawn::Tick(float Dt)
 {
     APawn::Tick(Dt);
+    if (const auto* PC=Cast<APlayerController>(GetController()); PC && PC->IsLocalController() && !PC->IsPaused())
+    {
+        const float Seconds=FMath::Clamp(Dt,0.f,.05f);
+        LookSide(PC->GetInputAnalogKeyState(EKeys::Gamepad_RightX)*Seconds*232.f);
+        LookHigh(-PC->GetInputAnalogKeyState(EKeys::Gamepad_RightY)*Seconds*216.f);
+    }
     if (!Stand || !Driver || bLeaving || Dt <= 0.f) return;
     const auto* Hero = Cast<AGulfCharacter>(Driver);
     if (Hero && Hero->IsDead()) { bParking = true; bPresenting = false; Align(); }

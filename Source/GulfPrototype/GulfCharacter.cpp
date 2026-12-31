@@ -239,6 +239,7 @@ void AGulfCharacter::BeginPlay()
         || FParse::Param(FCommandLine::Get(), TEXT("PalmMantisStart"))
         || FParse::Param(FCommandLine::Get(), TEXT("PalmRangeStart"))
         || FParse::Param(FCommandLine::Get(), TEXT("PalmCalimaStart"))
+        || FParse::Param(FCommandLine::Get(), TEXT("PalmSU7Start"))
         || FParse::Param(FCommandLine::Get(), TEXT("PalmLoungeStart"));
     OnCharacterMovementUpdated.AddDynamic(this, &AGulfCharacter::AfterMovement);
     for (const bool bPistol : {true, false}) ReloadClip(bPistol);           // now, not in the middle of a fight
@@ -1744,7 +1745,14 @@ void AGulfCharacter::SoundLater(FTimerHandle& When,FName Name,float Volume,float
 void AGulfCharacter::Reload()
 {
     if (LoungeRest.Active()) return;
-    if (ShopRow != INDEX_NONE) return;
+    if (ShopRow != INDEX_NONE)
+    {
+        // The controller's square button previews the vine at the counter.
+        // Purchase still requires a separate press on the right D-pad.
+        const auto* PC=Cast<APalmController>(GetController());
+        if (PC && PC->UsesPad()) FPalmArmory::Browse(*this,PalmArmory::Bean);
+        return;
+    }
     if (IsDead() || bHolstered || ReloadEnds>0. || Clips[Slot]>=Arsenal[Slot].Capacity || Reserves[Slot]<=0) return;
     BurstClock.Reset();
     Volley.Cancel();
@@ -2236,7 +2244,8 @@ void AGulfCharacter::Tick(float Dt)
             // the bundle over the counter. Never force a swing or a reset.
             const bool Demo = Store->Exhibit && FParse::Param(FCommandLine::Get(), TEXT("PalmMantisStart"));
             const bool Visit=!Demo && FParse::Param(FCommandLine::Get(),TEXT("PalmRangeStart"));
-            const bool Garage=!Demo && !Visit && FParse::Param(FCommandLine::Get(),TEXT("PalmCalimaStart"));
+            const bool SU7=FParse::Param(FCommandLine::Get(),TEXT("PalmSU7Start"));
+            const bool Garage=!Demo && !Visit && (SU7 || FParse::Param(FCommandLine::Get(),TEXT("PalmCalimaStart")));
             const bool Lounge=!Demo && !Visit && !Garage && FParse::Param(FCommandLine::Get(),TEXT("PalmLoungeStart"));
             if ((!Demo && !Visit && !Garage && !Lounge) || CanHoldWheel())
             {
@@ -2279,7 +2288,7 @@ void AGulfCharacter::Tick(float Dt)
                     bool bAtDoor=false;
                     for (TActorIterator<APalmVehicle> It(GetWorld()); It; ++It)
                     {
-                        if (!It->ActorHasTag(TEXT("Calima"))) continue;
+                        if (SU7 ? It->GetBodyKey()!=TEXT("old:SU7") : !It->ActorHasTag(TEXT("Calima"))) continue;
                         const FVector Door=It->DriversDoor();
                         const FVector Out=-It->GetActorRightVector();
                         const FRotator Face=(-Out).Rotation();

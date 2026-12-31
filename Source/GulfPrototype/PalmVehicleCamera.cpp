@@ -2465,6 +2465,15 @@ void APalmVehicle::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
     UPalmCarWreck::Lens(*this, DeltaTime, OutResult);
 }
 
+bool APalmVehicle::HasEVCabinView() const
+{
+    // Read the view actually chosen after the camera's boarding, look-back
+    // and obstruction tests, not the last camera button the player pressed.
+    return DriveCamPort && DriveCamPort->ViewShown == 2 && Driver && !IsBoarding()
+        && !DriveCamPort->bLookingBack && !DriveCamPort->bHoodYield && ActorHasTag(TEXT("PalmEV"))
+        && (ModelId == TEXT("SU7") || ModelId == TEXT("Cybertruck") || ModelId == TEXT("ModelS"));
+}
+
 bool FPalmDriveCamPort::Look(APalmVehicle& V, float YawInput, float PitchInput)
 {
     if (!PalmDriveCam::On()) return false;

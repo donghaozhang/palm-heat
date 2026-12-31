@@ -471,12 +471,12 @@ bool Assemble(UObject* Owner, FPackage& Out,const FString& Id)
         // The cyan car has a satin clear coat and the white car a finer
         // pearl finish. Keep the courtyard reflection off the headlamp seam.
         const bool bBlue=Id==TEXT("SU7");
-        Finish.Clear=Finish.Finer.Clear=bBlue ? .139f : .102f;
-        Finish.Low=Finish.Finer.Low=bBlue ? .37f : .33f;
-        Finish.High=Finish.Finer.High=bBlue ? .54f : .49f;
-        Finish.Flake=Finish.Finer.Flake=bBlue ? .69f : .56f;
-        Finish.Finer.Peel=bBlue ? .22f : .19f;
-        Finish.Finer.Sun=.033f;
+        Finish.Clear=Finish.Finer.Clear=bBlue ? .178f : .157f;
+        Finish.Low=Finish.Finer.Low=bBlue ? .325f : .308f;
+        Finish.High=Finish.Finer.High=bBlue ? .494f : .454f;
+        Finish.Flake=Finish.Finer.Flake=bBlue ? .52f : .493f;
+        Finish.Finer.Peel=bBlue ? .168f : .158f;
+        Finish.Finer.Sun=.023f;
         Finish.Dust=.029f;
         Finish.bGaps=false;
     }
@@ -497,29 +497,32 @@ bool Assemble(UObject* Owner, FPackage& Out,const FString& Id)
         }
         if (K<3 && Clear)
         {
-            auto* const Glazing=Glaze(Clear,Owner,K==0 ? 0.f : K==1 ? -1.f : 1.f);
-            if (bEV && Glazing)
+            const float Door=K==0 ? 0.f : K==1 ? -1.f : 1.f;
+            if (!bEV) Lay(Pane,Glaze(Clear,Owner,Door));
+            else
             {
-                // On raked screens the shader adds its own Fresnel term.
-                // Reduce the base veil on the windscreen only, retaining
-                // the material's wet, cracks, and inner-surface treatment.
-                const bool bPickup=Id==TEXT("Cybertruck");
-                const float Density=K==0 ? (bPickup ? .247f : .166f) : (bPickup ? .504f : .418f);
-                Glazing->SetScalarParameterValue(TEXT("Clear"),Density);
-                Glazing->SetVectorParameterValue(TEXT("Tint"),FLinearColor(.0065f,.011f,.014f,1.f));
-            }
-            Lay(Pane,Glazing);
-            // Privacy glass is on the fixed rear quarter and backlight
-            // alone. Do not darken the driver view or the lamp covers.
-            if (bEV && K==0 && Piece.Slots.Contains(RearPane))
-            {
-                if (auto* Rear=Glaze(Clear,Owner,0.f))
+                // Register the EV preset itself with CarSurface. Registering
+                // the coupe values first lets a quality toggle erase the tint.
+                const auto FitPane=[&](int32 Slot,float Opacity,const FLinearColor& Tint)
                 {
-                    const float Veil=Id==TEXT("Cybertruck") ? .748f : .668f;
-                    Rear->SetScalarParameterValue(TEXT("Clear"),Veil);
-                    Rear->SetVectorParameterValue(TEXT("Tint"),FLinearColor(.005f,.012f,.016f,1.f));
-                    Lay(RearPane,Rear);
-                }
+                    if (!Piece.Slots.Contains(Slot)) return;
+                    auto* const Window=UMaterialInstanceDynamic::Create(Clear,Owner);
+                    if (!Window) return;
+                    Window->SetScalarParameterValue(TEXT("Door"),Door);
+                    Window->SetScalarParameterValue(TEXT("Clear"),Opacity*.89f);
+                    Window->SetVectorParameterValue(TEXT("Tint"),Tint);
+                    FPalmCarSurface(Window).Number(TEXT("Clear"),Opacity).Colour(TEXT("Tint"),Tint);
+                    Lay(Slot,Window);
+                };
+                // Keep the forward view and optical covers separate from the
+                // side treatment. The pickup's roof and sail glass are darker.
+                const bool bPickup=Id==TEXT("Cybertruck");
+                const bool bBlue=Id==TEXT("SU7");
+                const float Density=K==0 ? (bPickup ? .299f : .223f) :
+                    (bPickup ? .767f : bBlue ? .659f : .617f);
+                FitPane(Pane,Density,K==0 ? FLinearColor(.006f,.014f,.021f,1.f) :
+                    FLinearColor(.007f,.020f,bPickup ? .043f : .031f,1.f));
+                if (K==0) FitPane(RearPane,bPickup ? .912f : .851f,FLinearColor(.005f,.015f,.025f,1.f));
             }
         }
         if (!bEV && (K==1 || K==2)) Lay(PalmCabin::DoorFinish,PalmCabin::DoorCard());

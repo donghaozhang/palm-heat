@@ -146,21 +146,19 @@ void APalmController::OpenNavigator()
     bMapPoint=Pad.bActive;
     RejectUntil=0.;
     MapStick=FVector2D::ZeroVector;
-    float X,Y;
-    MouseWas=GetMousePosition(X,Y) ? FVector2D(X,Y) : FVector2D(-1.,-1.);
 }
 
 bool APalmController::PointWithMouse(bool Click)
 {
     float X,Y;
     if (!GetMousePosition(X,Y)) return false;
-    if (!Click && MouseWas.Equals(FVector2D(X,Y),1.)) return false;
-    MouseWas=FVector2D(X,Y);
+    if (!Click && (Pad.bActive || bMapPoint || !FApp::HasFocus())) return false;
     int32 W=0,H=0;
     GetViewportSize(W,H);
+    if (!PalmMapBeachMM::PointerToCursor(W,H,FVector2D(X,Y),CursorUV)) return false;
     Pad.bActive=false;
-    bMapPoint=PalmMapBeachMM::PointerToCursor(W,H,MouseWas,CursorUV);
-    return bMapPoint;
+    bMapPoint=true;
+    return true;
 }
 
 void APalmController::ConfirmDestination()
@@ -189,7 +187,8 @@ void APalmController::TickNavigation(float Dt)
     if (Screen==EPalmScreen::Map)
     {
         if (!PalmMapBeachMM::On(this)) return;
-        PointWithMouse(false);
+        // The map reticle belongs to the stick or arrow keys. Never poll a
+        // desktop pointer over it while waiting for the player to confirm.
         const double Speed=FMath::Clamp((MapStick.Size()-.19)/.81,0.,1.);
         if (Speed>0.)
         {
@@ -207,6 +206,13 @@ bool APalmController::HandleNavigation(const FInputKeyEventArgs& Params)
 {
     const FKey K=Params.Key;
     const bool Down=Params.Event==IE_Pressed;
+    if ((K==EKeys::MouseX || K==EKeys::MouseY) && !Params.IsSimulatedInput())
+    {
+        // Mac recapture can generate a large relative motion on the first
+        // gameplay frame. It is not a request to rotate the camera.
+        if (Screen==EPalmScreen::Map || !FApp::HasFocus() || (PlaysUnattended() && Pad.bActive) ||
+            (Screen==EPalmScreen::Playing && FPlatformTime::Seconds()-ScreenAt<.18)) return true;
+    }
     if (K==EKeys::M && Down) Pad.bActive=false;
     const bool Touch=K==EKeys::Gamepad_Special_Left;
     if (Screen==EPalmScreen::Playing && (Touch || K==EKeys::Gamepad_DPad_Up))
@@ -245,7 +251,13 @@ bool APalmController::HandleNavigation(const FInputKeyEventArgs& Params)
     }
     if (K==EKeys::Enter || K==EKeys::Gamepad_FaceButton_Bottom)
     {
-        if (Down) { Pad.bActive=K.IsGamepadKey(); ConfirmDestination(); }
+        if (Down)
+        {
+            // Enter also accepts the pointer if no virtual cursor was moved.
+            if (K==EKeys::Enter && !bMapPoint && !PointWithMouse(false)) return true;
+            Pad.bActive=K.IsGamepadKey();
+            ConfirmDestination();
+        }
         return true;
     }
     const int DX=(K==EKeys::Right || K==EKeys::Gamepad_DPad_Right)-(K==EKeys::Left || K==EKeys::Gamepad_DPad_Left);

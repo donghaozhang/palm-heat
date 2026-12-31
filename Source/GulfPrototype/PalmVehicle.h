@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Pawn.h"
+#include "InputCoreTypes.h"
 #include "PalmRoadDynamics.h"
 #include "PalmPortSeams.h"
 #include "PalmVehicle.generated.h"
@@ -52,6 +53,10 @@ public:
     FString GetBodyKey() const;
     /** Empty in vehicles without cockpit assistance, or while walking to a seat. */
     FString PilotHint(bool Chinese) const;
+    void StartNavigationPilot() { if (ActorHasTag(TEXT("PalmEV"))) TogglePilot(); }
+    bool HandleCabinKey(FKey Key, bool& bOpenMap);
+    bool CabinReadout(bool Chinese, bool& Editing, FString& Label, FString& Value,
+                      int32& Index, int32& Count, FVector& WorldPoint, float& Press) const;
 
     UFUNCTION(BlueprintPure, Category="Palm Heat|Vehicles")
     bool IsBoarding() const { return BoardingPhase != EBoardingPhase::None; }
@@ -118,6 +123,12 @@ private:
 
     friend struct FPalmBeachCar;
     TSharedPtr<struct FPalmBeachCarState> BeachCar;
+
+    TSharedPtr<struct FPalmSU7Console> CabinPanel;
+    void ResetConsole();
+    void AimConsole(const FVector& Eye, FVector2D Stick, float Dt, float Down, float& Yaw, float& Pitch);
+    void ReadConsoleView(bool Inside, float Dt, FMinimalViewInfo& View);
+    bool UsingConsole() const;
 
     friend struct FPalmPilot;
     TSharedPtr<struct FPalmPilot> Pilot;

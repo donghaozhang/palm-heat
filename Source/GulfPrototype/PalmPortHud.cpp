@@ -110,17 +110,24 @@ void PortHudDraw(AHUD* HUD, UCanvas*  )
         const float Alpha = FMath::Clamp(.4f + .6f * float((Now - GPortFlashFrom) / .12), 0.f, 1.f) * FMath::Clamp(float((GPortFlashUntil - Now) / .3), 0.f, 1.f);
         const float PadX = 16.f * S, PadY = 6.f * S, Widest = W * .94f - 2.f * PadX;
         float Scale = 1.25f * S;
-        FVector2D Size = PortTextSize(GPortFlash, Scale);
+        FString Flash=GPortFlash;
+        if (PC->UsesPad() && (Flash.StartsWith(TEXT("V  ·  ")) || Flash.StartsWith(TEXT("C  ·  "))))
+        {
+            Flash=PalmText::T(Flash);
+            Flash.ReplaceInline(TEXT("V  ·  "),TEXT("□  ·  "),ESearchCase::CaseSensitive);
+            Flash.ReplaceInline(TEXT("C  ·  "),TEXT("L1  ·  "),ESearchCase::CaseSensitive);
+        }
+        FVector2D Size = PortTextSize(Flash, Scale);
         if (Size.X > Widest && Size.X > 1.)
         {
             Scale *= Widest / float(Size.X);
-            Size = PortTextSize(GPortFlash, Scale);
+            Size = PortTextSize(Flash, Scale);
         }
         const float Wide = FMath::RoundToFloat(float(Size.X) + 2.f * PadX), High = FMath::RoundToFloat(float(Size.Y) + 2.f * PadY);
         const float X0 = FMath::RoundToFloat((W - Wide) * .5f), Y0 = FMath::RoundToFloat(H * FMath::Clamp(CVarPortHudFlashY.GetValueOnGameThread(), 0.f, .9f));
         Hud->DrawRect(Under(PortDark, Alpha), X0, Y0, Wide, High);
         Hud->DrawRect(Under(PortCoral, Alpha), X0, Y0, 3.f * S, High);
-        Hud->Label(GPortFlash, W * .5f, Y0 + PadY, Scale, Under(PortCream, Alpha), true);
+        Hud->Label(Flash, W * .5f, Y0 + PadY, Scale, Under(PortCream, Alpha), true);
     }
 }
 

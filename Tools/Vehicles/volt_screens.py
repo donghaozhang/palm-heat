@@ -19,7 +19,7 @@ def miniature(t,art,left,top,width,height):
     right=unit(np.cross(front,[0.,0.,1.]))
     up=unit(np.cross(right,front))
     basis=np.stack((right,-up,front),axis=1)
-    paint=np.array([69.,146.,231.]) if t.su else np.array([161.,172.,186.]) if t.truck else np.array([226.,233.,238.])
+    paint=np.array([32.,166.,224.]) if t.su else np.array([161.,172.,186.]) if t.truck else np.array([226.,233.,238.])
     base=np.array([[29,34,42],[36,56,71],[113,123,133],[59,67,73],[27,33,41],[29,35,44],
                    [193,202,216],[57,63,72],[46,56,65],[22,27,34],[24,32,41],paint,
                    [213,229,246],[218,29,44],[250,251,255],[219,87,45],[223,53,40],[84,90,98],
@@ -149,10 +149,6 @@ def display(t,cluster):
         for y in range(y0,y1):
             l=(y-y0)/(y1-y0)
             d.line((0,y,w,y),tuple(round((1.-l)*i+j*l) for i,j in zip(a,b)))
-    def azure(x,y,r):
-        for a in range(r,-1,-1):
-            k=math.sin((1-a/r)*math.pi*.49)
-            d.ellipse((x-a,y-a,x+a,y+a),fill=tuple(round((1-k)*i+k*j) for i,j in zip((22,34,48),(19,97,153))))
     if cluster:
         # Speed, orientation and live pilot mode only replace the central
         # 352 by 256 pixels. The flanking illustrations remain stationary.
@@ -202,16 +198,19 @@ def display(t,cluster):
                 d.rounded_rectangle((u-6,489,u+6,499),2,fill=accent if u==119 else gray)
         return np.asarray(art)
     if t.su:
-        gradient(0,512,(27,31,52),(8,11,27))
-        plate((13,48,229,431),(22,34,48),16,dim)
-        azure(121,199,102)
-        car(121,201,1.83)
-        text(121,359,'VEHICLE',white,17,'mm')
-        text(121,395,'PALM HEAT',gray,13,'mm')
-        route(240,48,719,431,False)
-        plate((731,48,1006,431),(22,30,49),16,dim)
-        miniature(t,art,741,102,256,155)
-        text(750,68,'SU7',white,22)
+        # Keep the rectangular map and trip card aligned with the live
+        # texture uploads. The two gauge faces sit just above the glass.
+        gradient(0,512,(24,30,38),(9,14,21))
+        col=(46,198,220)
+        plate((13,48,229,431),(16,24,32),16,dim)
+        for cy in (147,327):
+            for rx,ry,colour in ((86,69,gray),(84,67,(9,14,20))):
+                d.ellipse((121-rx,cy-ry,121+rx,cy+ry),fill=colour)
+        route(240,48,719,431,True)
+        plate((731,48,1006,431),(22,30,39),16,dim)
+        plate((733,50,1004,251),(184,204,214),13)
+        miniature(t,art,735,82,268,165)
+        text(750,62,'SU7',(23,44,59),21)
         text(750,267,'DRIVER PROFILE',col,16)
         text(750,296,'COAST ROAD',white,24)
         d.line((753,348,980,348),dim,2)

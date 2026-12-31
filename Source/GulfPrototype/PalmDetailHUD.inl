@@ -396,6 +396,12 @@ struct FDetailHUD
             switch (Hero->FirstStop())
             {
             case EPalmFirstStop::Garage:
+                if (FParse::Param(FCommandLine::Get(),TEXT("PalmSU7Start")))
+                {
+                    Guide=First ? (Zh?TEXT("小米 SU7   ·   △ / F 上车"):TEXT("SU7   ·   Triangle or F to enter"))
+                               : (Zh?TEXT("地图 ↑ / M   ·   常用地点 R1 / Tab"):TEXT("Map  Up / M    Places  R1 / Tab"));
+                    break;
+                }
                 Guide = First ? (Zh ? TEXT("赤铜超跑  ·  靠近车门按 F 上车") : TEXT("Calima R  ·  Press F at either door"))
                               : (Zh ? TEXT("W 加速   ·   A D 转向   ·   空格刹车") : TEXT("W  Accelerate    A D  Steer    SPACE  Brake"));
                 break;

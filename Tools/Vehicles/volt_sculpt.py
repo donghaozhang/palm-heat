@@ -99,7 +99,10 @@ class Fascia:
             x-=np.exp(-((k-77)/12.3)**2)*ramp(.6,1.,h)*(2.4 if t.su else 1.14)
             x+=np.exp(-((h-.38)/.088)**2)*np.exp(-((k-73.)/19.)**2)*1.20
             if t.su:
-                x-=2.8*ramp(15.7,21.,z)*ramp(39.,33.,z)*ramp(73.,61.,k)
+                x-=4.17*ramp(15.7,22.4,z)*ramp(39.,32.,z)*ramp(73.,61.,k)
+                # Give the outer intake a rounded lower lip, with the
+                # recess dying inside the station shared with the wing.
+                x+=1.42*ramp(59.,79.,k)*ramp(106.,84.,k)*np.exp(-((z-32.)/15.)**2)
             else:
                 x+=2.46*ramp(94.,68.,k)*np.exp(-((k-56.)/29.)**2)*np.exp(-((h-.078)/.105)**2)
                 x-=2.07*ramp(51.,39.,k)*ramp(33.,28.,z)*ramp(17.,20.,z)
@@ -229,7 +232,13 @@ class Fascia:
             drop=np.maximum(0.,start[...,2]-corner[...,2])
             p[...,2]+=arch*drop*(.31 if t.su else .316)*(.62+q*.66)
             w=abs(p[...,1])
-            p[...,2]+=arch*(1.46*np.exp(-((w-74.)/12.4)**2)-1.28*np.exp(-((w-52.)/6.3)**2))
+            # Draw the radius of the air channel through the front wing
+            # all the way up to the leading edge of the lamp aperture.
+            if t.su:
+                p[...,2]+=arch*(3.68*np.exp(-((w-74.)/13.4)**2)
+                      -2.45*np.exp(-((w-53.+q*7.2)/7.6)**2)-1.44*np.exp(-(w/36.)**2))
+            else:
+                p[...,2]+=arch*(1.58*np.exp(-((w-74.)/12.4)**2)-1.36*np.exp(-((w-52.)/6.3)**2))
         else:
             p[...,2]+=arch*(1.96 if t.su else 2.2)
         return p
@@ -282,13 +291,16 @@ class Fascia:
     def flash(self,m,p,depth,r,n=4,lod=2):
         u,z=trace(p,n).T
         if getattr(self,"lamps",False):u,z=self.sweep(u,z)
-        self.t.tube(m,self.face(u,z,depth),r,7,lod=lod,caps=True)
+        # Keep seven sides on the thick bumper lip. Sub-centimetre lens
+        # seams do not need the same circumferential resolution.
+        sides=7 if r>=.95 else 5 if r>=.39 else 4
+        self.t.tube(m,self.face(u,z,depth),r,sides,lod=lod,caps=True)
 
     def patch(self,m,p,depth=.53,n=3,lod=2):
         # Each row describes corresponding left and right endpoints. Subdivide
         # across as well as along to follow a double-curved bumper.
         row=trace(p,n)
-        w=max(2,min(46,int(np.max(np.linalg.norm(row[:,:2]-row[:,2:],axis=1))*.54)+1))
+        w=max(2,min(46,int(np.max(np.linalg.norm(row[:,:2]-row[:,2:],axis=1))*.455)+1))
         uv=lerp(row[:,None,:2],row[:,None,2:],samples(0.,1.,w)[None,:,None])
         U,V=uv[...,0],uv[...,1]
         if getattr(self,"lamps",False):U,V=self.sweep(U,V)
@@ -358,22 +370,28 @@ class Fascia:
                 t.rod(METAL if t.su else ALLOY,c-n*.72,c+n*.15,r,14,lod=1)
                 t.rod(GRAPHITE,c+n*.16,c+n*.29,r*.82,14,lod=1)
                 t.ellipsoid(METAL if t.su else ALLOY,c+n*.31,(r*.58,r*.49,.37),frame=(a,b,n),n=10,h=5,lod=1)
-                t.rod(LIGHT,c+n*.65,c+n*.71,r*(.131 if t.su else .089),8,lod=1)
+                t.rod(LIGHT,c+n*.65,c+n*.71,r*(.175 if t.su else .096),8,lod=1)
             if not t.su:
                 self.flash(GRAPHITE,np.array([(49.,61.),(57.,62.3),(65.,64.)])*[s,1],1.54,1.,n=4,lod=1)
                 self.flash(METAL,np.array([(48.,61.2),(57.,62.65),(64.,64.25)])*[s,1],1.95,.27,n=5,lod=1)
                 for u in np.arange(54.,62.,1.33):
                     self.flash(ALLOY,np.array([(u,59.9+(u-54.)*.144),(u-.31,61.1+(u-54.)*.16)])*[s,1],1.6,.29,n=3,lod=0)
-            for p,r in ((running,.733 if t.su else .47),(lower,.348 if t.su else .86)):
+            for p,r in ((running,.824 if t.su else .47),(lower,.441 if t.su else .86)):
                 self.flash(DRL if t.su or p is running else LIGHT,np.array(p)*[s,1],1.67,r,n=6)
             if t.su:
-                self.flash(LIGHT,np.array([(43.,53.3),(50.,52.4),(55.,52.2),(61.4,53.5)])*[s,1],1.89,.56,n=4,lod=1)
+                self.flash(LIGHT,np.array([(43.,53.3),(50.,52.4),(55.,52.2),(61.4,53.5)])*[s,1],1.89,.606,n=4,lod=1)
                 for u,z in ((64.,56.8),(70.,58.5),(74.25,60.1),(65.,65.),(70.3,66.44),(74.31,68.)):
                     # Paired chips within a metallic U-shaped projector.
                     self.flash(METAL,np.array([(u-1.6,z+1.2),(u-1.7,z-.96),(u+.8,z-1.15),(u+.92,z+1.42)])*[s,1],2.14,.286,n=3,lod=1)
-                    self.flash(LIGHT,np.array([(u-1.42,z-.71),(u-1.37,z+1.11)])*[s,1],2.34,.27,n=3,lod=1)
+                    self.flash(LIGHT,np.array([(u-1.42,z-.71),(u-1.37,z+1.11)])*[s,1],2.38,.344,n=3,lod=1)
             else:
                 self.flash(SIGNAL,np.array([(81.4,68.3),(84.,71.6)])*[s,1],1.2,.43,lod=1)
+            if t.su:
+                # A separate fine-cut pick-up on the outboard glass and
+                # a darker eyebrow under the painted wing.
+                self.flash(ALLOY,np.array([(54.,64.5),(64.,68.81),(71.,70.8),
+                       (76.,71.94),(78.,71.82)])*[s,1],1.81,.284,n=4,lod=1)
+                self.flash(GRAPHITE,np.array([(76.,57.14),(78.,61.9),(78.81,66.1)])*[s,1],1.81,.415,n=4,lod=1)
             # One clear cover over the reflectors and die-cast light blades.
             self.patch(WINDOW,lens,2.72 if t.su else 2.28,n=6,lod=1)
         self.lamps=False
@@ -437,8 +455,9 @@ class Fascia:
                      (58.9,22.5),(51.,28.81),(46.,31.92),(33.2,32.4)]
                 self.flash(PAINT,line(arc[:5]),2.21,1.41,n=6)
                 self.flash(PIANO,line(arc[4:]),2.43,1.36,n=6)
+                self.flash(GRAPHITE,line([(32.07,19.02),(32.36,26.7),(34.11,31.51)]),2.81,.44,n=5,lod=1)
                 self.flash(PAINT,line([(32.1,31.8),(33.5,32.64),(44.,32.95),(50.,30.7),
-                                       (57.5,24.6),(59.6,22.)]),2.78,.41,n=6)
+                                       (57.5,24.6),(59.6,22.)]),3.31,.673,n=6)
                 self.patch(PAINT,mirror([(31.95,17.4,31.95,25.71),(37.,17.62,37.,23.65),(50.,18.,50.,22.11),
                                    (59.,19.53,59.,20.21)]),2.36,n=5)
                 # An inner wall behind the painted fins catches a thin blue line at grazing angles.
@@ -450,6 +469,12 @@ class Fascia:
                     self.flash(BLACK,line([(0,z),(14.,z),(30.5,z)]),1.33,.31,n=6,lod=1)
                 # The lip rolls back and darkens under the two large ducts.
                 self.flash(BLACK,line([(34.,26.),(35.9,29.),(47.,28.1),(53.,24.)]),1.74,.48,n=7,lod=1)
+                # Black fins with distinct upper and leading faces. The
+                # louvres should still read in the shadow under the plate.
+                for end in (21.4,26.4,31.1):
+                    lip=self.face(s*samples(10.,30.6,8),end,1.945)
+                    t.strip(GRAPHITE,lip,lip-X*1.53+Z*.55,Z,lod=1)
+                    t.strip(ALLOY,lip,lip-Z*.179,X,lod=1)
                 # Recessed intake vanes and enamel rolled back into the corner.
                 for end in (21.4,26.4,31.1):
                     span=mirror([(9.6,end-1.7,9.6,end),(30.9,end-1.64,30.9,end)])

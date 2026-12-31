@@ -41,13 +41,13 @@ struct FPalmNavigation
         }
         else if (Metres<60)
         {
-            English=FString::Printf(TEXT("END %d M"),Metres);
-            Chinese=FString::Printf(TEXT("距终点 %d 米"),Metres);
+            English=FString::Printf(TEXT("END %d M"),FMath::Max(1,Metres));
+            Chinese=FString::Printf(TEXT("距终点 %d 米"),FMath::Max(1,Metres));
         }
         else
         {
             English=FString::Printf(TEXT("AHEAD %d M"),FMath::Min(M,240));
-            Chinese=FString::Printf(TEXT("沿路行驶 %d 米"),FMath::Min(M,240));
+            Chinese=FString::Printf(TEXT("沿路前行 %d 米"),FMath::Min(M,240));
         }
     }
 
@@ -104,7 +104,10 @@ struct FPalmNavigation
         Line[Here]=Foot;
         Remaining[Here]=Remaining[Here+1]+(Line[Here+1]-Foot).Size();
         Metres=FMath::RoundToInt32(Remaining[Here]*.01);
-        if (Metres<=9 && (At-FVector2D(Stop)).Size()<820.)
+        // A fast drive-by is not an arrival. Leave guidance active if
+        // the driver misses the stop and heads on through the junction.
+        const auto* Vehicle=Cast<APalmVehicle>(&Pawn);
+        if (Metres<=7 && (At-FVector2D(Stop)).Size()<640. && (!Vehicle || Vehicle->GetSpeedKmh()<5.f))
         {
             Metres=0;
             Arrival=Now;

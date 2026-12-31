@@ -33,6 +33,7 @@ struct FDetailHUD
     std::atomic<bool> bLeaving{false};
     double Now = 0., StartAt = -1., HitAt = -1., LobbyAt = -1., DefeatAt = -1., BoardAt = -1.;
     bool bScenario = false;
+    bool bEVCabin = false;
     bool bWelcome = false;      // he has never played before
     int32 Stars = 0;
     TWeakObjectPtr<APalmVehicle> Own;           // the car he drove last; until then the Ronin that waits for him
@@ -285,7 +286,7 @@ struct FDetailHUD
     /** What just happened, else what F does here. In a car only while it stands: on the way the words would be in front of it all the time. */
     // The reticle belongs to the eye, while the ring stays attached to a
     // particular switch, even when braking or leaning into a turn.
-    bool DrawSU7Controls()
+    bool DrawSU7Controls(FString& Shortcut)
     {
         if (!Car || Clear<=0.f || Scale<=0.f) return false;
         const bool Zh=PalmText::Chinese(), Pad=PC->UsesPad();
@@ -299,7 +300,8 @@ struct FDetailHUD
         {
             const TCHAR* Prompt=Pad ? (Zh ? TEXT("R1  车内操作") : TEXT("R1  Cabin controls"))
                 : (Zh ? TEXT("E  车内操作") : TEXT("E  Cabin controls"));
-            Notice(Prompt,1607,34,Clear);
+            if (bEVCabin) Shortcut=Prompt;
+            else Notice(Prompt,1607,34,Clear);
             return false;
         }
 
@@ -341,6 +343,40 @@ struct FDetailHUD
         return true;
     }
 
+    // One low strip leaves the centre console and the wheel clear. Use
+    // the same guidance and key names as the external view. Measure the
+    // localised glyphs so that long street names stay off the minimap.
+    void CabinStrip(const FString& Action, const FString& Shortcut)
+    {
+        if (!Car || Scale<=0.f || Clear<=0.f) return;
+        const FString Route=Car->PilotHint(PalmText::Chinese());
+        FString Keys=Shortcut;
+        if (!Action.IsEmpty())
+        {
+            if (!Keys.IsEmpty()) Keys+=TEXT("     ");
+            Keys+=PalmText::T(Action);
+        }
+        if (Keys.IsEmpty() && Route.IsEmpty()) return;
+        const auto Width=[&](const FString& Value,float H) -> float
+        {
+            if (Value.IsEmpty()) return 0.f;
+            return Words(Value,0,0,H,0,1.f).GetTextSize(1.f).X / Scale;
+        };
+        const bool Both=!Keys.IsEmpty() && !Route.IsEmpty();
+        const float Gap=Both ? 63.f : 0.f;
+        const float Base=Width(Route,34)+Width(Keys,34);
+        const float H=34.f*FMath::Min(1.f,(1836.f-Gap)/FMath::Max(1.f,Base));
+        const float R=Width(Route,H);
+        const float W=R+Gap+Width(Keys,H);
+        const float X=1920.f-W*.5f;
+        constexpr float Top=2008.f;
+        Rect(X-30,Top,W+60,83,0x06131d,.81f*Clear);
+        Rect(X-30,Top,5,83,0x6bd3cf,.88f*Clear);
+        if (!Route.IsEmpty()) Text(Route,X,Top+23,H,0xf3f8fa,Clear);
+        if (Both) Rect(X+R+30,Top+21,2,40,0xaad1dd,.5f*Clear);
+        if (!Keys.IsEmpty()) Text(Keys,X+R+Gap,Top+23,H,0x9fe6dd,Clear);
+    }
+
     void DrawHint()
     {
         FString Say = Hero->GetInteractionHint();
@@ -353,11 +389,17 @@ struct FDetailHUD
             Say.RemoveFromStart(TEXT("F  ·  "));
             Say=FString(TEXT("△  ·  "))+Say;
         }
-        if (!DrawSU7Controls() && !Say.IsEmpty() && Clear > 0.f) Notice(Say, 1822, 36, Clear);
-        if (Car && Clear>0.f)
+        FString Shortcut;
+        const bool Inspecting=DrawSU7Controls(Shortcut);
+        if (bEVCabin) CabinStrip(Inspecting ? FString() : Say,Shortcut);
+        else
         {
-            const FString Pilot=Car->PilotHint(PalmText::Chinese());
-            if (!Pilot.IsEmpty()) Notice(Pilot,1714,35,Clear);
+            if (!Inspecting && !Say.IsEmpty() && Clear > 0.f) Notice(Say, 1822, 36, Clear);
+            if (Car && Clear>0.f)
+            {
+                const FString Pilot=Car->PilotHint(PalmText::Chinese());
+                if (!Pilot.IsEmpty()) Notice(Pilot,1714,35,Clear);
+            }
         }
         if (bWelcome && !PC->GetCoastRun()) Welcome();
     }
@@ -587,6 +629,7 @@ struct FDetailHUD
             if (Car) Own = Car;
             BoardAt = Car ? Now : -1.;
         }
+        bEVCabin = !bScenario && Car && Car->HasEVCabinView();
         Stars = Hero->GetWantedLevel();
         if (bScenario)
         {

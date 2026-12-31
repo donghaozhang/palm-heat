@@ -370,46 +370,70 @@ bool FPalmAutoDrive::NavigationRoute(const APawn& Pawn, FVector2D Target, bool b
         const int32 From = Route.Of[0];
         const FStreet First = StreetOf(From);
         const double Along = FVector2D::DotProduct(P - First.A, First.On);
+        // Compare the two kerbs on the same block, never another street or
+        // another starting lane just because it would shorten the journey.
+        // Preserve an exact click, a confirmed stop and an on-foot approach.
+        const double Speed = Vehicle ? FMath::Max(0., double(Vehicle->GetSignedSpeed())) : 0.;
+        const double Approach = 1200. + Speed * Speed / (2. * Calm * .74); // wet braking distance + pull-in
+        const FChoice* Preferred = nullptr;
+        double BestScore = UE_BIG_NUMBER;
         for (const FChoice& Stop : Stops)
         {
-            Route.Place = Stop.Point;
-            Route.NavigationLane = Stop.Lane;
+            if (Preferred)
+            {
+                if (Stop.Lane != PalmMapBeach::Lanes[Preferred->Lane].uturn ||
+                    FVector2D::Distance(Preferred->Point, Stop.Point) > 1100. ||
+                    FVector2D::Distance(P, Stop.Point) < Approach) continue;
+            }
             if (FVector2D::Distance(P, Stop.Point) <= 400.)
             {
                 OutLine.Add(P);
                 OutLine.Add(Stop.Point);
+                OutStop = FVector(Stop.Point.X, Stop.Point.Y, 0.);
+                return true;
             }
-            else
+            // Lay() appends and trims samples. Both estimates must start
+            // with the same pull-out curve, heading and lane history.
+            FPalmAutoDrive Trial = Route;
+            Trial.Place = Stop.Point;
+            Trial.NavigationLane = Stop.Lane;
+            if (!Trial.Find(From, Along, false)) continue;
+            // Only trim the final approach. The route may pass the same
+            // address on the opposite carriageway long before it arrives.
+            int32 LastStart = 0;
+            for (const int32 Lane : Trial.Plan)
             {
-                if (!Route.Find(From, Along, false)) continue;
-                // Only trim the final approach. The route may pass the same
-                // address on the opposite carriageway long before it arrives.
-                int32 LastStart = 0;
-                for (const int32 Lane : Route.Plan)
-                {
-                    LastStart = Route.Way.Num();
-                    Route.Lay(Lane, 0.);
-                }
-                int32 End = LastStart;
-                for (int32 I = LastStart + 1; I < Route.Way.Num(); ++I)
-                    if (FVector2D::DistSquared(Route.Way[I], Stop.Point) < FVector2D::DistSquared(Route.Way[End], Stop.Point)) End = I;
-                // Ease the centreline towards the kerb over the last few metres
-                // so the last sample does not read as an extra right turn.
-                Route.Way.SetNum(FMath::Max(1, End));
-                const int32 Tail = FMath::Max(LastStart, Route.Way.Num() - 5);
-                const FStreet Road = StreetOf(Stop.Lane);
-                const FVector2D Shift = FVector2D(-Road.On.Y, Road.On.X) * 155.;
-                for (int32 I = Tail + 1; I < Route.Way.Num(); ++I)
-                {
-                    const double T = double(I - Tail) / (Route.Way.Num() - Tail);
-                    Route.Way[I] += Shift * (T * T * (3. - 2. * T));
-                }
-                Route.Way.Add(Stop.Point);
-                OutLine = MoveTemp(Route.Way);
+                LastStart = Trial.Way.Num();
+                Trial.Lay(Lane, 0.);
             }
+            int32 End = LastStart;
+            for (int32 I = LastStart + 1; I < Trial.Way.Num(); ++I)
+                if (FVector2D::DistSquared(Trial.Way[I], Stop.Point) < FVector2D::DistSquared(Trial.Way[End], Stop.Point)) End = I;
+            // Ease the centreline towards the kerb over the last few metres
+            // so the last sample does not read as an extra right turn.
+            Trial.Way.SetNum(FMath::Max(1, End));
+            const int32 Tail = FMath::Max(LastStart, Trial.Way.Num() - 5);
+            const FStreet Road = StreetOf(Stop.Lane);
+            const FVector2D Shift = FVector2D(-Road.On.Y, Road.On.X) * 155.;
+            for (int32 I = Tail + 1; I < Trial.Way.Num(); ++I)
+            {
+                const double T = double(I - Tail) / (Trial.Way.Num() - Tail);
+                Trial.Way[I] += Shift * (T * T * (3. - 2. * T));
+            }
+            Trial.Way.Add(Stop.Point);
+            // Require a substantial saving to ask the player to cross
+            // the road: 60 m plus five times the extra walk, in cm.
+            double Score = Preferred ? 6000. + 5. * (Stop.Cost - Preferred->Cost) : 0.;
+            for (int32 I = 1; I < Trial.Way.Num(); ++I)
+                Score += FVector2D::Distance(Trial.Way[I - 1], Trial.Way[I]);
+            if (Score >= BestScore) continue;
+            BestScore = Score;
+            OutLine = MoveTemp(Trial.Way);
             OutStop = FVector(Stop.Point.X, Stop.Point.Y, 0.);
-            return true;
+            if (!bSnap || !bStarted || Stop.Cost <= 1. || Preferred || BestScore <= 6000.) return true;
+            Preferred = &Stop;
         }
+        if (Preferred) return true;
     }
     return false;
 }

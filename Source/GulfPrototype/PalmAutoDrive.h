@@ -73,6 +73,15 @@ public:
     bool IsThere(const APalmVehicle& Car) const;
     /** The car does not get on, whatever he tried. */
     bool GivesUp() const { return Fails >= 5; }
+    /** Lane occupied by the driver, excluding planned stops and right-of-way
+     *  holds. A fixed obstruction and a clear retreat still need checking. */
+    int32 RecoveryLane() const
+    {
+        if (!Of.IsValidIndex(Here) || !Far.IsValidIndex(Here) || bAtRed || bHears || bIn ||
+            Clock < GivesTill || (Seen.bPerson && Seen.Room < 600.) ||
+            (StopFar >= 0. && StopFar - Far[Here] < 850.)) return INDEX_NONE;
+        return Of[Here];
+    }
     /** On a straight, away from the crossings: a place to leave the car. */
     bool IsOnStraight() const;
     /** How far his line turns between there and there, cm before him: degrees to the right. Who films him is in the bend before he is. */

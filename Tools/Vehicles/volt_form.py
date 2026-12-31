@@ -731,6 +731,32 @@ class Body(Mesh):
                 self.strip(BLACK,toe+e*1.92+Z*.69,toe-e*3.8+Z*2.52,Z)
                 self.tube(PIANO,toe+e*1.84+Z*.62,.32,5,lod=1)
 
+    def fit_rear_line(self,points,sign):
+        # The painted rear wing has a rolled shoulder not present on the
+        # door blank. Project each trim point onto its actual triangles
+        # along the transverse axis before applying the seam stand-off.
+        triangles=[]
+        for vertices,levels in self.parts[0][PAINT]:
+            skin=vertices[levels[0],:3]*np.array([-1.,-1.,1.])
+            rear=(skin[:,:,0].min(1)<-68.) & (sign*skin[:,:,1].mean(1)>75.)
+            if rear.any():triangles.append(skin[rear])
+        mesh=np.concatenate(triangles)
+        a,b,c=mesh.transpose(1,0,2)
+        u=b-a;v=c-a
+        def cross(x,y):return x[:,0]*y[:,2]-x[:,2]*y[:,0]
+        det=cross(u,v)
+        valid=abs(det)>1.e-8
+        det[~valid]=1.
+        result=points.copy()
+        for point in result:
+            i=cross(point-a,v)/det
+            j=cross(u,point-a)/det
+            hit=valid & (i>=-.00001) & (j>=-.00001) & (i+j<=1.00001)
+            if hit.any():
+                y=a[:,1]+i*u[:,1]+j*v[:,1]
+                point[1]=sign*np.max(sign*y[hit])
+        return result
+
     def window(self,s):
         e=s*Y
         rear=-146. if self.su else -141.
@@ -787,12 +813,16 @@ class Body(Mesh):
                     self.tube(BLACK,p+e*1.1,.56,5)
                     # The aft door cutline kinks above the crown of the tyre
                     # and dives diagonally down towards the rocker.
-                    v=samples(0.,1.,36)
+                    v=samples(0.,1.,50 if self.su else 36)
                     cut=Profile(list(zip([0.,.32,.56,.78,.89,1.],
-                        [-77.,-97.,-115.,-128.,-126.,x] if self.su else [-72.,-86.,-97.,-113.,-114.,x])))
+                        [-77.,-94.8,-109.7,-119.8,-122.,x] if self.su else [-72.,-86.,-97.,-113.,-114.,x])))
                     fore=cut(v)
                     seam=self.side(fore,v,s)
-                    self.tube(BLACK,seam+e*.298,.193,6)
+                    if self.su:
+                        seam=self.fit_rear_line(seam,s)
+                        self.tube(BLACK,seam+e*.173,.219,5)
+                    else:
+                        self.tube(BLACK,seam+e*.298,.193,6)
                     self.tube(PIANO,self.edge(xx,s,base)+e*.35,.65,6)
             if k:
                 m=self.edge(self.hinge-(18. if self.su else 13.),s,.061)
@@ -844,8 +874,14 @@ class Body(Mesh):
             a=np.linspace(0.,math.tau,45)[:-1]
             x=-173.+11.6*scaled(np.cos(a),.37)
             h=.841+.088*scaled(np.sin(a),.39)
-            p=self.side(x,h,s)
-            self.tube(GRAPHITE,p+e*.16,.28,5,axis=e,loop=True,lod=1)
+            # Use equal-length intervals along the charging door instead
+            # of skipping the middle of each almost-straight edge.
+            curve=np.column_stack((np.r_[x,x[0]],np.r_[h,h[0]]))
+            arc=np.r_[0.,np.cumsum(np.linalg.norm(np.diff(curve,axis=0)*[1.,89.],axis=1))]
+            dist=np.linspace(0.,arc[-1],61)[:-1]
+            x,h=[np.interp(dist,arc,col) for col in curve.T]
+            p=self.fit_rear_line(self.side(x,h,s),s)
+            self.tube(GRAPHITE,p+e*.179,.266,5,axis=e,loop=True,lod=1)
         for x in [self.post,self.hinge]:
             a=self.edge(x,s,0);b=self.edge(x,s,1)
             if x==self.hinge:a+=X*2.45;b+=X*2.45

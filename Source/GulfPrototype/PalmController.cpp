@@ -163,6 +163,7 @@ void APalmController::SetScreen(EPalmScreen Next)
 
     if (Next==EPalmScreen::Map && !PalmMap::Of(GetWorld()).bIslandMaps && !PalmMapBeachMM::On(this)) return;
 
+    if (Screen==EPalmScreen::Playing && Next!=EPalmScreen::Playing) ReleasePad();
     if (Next!=EPalmScreen::Playing) if (AGulfCharacter* Hero=GetHero())
     {
         FPalmArmory::Leave(*Hero, false);
@@ -177,10 +178,12 @@ void APalmController::SetScreen(EPalmScreen Next)
     const bool Freeze=Next!=EPalmScreen::Playing || UPalmMapStage::NightHoldsPause(this);
     if (Freeze != IsPaused()) SetPause(Freeze);
     const bool bMenu=Next==EPalmScreen::Pause || Next==EPalmScreen::Controls || Next==EPalmScreen::Settings;
-    bShowMouseCursor=bMenu;
+    const bool bNavigate=Next==EPalmScreen::Map && PalmMapBeachMM::On(this);
+    bShowMouseCursor=bMenu || bNavigate;
     if (Freeze && Ambience) Ambience->Stop();
-    if (bMenu) SetInputMode(FInputModeGameAndUI().SetHideCursorDuringCapture(false));
+    if (bShowMouseCursor) SetInputMode(FInputModeGameAndUI().SetHideCursorDuringCapture(false));
     else SetInputMode(FInputModeGameOnly());
+    if (bNavigate) OpenNavigator();
 }
 
 int32 APalmController::MenuRows(EPalmScreen Page)
@@ -402,6 +405,7 @@ void APalmController::SetLoop(TObjectPtr<UAudioComponent>& Channel,TObjectPtr<UA
 }
 void APalmController::PlayerTick(float DeltaTime)
 {
+    TickPad(DeltaTime);
     Super::PlayerTick(DeltaTime);
 
     if (AGulfCharacter* Hero=GetHero()) Hero->TickWeaponWheel(); else FPalmWeaponWheel::Guard(GetWorld(), false);
@@ -428,6 +432,9 @@ void APalmController::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
     PalmSettings::Watch(*this);
+    if (Screen==EPalmScreen::Map || (Trip && !IsPaused()))
+        TickNavigation(IsPaused() ? FMath::Clamp(float(FApp::GetDeltaTime()),0.f,.08f) : DeltaSeconds);
+    if (Screen==EPalmScreen::Map) return;
     if (!IsPaused()) return;
     if (AGulfCharacter* Hero=GetHero()) Hero->TickWeaponWheel(); else FPalmWeaponWheel::Guard(GetWorld(), false);
 
@@ -463,3 +470,6 @@ void APalmController::UpdateAudio(float Seconds)
         }
     }
 }
+
+#include "PalmNavigation.inl"
+#include "PalmPad.inl"

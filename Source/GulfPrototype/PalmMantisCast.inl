@@ -8,18 +8,18 @@ namespace PalmMantisCast
 using FMesh = PalmCarShapes::FPart;
 using FSet = FPalmMantisParts;
 
-static void Copy(const FMesh& From, FMesh& To, TArray<int32>& Used, int32 Triangle)
+static void Copy(const FMesh& From, FMesh& To, TArray<int32>& Used, int32 Triangle, int32 Slot = 0)
 {
     for (int32 J = 0; J != 3; ++J)
     {
-        const int32 V = From.Tris[0][Triangle * 3 + J];
+        const int32 V = From.Tris[Slot][Triangle * 3 + J];
         if (Used[V] == INDEX_NONE) Used[V] = To.Corners.Add(From.Corners[V]);
-        To.Tris[0].Add(uint32(Used[V]));
+        To.Tris[Slot].Add(uint32(Used[V]));
     }
 }
 
 static bool Articulate(UObject* Owner, const FMesh* Near, const FMesh* Far, uint32 Check,
-                       UMaterialInterface* Metal, FSet& Result)
+                       UMaterialInterface* Metal, FSet& Result, UMaterialInterface* Badge = nullptr)
 {
     if (Check != PalmMantisRig::Model) return false;
     FMesh Lod[2][FSet::Count];
@@ -45,6 +45,11 @@ static bool Articulate(UObject* Owner, const FMesh* Near, const FMesh* Far, uint
                 const int32 Part = Barrel ? int32(FSet::Tube) : (Top ? FSet::Tower : FSet::Hull) + End;
                 Copy(Skin, Lod[Level][Part], Map[Barrel ? 2 : Top ? 1 : 0], I);
             }
+
+            // Independent skirt UVs follow the hull, never the turret.
+            if (Badge)
+                for (int32 I=0; I<Skin.Tris[1].Num()/3; ++I)
+                    Copy(Skin, Lod[Level][FSet::Hull+End], Map[0], I, 1);
 
             const FMesh& Chain = Source[2+End];
             const auto& Runs = PalmMantisRig::Tracks[Level*2+End];
@@ -75,7 +80,8 @@ static bool Articulate(UObject* Owner, const FMesh* Near, const FMesh* Far, uint
     for (int32 I=0; I<FSet::Count; ++I)
     {
         if (Lod[0][I].Corners.IsEmpty() || Lod[1][I].Corners.IsEmpty()) return false;
-        UStaticMesh* Part = PalmCarSkin::Mould(Owner,Lod[0][I],FSet::Pivot(I),Metal,Metal,false,&Lod[1][I]);
+        auto* Print = Badge && !Lod[0][I].Tris[1].IsEmpty() ? Badge : Metal;
+        UStaticMesh* Part = PalmCarSkin::Mould(Owner,Lod[0][I],FSet::Pivot(I),Metal,Print,false,&Lod[1][I]);
         if (!Part) return false;
         Result.Mesh[I].Reset(Part);
     }

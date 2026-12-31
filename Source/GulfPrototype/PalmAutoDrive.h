@@ -17,6 +17,9 @@ public:
     /** Independent, full GPS polyline in world XY cm, without engaging any vehicle.
      *  Snap a new pin to a reachable kerb or reuse the exact kerb on reroute. */
     static bool NavigationRoute(const APawn& Pawn, FVector2D Target, bool bSnap, TArray<FVector2D>& OutLine, FVector& OutStop);
+    /** A short walk from a parked car can avoid a whole circuit of the block.
+     *  The normal drive plan stays available for an explicit pilot request. */
+    static bool PreferWalk(const APalmVehicle& Car, FVector2D Target, const FVector& Stop, int32 DriveMetres);
     /** After Begin(), drive to the exact lane of a GPS pin. False if it is unreachable. */
     bool ToNavigationStop(const FVector& Where);
 

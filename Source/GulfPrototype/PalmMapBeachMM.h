@@ -4,6 +4,7 @@
 
 class AGulfHUD;
 class APalmVehicle;
+class APawn;
 class UCanvas;
 
 namespace PalmMapBeachMM
@@ -16,10 +17,22 @@ namespace PalmMapBeachMM
         TConstArrayView<FVector2D> Line;
         FVector Stop = FVector::ZeroVector;
         const TCHAR* Road = nullptr;
+        // Custom routes expose the remaining road distance and the next
+        // manoeuvre. The two labels and polyline all belong to the controller.
+        const TCHAR* Instruction = nullptr;
+        int32 Metres = -1;
+        int32 Turn = 0; // -1 left, +1 right, 2 U-turn
         bool bStop = false;
         bool bArrived = false;
     };
-    FGuidance Guidance(const APalmVehicle* Vehicle, bool bChinese);
+    FGuidance Guidance(const APawn* Pawn, bool bChinese);
+    void CancelPilot(APalmVehicle& Vehicle);
+
+    // Pointer in viewport pixels. Cursor is relative to the map square,
+    // independent of the window scale and aspect ratio.
+    FVector2D WorldToCursor(float W, float H, FVector2D World);
+    FVector2D CursorToWorld(float W, float H, FVector2D Cursor);
+    bool PointerToCursor(float W, float H, FVector2D Pointer, FVector2D& Cursor);
 
     namespace Style
     {

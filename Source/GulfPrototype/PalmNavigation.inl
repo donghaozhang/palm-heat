@@ -310,6 +310,18 @@ void APalmController::TickNavigation(float Dt)
     {
         Trip->Chinese=TEXT("已到店附近  ·  下车步行");
         Trip->English=TEXT("PARKED  /  WALK TO SHOP");
+        // A shorter approach can end on the opposite kerb. Announce the
+        // remaining walk from the real parking spot, not the shifted pin.
+        if (const auto* Store=FPalmArmory::Find(GetWorld()))
+        {
+            const FVector ToDoor=Store->Entrance()-GetPawn()->GetActorLocation();
+            if (FVector::DotProduct(ToDoor,GetPawn()->GetActorRightVector()) < -550.)
+            {
+                const int32 Walk=FMath::RoundToInt32(ToDoor.Size2D()*.01);
+                Trip->Chinese=FString::Printf(TEXT("店在对街 · 步行约%d米"),Walk);
+                Trip->English=FString::Printf(TEXT("ACROSS ROAD / WALK %d M"),Walk);
+            }
+        }
     }
 }
 

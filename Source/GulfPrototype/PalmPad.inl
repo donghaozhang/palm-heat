@@ -1,6 +1,7 @@
 // Included by PalmController.cpp. Legacy input still owns all gameplay actions:
 // feed the existing bindings so shop, boarding, weapon and camera rules stay shared.
 #include "GameFramework/PlayerInput.h"
+#include "PalmMantisPawn.h"
 
 namespace PalmPad
 {
@@ -11,6 +12,12 @@ static FKey Action(const FKey& Button, const APalmVehicle* Vehicle)
     if (Button == EKeys::Gamepad_DPad_Left) return EKeys::V;
     if (Vehicle)
     {
+        if (Vehicle->IsA<APalmMantisPawn>())
+        {
+            if (Button == EKeys::Gamepad_LeftShoulder) return EKeys::RightMouseButton;
+            if (Button == EKeys::Gamepad_RightShoulder) return EKeys::LeftMouseButton;
+            if (Button == EKeys::Gamepad_FaceButton_Right) return EKeys::C;
+        }
         if (Button == EKeys::Gamepad_FaceButton_Left) return EKeys::V;
         if (Button == EKeys::Gamepad_FaceButton_Right)
             return Vehicle->GetVehicleKind() == EPalmVehicleKind::Helicopter ? EKeys::LeftControl : EKeys::H;
@@ -53,7 +60,9 @@ bool APalmController::HandlePad(const FInputKeyEventArgs& Params)
     const bool Press = Params.Event == IE_Pressed;
     if (!Button.IsGamepadKey())
     {
-        if (!Params.IsSimulatedInput() && (Press || (Params.Event == IE_Axis && FMath::Abs(Params.AmountDepressed) > 1.f)))
+        // Re-capturing the pointer as the map closes can send a large mouse
+        // delta. Only an intentional button press changes gameplay prompts.
+        if (!Params.IsSimulatedInput() && Press)
             Pad.bActive = false;
         return false;
     }
@@ -86,7 +95,10 @@ bool APalmController::HandlePad(const FInputKeyEventArgs& Params)
     if (IsPaused() || !GetPawn()) return true;
     const APalmVehicle* Car = Cast<APalmVehicle>(GetPawn());
     if (Pad.bDriving != (Car != nullptr)) { ReleasePad(); Pad.bDriving = Car != nullptr; }
-    const FKey Action = PalmPad::Action(Button, Car);
+    const bool Aiming=!Car && Pad.Held.Contains(EKeys::Gamepad_LeftTrigger);
+    const FKey Action = Aiming && Button==EKeys::Gamepad_RightShoulder ? EKeys::G :
+                        Aiming && Button==EKeys::Gamepad_LeftShoulder ? EKeys::N :
+                        Aiming && Button==EKeys::Gamepad_DPad_Down ? EKeys::BackSpace : PalmPad::Action(Button, Car);
     if (!Action.IsValid()) return false;
     if (!Pad.Held.Contains(Button))
     {

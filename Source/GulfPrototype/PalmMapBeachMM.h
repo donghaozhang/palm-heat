@@ -24,6 +24,7 @@ namespace PalmMapBeachMM
         int32 Turn = 0; // -1 left, +1 right, 2 U-turn
         bool bStop = false;
         bool bArrived = false;
+        bool bWalkOnly = false; // direct landmark cue, never a drivable polyline
     };
     FGuidance Guidance(const APawn* Pawn, bool bChinese);
     void CancelPilot(APalmVehicle& Vehicle);

@@ -14,6 +14,20 @@ namespace PalmPlaces
         FVector At;
         uint32 Colour;
         bool Saved=false;
+
+        // Snapshot for the paused map only. Never use a preview as the live
+        // trip until the player confirms that specific destination.
+        TArray<FVector2D> DriveLine = {};
+        FVector Parking = FVector::ZeroVector;
+        int32 DriveMetres = INDEX_NONE;
+        FVector2D Approach() const
+        {
+            FVector2D Point(At);
+            // Keep the two parked cars in front of the shop clear. Only
+            // move the road approach, never the entrance or walking goal.
+            if (Id==TEXT("armory")) Point.Y+=1450.;
+            return Point;
+        }
     };
     void Read(const APawn& Pawn, TArray<FPlace>& Out);
 

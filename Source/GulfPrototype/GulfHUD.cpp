@@ -215,7 +215,9 @@ void AGulfHUD::DrawHUD()
                 {TEXT("F8 / F9"),TEXT("Let him play by himself / keep a film")}};
             auto Column=[&](TArrayView<const FKeyRow> Lines,float Left){
                 for(int32 I=0;I<Lines.Num();++I){
-                    const float Row=Y+(116+I*32)*S;
+                    // Leave the confirm/back strip its own row even when the
+                    // controller guide has a longer column than the keyboard.
+                    const float Row=Y+(98+I*(PC->UsesPad() ? 29 : 32))*S;
                     Label(Lines[I].Key,Left,Row,1.12f*S,Lines[I].Action?Mint:Coral);
                     if(Lines[I].Action)Label(Lines[I].Action,Left+185*S,Row,1.12f*S,Cream);
                 }

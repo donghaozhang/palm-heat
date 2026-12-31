@@ -1,6 +1,7 @@
 // Included beside PalmCoachwork, where the vehicle trim uploader is defined.
 #include "PalmRiftKit.h"
 #include "PalmMantisCast.inl"
+#include "PalmMantisBadge.inl"
 #include "HAL/FileManager.h"
 #include "Misc/Crc.h"
 #include "Misc/FileHelper.h"
@@ -69,13 +70,17 @@ bool Build(UObject* Owner, UStaticMesh* (&Parts)[Count], FPalmMantisParts* Mobil
     UMaterialInterface* Metal = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/PalmDetail/M_PalmCarTrim.M_PalmCarTrim"), nullptr, LOAD_NoWarn | LOAD_Quiet);
     UMaterialInterface* Spark = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/PalmHeat/HotelNew/M_LB_Spark.M_LB_Spark"), nullptr, LOAD_NoWarn | LOAD_Quiet);
     if (!Metal || !Spark) return false;
+    // Append the optional print after checking the packaged model. Its
+    // second material slot leaves the rig's original triangle spans intact.
+    auto* Badge = PalmMantisBadge::Apply(Owner, Panels+Aft, Panels+Count);
     UStaticMesh* Meshes[Count] = {};
     int32 Close = 0, Far = 0;
     for (int32 I = 0; I < Count; ++I)
     {
         const auto* Street = I >= Aft && I <= WheelsFore ? &Panels[Count + I - Aft] : nullptr;
         UMaterialInterface* Surface = I >= Heat ? Spark : Metal;
-        Meshes[I] = PalmCarSkin::Mould(Owner, Panels[I], FVector::ZeroVector, Surface, Surface, false, Street);
+        auto* Print = Badge && !Panels[I].Tris[1].IsEmpty() ? Badge : Surface;
+        Meshes[I] = PalmCarSkin::Mould(Owner, Panels[I], FVector::ZeroVector, Surface, Print, false, Street);
         if (!Meshes[I]) return false;
         if (I <= WheelsFore)
         {
@@ -85,7 +90,7 @@ bool Build(UObject* Owner, UStaticMesh* (&Parts)[Count], FPalmMantisParts* Mobil
     }
     if (Mobile)
     {
-        const bool Ready = PalmMantisCast::Articulate(Owner, Panels+Aft, Panels+Count, Check, Metal, *Mobile);
+        const bool Ready = PalmMantisCast::Articulate(Owner, Panels+Aft, Panels+Count, Check, Metal, *Mobile, Badge);
         UE_LOG(LogTemp, Display, TEXT("PALM_MANTIS rig=%d meshes=%d wheels=16"), int32(Ready), int32(FPalmMantisParts::Count));
     }
     for (int32 I = 0; I < Count; ++I) Parts[I] = Meshes[I];

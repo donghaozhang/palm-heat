@@ -86,15 +86,15 @@
     "mass": 3010.0
   },
   "SU7": {
-    "vertices": 161565,
+    "vertices": 162013,
     "triangles": [
-      219098,
-      105012,
-      64514
+      219898,
+      105496,
+      64918
     ],
     "parts": 14,
-    "bytes": 7359485,
-    "sha256": "7d8181c566f544eade8ecc389d721a95cbad0cd151186950e4bcc7aa600a124f",
+    "bytes": 7383992,
+    "sha256": "a3e140dda79f414d369d14eb13f58b5609de5befa0f6db3893aade217fb3fe1b",
     "anchors": [
       [
         0.0,

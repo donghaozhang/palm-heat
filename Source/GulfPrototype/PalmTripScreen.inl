@@ -303,7 +303,7 @@ struct FPalmTripScreen
     }
 
     void Paint(const APalmVehicle& V,UStaticMeshComponent* Body,const FString& Id,int32 State,const TCHAR* Status,
-               const TCHAR* RoadName,TConstArrayView<FVector2D> Preview,FColor Signal,const FVector* Waypoint=nullptr)
+               const TCHAR* RoadName,TConstArrayView<FVector2D> Preview,FColor Signal,const FVector* Waypoint=nullptr,int32 RoadMetres=-1)
     {
         const double Now=V.GetWorld()->GetTimeSeconds();
         if (State==LastState && Now<Next) return;
@@ -366,7 +366,7 @@ struct FPalmTripScreen
             if (Goal.X>W-21.) Fraction=FMath::Min(Fraction,(W-21.-Centre.X)/Delta.X);
             if (Goal.Y<119.) Fraction=FMath::Min(Fraction,(119.-Centre.Y)/Delta.Y);
             if (Goal.Y>H-83.) Fraction=FMath::Min(Fraction,(H-83.-Centre.Y)/Delta.Y);
-            const int32 Metres=FMath::RoundToInt32(Delta.Size()/Scale);
+            const int32 Metres=RoadMetres>=0 ? RoadMetres : FMath::RoundToInt32(Delta.Size()/Scale);
             Delta*=Fraction;
             const int32 I=FMath::RoundToInt32(Centre.X+Delta.X);
             const int32 J=FMath::RoundToInt32(Centre.Y+Delta.Y);

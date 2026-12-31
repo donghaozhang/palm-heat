@@ -25,9 +25,12 @@ def arch_trim(t,p,mid,s):
             t.strip(BLACK,q[section],r[section],e)
             continue
         # A bevel catches the low light along the top of the arch.
-        lip=lerp(q[section],r[section],.24)+e*.72
+        lip=lerp(q[section],r[section],.29)+e*.84
         t.strip(BLACK,q[section],lip,e+.51*inward)
-        t.strip(GRAPHITE,lip,r[section],e-.39*inward)
+        shoulder=lerp(lip,r[section],.804)+e*.14
+        t.strip(FLOCK,lip,shoulder,e-.14*inward)
+        t.strip(GRAPHITE,shoulder,r[section],e-.73*inward)
+        t.strip(BLACK,shoulder,shoulder-e*.63-inward*.244,e,lod=1)
         t.strip(BLACK,q[section],p[section]-e*3.,inward)
         t.strip(GRAPHITE,r[section],outline[section],e*.62-inward)
         t.strip(GRAPHITE,outline[section],outline[section]-e*5.,-inward)
@@ -74,7 +77,18 @@ def glass(t,s):
                     t.rod(PIANO,lower[j]+e*.2,upper[j]+e*.2,.72 if part else 1.12,6)
             if a==t.hinge:
                 t.rod(BLACK,lower[0]-e*2.+X*1.42,upper[0]-e*2.+X*1.42,1.36,6)
+        if mat==PRIVACY:
+            # The dark rear reveal rakes forward inside the sail. It meets
+            # the two seams but is deliberately clear of the door hinge.
+            tip=pane(samples(-107.6,-96.,6),np.linspace(.01,1.,7))+e*.52
+            corner=pane(-107.6,np.linspace(.01,1.,7))+e*.51
+            t.strip(FLOCK,corner,tip,e)
+            t.tube(PIANO,tip,.36,6,lod=1)
         if part:
+            # A black ceramic band, especially visible along the header.
+            # All of it travels with the window when the door swings.
+            t.strip(PIANO,upper+e*.19,pane(x,.952)+e*.19,e,reduce=(2,1))
+            t.strip(GRAPHITE,pane(x,.011)+e*.31,lower+e*.30,e,lod=1)
             m=pane(t.hinge-5.,0.)
             # Angular mirror, trim and camera move with the door.
             c=m+e*18.3-X*8.7+Z*7.8
@@ -89,7 +103,11 @@ def glass(t,s):
             for j in range(len(rim)):
                 f=norm((rim[j]+rim[j-1])*.5-c)
                 t.quad(BLACK,rim[j],rim[j-1],front[j-1],front[j],X*.6+f)
-            t.panel(GRAPHITE,front,-n);t.panel(PIANO,rim,n)
+            # A folded cap and a narrow light strip above its lower edge.
+            ridge=front+(rim-front)*.315
+            t.panel(FLOCK,front,-n);t.panel(PIANO,rim,n)
+            t.tube(GRAPHITE,ridge,.256,5,loop=True,axis=n,lod=1)
+            t.tube(METAL,[front[1]-n*.12+h*.59,front[0]-n*.12+h*.59],.142,5,lod=1)
             silver=c+(rim-c)*.872+n*.246
             t.panel(BRIGHT,silver,n)
             t.tube(FLOCK,silver,.286,5,loop=True,axis=n,lod=1)
@@ -137,9 +155,20 @@ def tonneau(t):
     t.centre_mirror(centre)
     # Single full-length windshield wiper, located on the driver's A pillar.
     w=t.deck(samples(38.,195.,20),np.linspace(-.91,-.889,21))+Z*1.5
+    # Blade carrier tapers toward the header. A small mounting cover
+    # remains flush with the bottom moulding of the windscreen.
+    t.strip(FLOCK,w-Y*1.43,w+Y*1.43,Z)
+    t.strip(GRAPHITE,w-Y*1.43,w-Y*1.43+Z*1.37,-Y,lod=1)
+    t.strip(FLOCK,w-Y*1.43+Z*1.37,w+Y*1.43+Z*1.37,Z,lod=1)
     t.tube(BLACK,w,1.39,7)
     t.tube(BLACK,w[10:]+Z*1.49,.93,6,lod=1)
     t.rod(PIANO,w[-1],w[-1]+Z*2.4,2.16,10,lod=1)
+    t.rod(GRAPHITE,w[-1]+Z*2.39,w[-1]+Z*2.49,1.19,8,lod=0)
+    # Narrow folded edge at the frunk seam, parallel to the light.
+    yy=samples(-.931,.931,32)
+    seal=t.deck(199.04,yy)
+    t.tube(BLACK,seal+Z*.181,.26,5,lod=1)
+    t.tube(METAL,seal+X*.58+Z*.057,.116,4,lod=0)
 
 def trim(t):
     t.part=0
@@ -148,7 +177,11 @@ def trim(t):
         pts=t.side(samples(t.rear+t.ext,t.front-t.ext,17)[:,None],np.array([[0.,.18]]),s)
         a,b=pts[:,0]+e*4.57-Z*3.,pts[:,1]+e*4.
         t.strip(BLACK,a,a-e*15.,-Z)
-        t.strip(GRAPHITE,a,b,e)
+        # Distinct step planes pick up the pavement along the lower edge.
+        folded=lerp(a,b,.68)+e*.62
+        t.strip(FLOCK,a,folded,e-Z*.51)
+        t.strip(GRAPHITE,folded,b,e+Z*.34)
+        t.tube(BLACK,folded+e*.07,.21,5,lod=1)
         t.strip(BLACK,b,b-e*6.,Z)
         t.tube(PIANO,b,.8,6)
         t.tube(BLACK,a+Z,.44,5,lod=1)
@@ -176,7 +209,12 @@ def trim(t):
             cross(PIANO,104.51,112.84,93.9,94.,.35,.42)
             edge=samples(-1.,1.,32)
             ridge=xyz(x+1.18+4.18*(1.-np.abs(edge)**1.63),edge*93.97,106.73-.85*(1.-edge*edge))
-            t.strip(DRL,ridge,ridge+Z*5.64,axis,reduce=(2,1))
+            # A shallow reflector below the continuous lens, separated
+            # from the stainless skin by a folded black weather strip.
+            t.strip(METAL,ridge,ridge+Z*1.16,axis,reduce=(2,1))
+            t.strip(DRL,ridge+Z*1.16,ridge+Z*5.39,axis,reduce=(2,1))
+            t.strip(LIGHT,ridge+Z*5.39,ridge+Z*5.64,axis,reduce=(2,1))
+            t.tube(GRAPHITE,ridge+X*.023+Z*.37,.194,5,lod=1)
             t.strip(PIANO,ridge,ridge-X*4.-Z*.22,-Z)
             t.strip(WINDOW,ridge+X*.42,ridge+X*.42+Z*5.76,axis,reduce=(2,1))
             t.strip(PAINT,ridge+Z*5.64,ridge+Z*6.91-X*5.,Z)
@@ -185,7 +223,7 @@ def trim(t):
             # thin highlight instead of a perfectly flat grey rectangle.
             eta=samples(-1.,1.,30)[:,None]
             f=np.array([[0.,.035,.12,.48,.83,.973,1.]])
-            steel=xyz(x+.51+4.44*(1.-abs(eta)**1.68)+.69*np.sin(f*np.pi)+f*.12,
+            steel=xyz(x+.51+4.44*(1.-abs(eta)**1.68)+.32*np.sin(f*np.pi)+f*.12,
                       eta*(92.51+f*1.15),66.1+40.16*f-.83*(1.-eta*eta)*f)
             t.grid(PAINT,steel,axis,reduce=(2,1))
             t.strip(GRAPHITE,steel[:,-1],steel[:,-1]+Z*.74-X*.82,axis,lod=1)
@@ -211,12 +249,23 @@ def trim(t):
                 q=np.array(layers)[:,edge]
                 t.strip(GRAPHITE,q,q-X*4.1+Y*s*.16,s*Y)
             cross(GRAPHITE,61.1,63.,96.,96.3,5.21,3.)
+            # A recessed grille with horizontal aluminium breaks. Leave
+            # a narrow depth shadow on both sides of the camera recess.
             cross(BLACK,33.7,49.1,54.,59.,4.54,4.58)
+            t.box(FLOCK,(x+8.1,0.,54.37),(.36,14.67,3.02),rounding=.33,lod=1)
+            t.box(ALLOY,(x+8.51,0.,54.37),(.133,14.2,2.57),rounding=.12,lod=1)
+            for s in (-1.,1.):
+                t.rod(PIANO,(x+8.49,s*12.11,54.12),(x+8.8,s*12.11,54.12),.528,7,lod=0)
+                t.box(FLOCK,(x+6.19,s*56.84,52.),(.51,2.74,1.46),rounding=.49,lod=1)
             t.strip(GRAPHITE,xyz(x+5.,np.array([-58.,58.]),33.55),
                     xyz(x+6.9,np.array([-57.,57.]),34.65),X-Z)
             for i in range(3):
                 t.box(GRAPHITE,(x+6.66,0,36.+i*4.49),(.91,53.+i*1.88,.46),rounding=.13,lod=1)
                 t.box(BLACK,(x+7.54,0,36.+i*4.49),(.36,53.+i*1.88,.23),lod=1)
+                t.box(ALLOY,(x+7.89,0,36.28+i*4.49),(.137,52.97+i*1.88,.19),lod=1)
+                for j in range(6):
+                    at=-50.+j*20.
+                    t.box(METAL,(x+7.99,at,36.61+i*4.49),(.064,7.56,.094),lod=0)
             for y in np.arange(-54.,55.,6.75):
                 t.box(PIANO,(x+5.67,y,41.),(.52,.17,5.67),lod=1)
             t.box(PIANO,(x+6.5,0,46.),(1.21,3.2,2.91),rounding=.65)
@@ -244,6 +293,8 @@ def trim(t):
             t.rod(METAL,(x+8.5,0,45.),(x+8.7,0,45.),.95,14,lod=1)
         else:
             cross(PIANO,116.3,130.3,94.,94.,.53,.61)
+            for z in (117.1,128.88):
+                t.box(GRAPHITE,(x-.96,0.,z),(.172,92.5,.224),lod=1)
             cross(BRAKE,122.45,123.52,92.8,92.8,1.,1.)
             cross(WINDOW,116.65,129.94,93.6,93.7,1.33,1.54)
             edge=samples(-1.,1.,28)[:,None]
@@ -327,6 +378,30 @@ def trim(t):
                     t.box(BLACK,(x-4.14,0,27.47),(1.36,8.,4.78),rounding=.49)
                     t.box(PIANO,(x-5.56,0,27.47),(.093,5.74,3.51),lod=1)
 
+    # Larger off-road bumper, shorter stainless face. Use one continuous
+    # remap across beam, sensors, grille and light housings. Only warped
+    # forward trim is touched. Both axle and the upper strip stay fixed.
+    for patches in t.parts[0].values():
+        for v,_ in patches:
+            front=(v[:,0]<-249.)&(v[:,2]<105.)
+            if not front.any():continue
+            u=v[front].astype(float)
+            x=-u[:,0];z=u[:,2]
+            level=np.clip((x-249.)/23.,0.,1.)
+            a=level*level*(3.-2.*level)
+            q=np.array([0.,29.,36.,48.,64.,67.,105.])
+            g=np.array([0.,.0,1.4,4.34,4.41,4.41,0.])
+            rise=np.interp(z,q,g)
+            slope=np.diff(g)/np.diff(q)
+            dz=1.+a*slope[np.clip(np.searchsorted(q,z)-1,0,len(slope)-1)]
+            dx=-6.*level*(1.-level)*rise/23.
+            u[:,2]+=a*rise
+            u[:,8]=u[:,8]*dz+u[:,6]*dx
+            u[:,5]/=dz
+            u[:,3]-=u[:,5]*dx
+            u[:,3:6]=norm(u[:,3:6])
+            u[:,6:9]=norm(u[:,6:9])
+            v[front]=u
     tail_clearance(t)
 
 def tail_clearance(t):

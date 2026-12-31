@@ -4,6 +4,7 @@
 
 class AActor;
 class APalmVehicle;
+class APawn;
 
 // How he drives by himself: along the lanes of the table, no faster than the bends and the cars ahead allow, round what stands in the way, to a place if he
 // has one. It only says how far to push the stick; UPalmAuto pushes it, so the car gets what it gets from a player.
@@ -12,6 +13,12 @@ class FPalmAutoDrive
 public:
     /** From where the car stands now. False: there is no road near. */
     bool Begin(const APalmVehicle& Car);
+
+    /** Independent, full GPS polyline in world XY cm, without engaging any vehicle.
+     *  Snap a new pin to a reachable kerb or reuse the exact kerb on reroute. */
+    static bool NavigationRoute(const APawn& Pawn, FVector2D Target, bool bSnap, TArray<FVector2D>& OutLine, FVector& OutStop);
+    /** After Begin(), drive to the exact lane of a GPS pin. False if it is unreachable. */
+    bool ToNavigationStop(const FVector& Where);
 
     /** Lane distance in cm plus the planner's U-turn penalty, or negative if unreachable.
      *  Called when choosing a destination, never by the per-frame steering loop. */
@@ -111,6 +118,7 @@ private:
     FVector2D Heading = FVector2D(1., 0.);  // at the end of the line
     int32 Here = 0;
 
+    int32 NavigationLane = INDEX_NONE; // only GPS stops are bound to a particular carriageway
     bool bPlace = false;
     FVector2D Place = FVector2D::ZeroVector;
     double StopFar = -1.;

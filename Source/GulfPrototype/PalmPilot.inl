@@ -340,5 +340,8 @@ FString APalmVehicle::PilotHint(bool Chinese) const
     if (PC && PC->UsesPad())
         Cmd=bAuto ? (Chinese ? TEXT("下 接管  ·  右 换线") : TEXT("Down Cancel  ·  Right Route"))
                   : (Chinese ? TEXT("下 辅助驾驶  ·  右 路线") : TEXT("Down Pilot  ·  Right Route"));
+    if (UsingConsole())
+        Cmd=PC && PC->UsesPad() ? (Chinese?TEXT("下  接管 / 辅助"):TEXT("Down  Pilot"))
+                              : (Chinese?TEXT("Y  接管 / 辅助"):TEXT("Y  Pilot"));
     return FString::Printf(TEXT("%s   /   %s     %.0f km/h     %s"),FPalmPilot::Status(Mode,Chinese),Name,GetSpeedKmh(),Cmd);
 }

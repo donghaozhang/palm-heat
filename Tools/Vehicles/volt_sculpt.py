@@ -178,9 +178,21 @@ class Fascia:
             lim=self.tall(abs(g))-t.lip
             h0,h1=(lo-t.lip)/lim,(hi-t.lip)/lim
             assert (h0>h[j]).all() and (h1>h0).all() and (h1<1.).all()
-            for edge,start,end,m in ((0,h[j],h0,10),(-1,h1,1.,5)):
+            counts=(9,9) if t.su else (10,5)
+            for edge,start,end,m in ((0,h[j],h0,counts[0]),(-1,h1,1.,counts[1])):
                 v=lerp(np.broadcast_to(start,h0.shape)[:,None],
                        np.broadcast_to(end,h0.shape)[:,None],samples(0,1,m))
+                if t.su:
+                    # Match every existing knot on the two upright borders.
+                    # A straight chord between unmatched knots opens hairline
+                    # cracks when the bonnet catches the sky at a low angle.
+                    for row in (0,-1):
+                        lo,hi=v[row,0],v[row,-1]
+                        knots=np.r_[lo,h[(h>lo)&(h<hi)],hi]
+                        while len(knots)<m+1:
+                            k=np.argmax(np.diff(knots))
+                            knots=np.insert(knots,k+1,.5*(knots[k]+knots[k+1]))
+                        v[row]=knots
                 z=t.lip+lim[:,None]*v
                 p=self.skin(g[:,None],z)
                 # Derive the tangent from the uninterrupted body, never across the gap.

@@ -3,59 +3,62 @@ from volt_mesh import *
 from volt_form import xyz,samples
 
 def splits(t,c,axis,h,a):
-    # Bare pickup rim: seven paired spokes on a recessed, six-lug carrier.
-    # The slots between the spokes reveal the true disc and fixed caliper.
+    # Seven-sided pickup aero cover. Each fan has its own return, a low
+    # centre valley and a narrow folded spine. The interrupted outer edge
+    # clears the sidewall lettering. Keep the rim on the rotating carrier.
+    first=a==0.
     a+=math.pi*.5
     def pt(delta,r,z):
         return c+(X*math.cos(a+delta)+Z*math.sin(a+delta))*r+axis*z
-    def pad(mat,ring,chamfer,depth,edge=ALLOY,lod=2):
-        top=np.array([pt(*p) for p in ring])
-        mid=top.mean(axis=0)
-        lip=top+norm(top-mid)*chamfer-axis*chamfer
+    def tile(mat,points,cut,depth,edge,lod=2):
+        top=np.asarray(points)
+        centre=top.mean(axis=0)
+        wall=norm(top-centre)
+        lip=top+cut*(wall-axis)
         t.panel(mat,top,axis,lod=lod)
-        for i,r in enumerate(lip):
+        for i,v in enumerate(lip):
             j=i-1
-            direction=norm((top[i]+top[j])*.5-mid)
-            t.quad(edge,top[j],top[i],r,lip[j],axis+direction,lod=lod)
-            t.quad(GRAPHITE,lip[j],r,r-axis*depth,lip[j]-axis*depth,direction,lod=lod)
-        t.panel(GRAPHITE,lip-axis*depth,-axis,lod=lod)
-    if a==math.pi*.5:
-        t.rod(GRAPHITE,c+axis*8.4,c+axis*11.4,10.46,28)
-        t.rod(ALLOY,c+axis*11.35,c+axis*12.62,9.68,28)
-        t.rod(BLACK,c+axis*12.58,c+axis*12.85,7.62,24)
-        t.ring(ALLOY,c+axis*13.22,X*25.28,Z*25.28,.52,56,6)
-        t.ring(METAL,c+axis*13.63,X*25.82,Z*25.82,.17,56,4,lod=1)
-        for u in np.arange(6)*math.pi/3.+.12:
-            p=pt(u,5.78,12.79)
-            t.rod(GRAPHITE,p,p+axis*.34,1.58,10,lod=1)
-            t.rod(METAL,p+axis*.25,p+axis*1.28,1.09,6,lod=1)
-            t.rod(BRIGHT,p+axis*1.18,p+axis*1.34,.86,6,lod=0)
-            t.rod(ALLOY,p+axis*1.32,p+axis*1.46,.61,8,lod=0)
-    # Seven squared lands stand proud of the six-lug spider. A channel
-    # between each pair of forged ribs opens onto the disc behind them.
-    pad(ALLOY,[(-.374,8.36,12.62),(-.367,10.83,13.66),(-.252,16.69,14.81),
-               (.252,16.69,14.81),(.367,10.83,13.66),(.374,8.36,12.62)],.42,3.33,GRAPHITE)
-    for sign in (-1.,1.):
-        # Each fork has a narrow raised face and a separate machined bevel.
-        pad(ALLOY,[(sign*.110,15.98,14.78),(sign*.168,24.96,14.62),
-                   (sign*.229,25.46,14.53),(sign*.299,24.83,14.54),
-                   (sign*.265,15.72,14.71)],.34,3.02,METAL)
-        e=pt(sign*.277,15.02,14.68)
-        t.quad(GRAPHITE,pt(sign*.368,10.38,13.38),e,e-axis*.99,
-               pt(sign*.352,10.34,12.19),axis,lod=1)
-    # A continuous raised shoulder around the bead, angular pads interrupted
-    # by the little stepped-in bridges used for sidewall lettering.
-    pad(BLACK,[(-.315,27.33,14.56),(-.289,30.46,14.88),(-.226,32.04,15.05),
-               (.226,32.04,15.05),(.289,30.46,14.88),(.315,27.33,14.56)],.26,.89,FLOCK,1)
+            end=norm(wall[i]+wall[j])
+            t.quad(edge,top[j],top[i],v,lip[j],axis+end,lod=lod)
+            t.quad(BLACK,lip[j],v,v-axis*depth,lip[j]-axis*depth,end,lod=lod)
+        t.panel(FLOCK,lip-axis*depth,-axis,lod=lod)
     k=math.pi/7.
-    pad(FLOCK,[(k-.11,27.62,14.57),(k-.164,31.34,14.81),
-               (k+.164,31.34,14.81),(k+.11,27.62,14.57)],.26,.98,BLACK,1)
-    rimline=[pt(-.318,29.22,14.83),pt(-.226,32.18,15.05),pt(.226,32.18,15.05),
-             pt(.318,29.22,14.83)]
-    t.tube(GRAPHITE,rimline,.19,5,lod=0)
-    # A single tyre balance mark near the valve, shown at close range only.
-    if a==math.pi*.5:
-        t.rod(BRAKE,pt(-1.936,27.69,14.23),pt(-1.936,27.69,15.14),.98,16,lod=0)
+    if first:
+        t.rod(GRAPHITE,c+axis*8.4,c+axis*11.6,10.12,28)
+        # Hide the bead but leave depth between the seven panels. The
+        # centre cap is a smaller, clocked heptagon inside a chamfer.
+        t.rod(BLACK,c+axis*11.5,c+axis*13.65,25.61,42)
+        tile(FLOCK,[pt(j*2*k+k,11.12,14.81) for j in range(7)],.26,2.1,GRAPHITE)
+        tile(BLACK,[pt(j*2*k+k,6.78,15.25) for j in range(7)],.21,.64,GRAPHITE)
+        tile(GRAPHITE,[pt(j*2*k+k,6.16,15.51) for j in range(7)],.19,.47,ALLOY)
+        t.ring(FLOCK,c+axis*13.94,X*25.78,Z*25.78,.44,56,5,lod=1)
+    # A folded panel between adjacent spokes. The perimeter bends inward
+    # at its midpoint, unlike a circular disc with radial lines painted on.
+    inner=[pt(.278,11.07,14.93),pt(k,10.93,14.38),pt(2*k-.278,11.07,14.93)]
+    outer=[pt(.128,28.89,15.12),pt(k,27.73,14.61),pt(2*k-.128,28.89,15.12)]
+    for i in range(2):
+        t.quad(GRAPHITE,inner[i],outer[i],outer[i+1],inner[i+1],axis)
+    for i in (0,2):
+        delta=(1-i)*.011
+        a1,b1=pt((.278 if i==0 else 2*k-.278)-delta,11.07,14.74),pt((.128 if i==0 else 2*k-.128)-delta,28.83,14.87)
+        t.quad(FLOCK,inner[i],outer[i],b1,a1,axis)
+        t.quad(BLACK,a1,b1,b1-axis*1.49,a1-axis*1.49,axis,lod=1)
+    for row in (inner,outer):
+        t.strip(BLACK,row,np.asarray(row)-axis*1.28,axis,lod=1)
+    tile(BLACK,[pt(q,r,d) for q,r,d in
+         [(.124,29.41,14.93),(.114,31.53,14.88),(2*k-.114,31.53,14.88),
+          (2*k-.124,29.41,14.93)]],.19,.87,FLOCK,1)
+    tile(ALLOY,[pt(q,r,d) for q,r,d in
+         [(-.209,9.43,15.19),(-.097,29.16,15.39),(.097,29.16,15.39),
+          (.209,9.43,15.19)]],.26,1.48,GRAPHITE)
+    tile(FLOCK,[pt(q,r,d) for q,r,d in
+         [(-.091,29.85,14.99),(-.076,32.4,14.98),(.076,32.4,14.98),
+          (.091,29.85,14.99)]],.155,.93,BLACK,1)
+    for sign in (-1.,1.):
+        t.tube(BLACK,[pt(sign*u,r,z) for u,r,z in
+               ((.288,11.56,14.37),(.17,20.61,14.47),(.118,28.94,14.64))],.155,5,lod=0)
+    if first:
+        t.rod(BRAKE,pt(-1.936,32.25,14.09),pt(-1.936,32.25,14.55),.67,12,lod=0)
     for n in range(6):
         q=n*math.tau/42.
         t.rod(BLACK,pt(q,36.79,14.27),pt(q+.049,39.19,13.14),.47,6,lod=0)
@@ -66,55 +69,62 @@ def forged(t,c,side,h,rim,angle):
     def p(q,r,depth):
         a=angle+q
         return c+(math.cos(a)*X+math.sin(a)*Z)*r+axis*depth*h
-    def cut(m,profile,bevel=.32,thickness=1.66):
-        pts=np.array([p(*v) for v in profile])
-        t.panel(m,pts,axis)
-        mid=pts.mean(axis=0)
-        for i in range(len(pts)):
-            a=pts[i-1];b=pts[i]
-            ai=a+bevel*norm(a-mid)-axis*bevel
-            bi=b+bevel*norm(b-mid)-axis*bevel
-            normal=norm((a+b)*.5-mid)
-            t.quad(ALLOY,a,b,bi,ai,axis+normal)
-            t.quad(PIANO,ai,bi,bi-axis*thickness,ai-axis*thickness,normal,lod=1)
-        return pts
     if t.su:
-        # Five dark aero petals, with turned shoulders and a real gap
-        # around the centre. The narrow rim lip continues around each fan.
-        # Each side of the wheel is machined instead of painted onto a disc.
-        # Narrow machined shoulders surround deep pentagonal inserts.
-        cone=[(.277,5.,1.016),(.269,8.7,1.05),(.451,15.2,1.046),
-              (.424,17.6,1.036),(.295,rim-1.15,1.012)]
-        cut(PIANO,[(-a,r,d) for a,r,d in cone]+list(reversed(cone)),.17,1.8)
-        for j in (-1.,1.):
-            edge=[p(j*q,r,d+.016) for q,r,d in cone]
-            lip=[p(j*q,r,d) for q,r,d in [(.538,5.,1.034),(.386,8.7,1.076),
-                    (.528,15.2,1.068),(.482,17.6,1.057),(.351,rim-1.06,1.031)]]
-            t.strip(BRIGHT,edge,lip,axis)
-            t.tube(BRIGHT,edge,.115,5,lod=1)
-            t.strip(GRAPHITE,lip,np.asarray(lip)-axis*1.26,axis*.4+X*math.cos(angle+j*1.56)+Z*math.sin(angle+j*1.56),lod=1)
-            lower=[p(j*f,d,.855) for f,d in ((.538,4.92),(.386,8.6),(.53,15.),(.483,17.38),(.36,rim-.62))]
-            upper=[p(j*.61,d,.844) for d in (4.99,8.59,15.,17.35,rim-.57)]
-            t.strip(BLACK,lower,upper,axis,lod=1)
-        lip=[p(q,rim-1.05,1.029)for q in np.linspace(-.332,.332,10)]
-        t.tube(BRIGHT,lip,.48,6)
-        t.tube(METAL,[p(q,rim-1.75,1.022)for q in np.linspace(-.268,.268,9)],.155,5,lod=1)
-        # The petal has an inner black fillet and two recessed centre studs.
+        # Five split diamond-cut spokes enclose flat, dark, pentagonal
+        # inserts. Pair corresponding stations, rather than a polygon fan
+        # through a concave outline. Leave real windows into the brake disc.
+        r=rim-1.35
+        rail=[(.021,4.26,1.018),(.332,8.12,1.043),(.364,10.32,1.045),
+              (.292,r-.53,1.013),(.287,r,1.012)]
+        face=[(.282,4.16,1.060),(.549,7.86,1.091),(.487,10.45,1.084),
+              (.349,r-.44,1.055),(.344,r+.15,1.050)]
+        centre=[p(0,y,d+.006) for _,y,d in rail]
         for sign in (-1.,1.):
-            fillet=[p(sign*alpha,r,d) for alpha,r,d in
-                    [(.115,8.3,1.048),(.317,16.9,1.059),(.202,rim-2.1,1.028)]]
-            t.tube(GRAPHITE,fillet,.165,5,lod=1)
-        t.rod(PIANO,p(math.pi/5,5.1,.952),p(math.pi/5,5.1,1.051),1.29,10,lod=1)
-        t.rod(METAL,p(math.pi/5,5.1,1.05),p(math.pi/5,5.1,1.087),.78,6,lod=1)
+            edge=[p(sign*q,y,d) for q,y,d in rail]
+            land=[p(sign*q,y,d) for q,y,d in face]
+            mid=lerp(np.asarray(edge),np.asarray(land),.168)+axis*.25
+            flank=np.asarray(land)+axis*.146
+            normal=sign*(-X*math.sin(angle)+Z*math.cos(angle))
+            t.strip(GRAPHITE,centre,edge,axis)
+            t.strip(PIANO,edge,mid,axis-normal)
+            t.strip(BRIGHT,mid,land,axis)
+            t.strip(METAL,land,flank-.32*axis+.18*normal,axis+normal,lod=1)
+            t.strip(ALLOY,flank-.32*axis+.18*normal,np.asarray(land)-axis*2.26,normal,lod=1)
+            t.strip(FLOCK,edge,np.asarray(edge)-axis*1.49,normal,lod=1)
+            # Recessed, cast web. The opening widens beyond the rotor.
+            web=[p(sign*q,x,d) for q,x,d in
+                 [(.628,6.8,.90),(.623,8.6,.879),(.52,11.97,.86),(.418,r-.48,.86),(.374,r+.21,.91)]]
+            t.strip(ALLOY,np.asarray(land)-axis*2.2,web,axis,lod=1)
+            t.strip(PIANO,web,np.asarray(web)-axis*1.34,normal,lod=1)
+            # Black return behind the inner edge of the machined face.
+            t.quad(PIANO,edge[0],edge[1],land[1]-axis*1.44,land[0]-axis*1.44,axis,lod=1)
+        lip=[p(q,r-.07,1.043) for q in np.linspace(-.344,.344,9)]
+        land=[p(q,r+.92,1.054) for q in np.linspace(-.344,.344,9)]
+        t.strip(BRIGHT,lip,land,axis)
+        t.strip(METAL,land,np.asarray(land)-axis*1.13,axis,lod=1)
+        t.strip(PIANO,lip,np.asarray(lip)-axis*.85,axis,lod=1)
+        t.rod(PIANO,p(math.pi/5,5.45,.95),p(math.pi/5,5.45,1.07),1.43,10,lod=1)
+        t.rod(METAL,p(math.pi/5,5.45,1.069),p(math.pi/5,5.45,1.096),.86,6,lod=1)
     else:
         qs=side
-        # Narrow dark turbine vanes with a second ridge on the trailing edge.
-        pts=cut(ALLOY,[(-.28*qs,5.6,.88),(-.092*qs,12.,.97),(.09*qs,20.,1.044),
-                   (.113*qs,rim-.59,1.01),(.299*qs,rim-.52,.994),
-                   (.28*qs,20.,.945),(.186*qs,11.,.86),(.264*qs,5.6,.89)],.4)
-        edge=[p(.046*qs,11.2,.984),p(.236*qs,19.7,1.052),p(.234*qs,rim-.79,1.025)]
-        t.tube(GRAPHITE,edge,.26,6,lod=1)
-        t.panel(PIANO,[pts[4],pts[5],pts[6],p(.393*qs,18.,.811),p(.422*qs,rim-1.8,.908)],axis,lod=1)
+        # Swept blades with a long, bright bevel on the leading edge.
+        # Keep the blade-to-barrel opening and the hub land independent.
+        front=[(-.272,5.62,.962),(-.122,10.71,1.013),(.014,16.8,1.061),
+               (.068,21.9,1.072),(.094,rim-.39,1.061)]
+        back=[(.282,5.62,.930),(.226,10.71,.897),(.272,16.8,.958),
+              (.35,21.9,.967),(.376,rim-.39,.988)]
+        a=[p(qs*q,x,z) for q,x,z in front]
+        b=[p(qs*q,x,z) for q,x,z in back]
+        crest=lerp(np.asarray(a),np.asarray(b),.216)+axis*.294
+        vector=qs*(-X*math.sin(angle)+Z*math.cos(angle))
+        t.strip(METAL,a,crest,axis)
+        t.strip(ALLOY,crest,b,axis)
+        t.strip(GRAPHITE,b,np.asarray(b)-axis*1.94,vector,lod=1)
+        t.strip(PIANO,a,np.asarray(a)-axis*2.37,-vector,lod=1)
+        t.strip(GRAPHITE,np.asarray(a)-axis*2.37,np.asarray(b)-axis*1.94,-axis,lod=1)
+        t.tube(GRAPHITE,lerp(np.asarray(a),np.asarray(b),.741)+axis*.172,.158,4,lod=1)
+        # Close the deep outer return flush with the barrel.
+        t.quad(ALLOY,a[-1],b[-1],b[-1]-axis*2.14,a[-1]-axis*2.38,axis,lod=1)
 
 def sidewall(t,c,axis,h,rim,r):
     # The short embossed lines are geometry. Their bases are sunk into the
@@ -135,7 +145,7 @@ def sidewall(t,c,axis,h,rim,r):
         for rad in (rim+3.61,r-4.58):
             t.ring(GRAPHITE,c+axis*(h-.041),X*rad,Z*rad,.162,64,4,lod=1)
     # A dark valve, its hexagonal collar and cap sit in the lip of the wheel.
-    u=.694 if t.su else .29
+    u=.694 if t.su else .447 if t.truck else .29
     at=c+(math.cos(u)*X+math.sin(u)*Z)*(rim-1.)
     t.rod(ALLOY,at+axis*h*.86,at+axis*h*1.014,.59,6,lod=1)
     t.rod(BLACK,at+axis*h*1.01,at+axis*h*1.14,.41,8,lod=0)
@@ -152,14 +162,21 @@ def rubber(t,c,axis,h,rim,r):
             q=math.cos(a)*X+math.sin(a)*Z
             v=norm(np.cross(q,axis))
             t.rod(BLACK,c+q*(r-.38)+axis*2.75,c+q*(r-1.14)+axis*9.+v*1.46,.29,4,lod=0)
+    if t.truck:return # The heptagonal cover sits over the centre cap.
     p=c+axis*h*1.055
     t.ring(GRAPHITE,p,X*2.74,Z*2.74,.27,20,5,lod=1)
     if t.su:
-        for u in (-1.21,-.42,.41,1.21):
-            t.rod(PIANO,p+X*u-Z*.81,p+X*u+Z*.87,.15,5,lod=0)
+        # A small two-level medallion with a raised line mark.
+        t.rod(PIANO,p,p+axis*.102,2.26,16,lod=1)
+        for path in [[(-1.38,-.93),(-1.38,.86),(-.17,.86),(.27,.75),(.51,.32),(.51,-.93)],
+                     [(-.44,-.91),(-.44,.27)],[(1.24,-.91),(1.24,.91)]]:
+            t.tube(BRIGHT,[p+axis*.198+X*u*axis[1]+Z*z for u,z in path],.169,4,lod=0)
     elif not t.truck:
-        t.rod(BRIGHT,p-Z*1.33,p+Z*1.08,.22,5,lod=0)
-        t.rod(BRIGHT,p+Z*1.04+X*1.6,p+Z*1.04-X*1.6,.21,5,lod=0)
+        t.panel(BRIGHT,[p+axis*.11+X*u+Z*z for u,z in
+                [(-.54,.63),(.54,.63),(.28,.28),(0.,-1.91),(-.28,.28)]],axis,lod=1)
+        for scale in (1.16,.77):
+            t.tube(BRIGHT,[p+axis*.12+Z*(scale-.179*q*q)+X*q for q in
+                  (-1.7,-1.,0.,1.,1.7)],.125,4,lod=1)
 
 # The word is a series of separate die-cast strokes, in the panel's local frame.
 LETTERS={

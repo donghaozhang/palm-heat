@@ -22,6 +22,7 @@ struct FPalmPilot
     {
         switch (Mode)
         {
+            case 4: return Chinese ? TEXT("地图选点") : TEXT("MAP PIN");
             case 1: return Chinese ? TEXT("海滨大道") : TEXT("STRIP");
             case 2: return Chinese ? TEXT("第二街") : TEXT("SECOND STREET");
             case 3: return Chinese ? TEXT("第三街") : TEXT("THIRD STREET");
@@ -61,6 +62,15 @@ struct FPalmPilot
     // Use actual lanes on this map. Don't ship any sampled map coordinates.
     bool Select(const APalmVehicle& V)
     {
+        const auto* PC=Cast<APalmController>(V.GetController());
+        PalmMapBeachMM::FGuidance Trip;
+        if (PC && PC->ReadTrip(Trip,false))
+        {
+            Mode=4;
+            Destination=Trip.Stop;
+            return !Trip.bArrived && Trip.Metres>=0 && Path.ToNavigationStop(Destination);
+        }
+        if (Mode==4) Mode=0;
         Destination=FVector::ZeroVector;
         if (!Mode) { Path.Anywhere(); return true; }
         double Best=UE_BIG_NUMBER;
@@ -205,8 +215,11 @@ struct FPalmPilot
             State==EState::Hold ? FColor(255,210,78) :
             State==EState::Arrived ? FColor(86,238,168) :
             Active() ? FColor(35,222,255) : FColor(204,216,229);
-        Display.Paint(V,V.Body,V.ModelId,int32(State)+Mode*8,Status(State,false),RouteName(),
-                      Active() ? Path.MapPreview() : TConstArrayView<FVector2D>(),Signal,HasStop() ? &Destination : nullptr);
+        const auto Trip=PalmMapBeachMM::Guidance(&V,false);
+        const int32 DisplayMode=Trip.Instruction ? 4 : Mode;
+        Display.Paint(V,V.Body,V.ModelId,int32(State)+DisplayMode*8,Status(State,false),
+                      Trip.Instruction ? Trip.Instruction : RouteName(),
+                      Trip.Line,Signal,Trip.bStop ? &Trip.Stop : nullptr,Trip.Metres);
     }
     void Tick(APalmVehicle& V,float Dt)
     {
@@ -255,6 +268,17 @@ struct FPalmPilot
     }
     bool HasStop() const { return Mode != 0 && (Active() || State==EState::Arrived); }
 
+    static void ResetDestination(APalmVehicle& V)
+    {
+        if (auto* P=V.Pilot.Get())
+        {
+            P->Mode=0;
+            P->Destination=FVector::ZeroVector;
+            if (P->State!=EState::Manual) P->Change(V,EState::Manual,TEXT("map"));
+            P->Display.Next=-1.;
+        }
+    }
+
     static PalmMapBeachMM::FGuidance ForHUD(const APalmVehicle* Vehicle, bool bChinese)
     {
         PalmMapBeachMM::FGuidance Out;
@@ -269,9 +293,17 @@ struct FPalmPilot
     }
 };
 
-PalmMapBeachMM::FGuidance PalmMapBeachMM::Guidance(const APalmVehicle* Vehicle, bool bChinese)
+void PalmMapBeachMM::CancelPilot(APalmVehicle& Vehicle)
 {
-    return FPalmPilot::ForHUD(Vehicle,bChinese);
+    FPalmPilot::ResetDestination(Vehicle);
+}
+
+PalmMapBeachMM::FGuidance PalmMapBeachMM::Guidance(const APawn* Pawn, bool bChinese)
+{
+    FGuidance Trip;
+    const auto* PC=Pawn ? Cast<APalmController>(Pawn->GetController()) : nullptr;
+    if (PC && PC->ReadTrip(Trip,bChinese)) return Trip;
+    return FPalmPilot::ForHUD(Cast<APalmVehicle>(Pawn),bChinese);
 }
 
 void APalmVehicle::TogglePilot()
@@ -286,6 +318,7 @@ void APalmVehicle::NextPilotRoute()
 {
     if (!Driver || IsBoarding() || !ActorHasTag(TEXT("PalmEV"))) return;
     if (!Pilot) Pilot=MakeShared<FPalmPilot>();
+    if (auto* PC=Cast<APalmController>(GetController())) PC->ForgetTrip();
     Pilot->Mode=(Pilot->Mode+1)%4;
     if (Pilot->Active()) Pilot->Engage(*this);
     else Pilot->Change(*this,FPalmPilot::EState::Manual,TEXT("choose"));
@@ -297,9 +330,15 @@ FString APalmVehicle::PilotHint(bool Chinese) const
     const auto Mode=Pilot ? Pilot->State : FPalmPilot::EState::Manual;
     if (Mode==FPalmPilot::EState::Manual && GetSpeedKmh()>2.8f && (!Pilot || GetWorld()->GetTimeSeconds()>Pilot->ShowUntil))
         return FString();
-    const TCHAR* Name=Pilot ? Pilot->RouteName(Chinese) : Chinese ? TEXT("自由巡航") : TEXT("CRUISE");
+    const auto* PC=Cast<APalmController>(GetController());
+    PalmMapBeachMM::FGuidance Trip;
+    const TCHAR* Name=(PC && PC->ReadTrip(Trip,Chinese)) ? Trip.Road :
+        Pilot ? Pilot->RouteName(Chinese) : Chinese ? TEXT("自由巡航") : TEXT("CRUISE");
     const bool bAuto=Pilot && Pilot->Active();
     const TCHAR* Cmd=bAuto ? (Chinese ? TEXT("Y 接管  ·  N 换线") : TEXT("Y Cancel  ·  N Route"))
                            : (Chinese ? TEXT("Y 辅助驾驶  ·  N 路线") : TEXT("Y Pilot  ·  N Route"));
+    if (PC && PC->UsesPad())
+        Cmd=bAuto ? (Chinese ? TEXT("下 接管  ·  右 换线") : TEXT("Down Cancel  ·  Right Route"))
+                  : (Chinese ? TEXT("下 辅助驾驶  ·  右 路线") : TEXT("Down Pilot  ·  Right Route"));
     return FString::Printf(TEXT("%s   /   %s     %.0f km/h     %s"),FPalmPilot::Status(Mode,Chinese),Name,GetSpeedKmh(),Cmd);
 }

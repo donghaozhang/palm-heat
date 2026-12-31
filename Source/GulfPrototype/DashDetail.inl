@@ -25,7 +25,8 @@
             Line(3304,1932,3299,1995,14,0xff6258);
             Line(3311,1955,3330,1930,9,0xff6258);
             Text(PalmText::Chinese() ? TEXT("近战") : TEXT("MELEE"),3743,1931,54,0xffffff,1.f,2);
-            Text(PalmText::Chinese() ? TEXT("左键  挥打     N  收起") : TEXT("LMB  SWING    N  STOW"),3743,2042,30,0xffffff,.88f,2);
+            Text(PC->UsesPad() ? (PalmText::Chinese()?TEXT("R2  挥打     L2 + L1  收起"):TEXT("R2  SWING    L2 + L1  STOW"))
+                : PalmText::Chinese() ? TEXT("左键  挥打     N  收起") : TEXT("LMB  SWING    N  STOW"),3743,2042,30,0xffffff,.88f,2);
             return;
         }
         const int32 Slot = Hero->GetEquippedSlot();

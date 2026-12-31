@@ -199,6 +199,12 @@ struct FPalmPilot
         ResetPath();
         if (!Eligible(V) || V.GetSignedSpeed() < -55.f || UPalmCrashFx::InAir(V))
             return Change(V,EState::TakeOver,TEXT("unavailable"));
+        // A walking landmark is not a legal vehicle stop. Do not switch
+        // to free cruise or show a takeover warning when the car can stay.
+        PalmMapBeachMM::FGuidance Trip;
+        const auto* PC=Cast<APalmController>(V.GetController());
+        if (PC && PC->ReadTrip(Trip,false) && Trip.bWalkOnly)
+            return Change(V,EState::Manual,TEXT("walk"));
         if (!Path.Begin(V) || !Select(V))
             return Change(V,EState::TakeOver,TEXT("no-route"));
         CheckKerb(V);

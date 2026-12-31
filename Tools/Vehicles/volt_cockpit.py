@@ -11,16 +11,27 @@ def wheel(t):
     def p(x,y,z):return c+x*down+y*Y+z*up
     r=t.steer
     if t.truck:
-        phi=np.linspace(0,math.tau,81)
-        # A racetrack with large shoulder radii. Straighten the bottom
-        # separately so the returning thumb and the knees keep clearance.
-        yy=r*scaled(np.cos(phi),.726)
-        h=np.sin(phi)
-        zz=r*np.clip(scaled(h,.78)*.926,-.779,.702)
-        ring=c+yy[:,None]*Y+zz[:,None]*up
+        # The steering wheel is a single continuous upholstered return.
+        # Mirror the half-section and interpolate with a closed cubic so
+        # there are no clipped corners at the shoulders or the lower grip.
+        half=np.array([(0.,13.97),(5.16,13.93),(10.08,13.60),(14.6,12.09),
+                       (17.44,9.15),(18.67,5.41),(r,.41),(18.79,-4.76),
+                       (17.83,-8.81),(15.44,-12.18),(11.8,-14.05),(6.,-14.49),(0.,-14.52)])
+        loop=np.vstack([half,half[-2:0:-1]*[-1.,1.]])
+        u=np.linspace(0.,1.,5,endpoint=False)[None,:,None]
+        a,b,d,e=[np.roll(loop,i,axis=0)[:,None,:] for i in (1,0,-1,-2)]
+        yz=.5*(2.*b+(d-a)*u+(2.*a-5.*b+4.*d-e)*u*u+(3.*b-3.*d+e-a)*u**3)
+        path=yz.reshape(-1,2)[::-1]
+        path=np.vstack((path,path[0]))
+        ring=c+path[:,0:1]*Y+path[:,1:]*up
     elif t.su:
-        phi=np.linspace(0,math.tau,81)
-        ring=c+r*np.cos(phi[:,None])*Y+np.maximum(-r*.803,r*np.sin(phi[:,None]))*up
+        phi=np.linspace(0,math.tau,93)
+        # A shallow D section, blended into the round grip well below
+        # the driver's hands. Ease the corners into the flattened bottom.
+        z=r*np.sin(phi)
+        f=np.clip((-z-11.82)/6.18,0.,1.)
+        z=np.where(z<-11.82,-11.82-6.18*f+2.77*f*f,z)
+        ring=c+r*np.cos(phi[:,None])*Y+z[:,None]*up
     else:
         # Open yoke. Round the top return behind each grip instead of
         # decapitating an ordinary round wheel.
@@ -34,7 +45,14 @@ def wheel(t):
         for a in (ring[0],ring[-1]):
             t.ellipsoid(FLOCK,a,(2.08,2.08,2.08),n=12,h=6,k=.88)
     t.tube(FLOCK,ring,1.91 if closed else 2.11,11,loop=closed,caps=not closed,axis=down)
-    t.tube(GRAPHITE,ring-down*1.881,.128,5,loop=closed,axis=down,lod=1)
+    seam=ring-down*(1.858 if closed else 2.026)
+    t.tube(GRAPHITE,seam,.089,4,loop=closed,axis=down,lod=1)
+    if t.truck:
+        # A fine satin strip follows the inside of the lower grip only.
+        v=path[:-1,1]<-7.74
+        ids=np.flatnonzero(v)
+        inner=ring[ids]+up*.818-down*1.692
+        t.tube(ALLOY,inner,.151,6,axis=down,lod=1)
     # Short twin-needle seams on the driver-facing edge of the trimmed
     # rim. The inside of the turn is kept free for thumb rests.
     ribbon=np.asarray(ring)
@@ -42,11 +60,11 @@ def wheel(t):
     walk=np.r_[0.,np.cumsum(sizes)]
     def sample(a):
         return np.array([np.interp(a,walk,v) for v in ribbon.T])
-    for d in np.arange(.93,walk[-1]-.91,1.32):
+    for d in np.arange(.93,walk[-1]-.91,1.21):
         a=sample(d);b=sample(d+.63)
         out=norm(np.cross(down,b-a))
         center=down*(1.819 if closed else 1.984)
-        t.rod(GRAPHITE,a-center-out*.38,b-center-out*.22,.086,4,lod=0)
+        t.rod(METAL if t.truck else ALLOY,a-center-out*.39,b-center-out*.195,.071,4,lod=0,cap=False)
     def shell(slot,shape,face,tail,bevel,lod=2):
         # Convex moulded caps in the steering plane. Split the front lip,
         # padded return and back so the cut line keeps its own normals.
@@ -62,17 +80,32 @@ def wheel(t):
             around=lambda g:np.vstack((g,g[0]))
             t.strip(slot,around(first),around(second),np.repeat(around(ns),2,axis=0),lod=lod)
     for s in (-1.,1.):
-        t.ellipsoid(FLOCK,p(.14,s*(r-.98),3.2),(1.99,2.07,3.09),frame=frame,n=14,h=6,lod=1)
+        t.ellipsoid(FLOCK,p(.14,s*(r-.88),3.2),(1.92,1.86,3.26),frame=frame,n=14,h=6,lod=1)
         # Separate switch islands continue the tangent of the airbag pad.
         if t.su:
             arm=[(5.,2.27),(12.07,2.68),(16.78,1.87),(17.61,-.09),(16.43,-2.21),(5.67,-3.2)]
+        elif t.truck:
+            arm=[(4.,5.03),(8.45,4.95),(12.6,4.03),(15.71,2.73),(17.75,1.04),
+                 (17.71,-1.17),(16.71,-2.62),(14.61,-3.09),(5.36,-3.48)]
         else:
             arm=[(4.,5.62),(9.16,4.86),(13.81,3.63),(15.23,2.68),(16.91,.22),
                  (17.54,-2.21),(15.6,-2.84),(4.,-3.51)]
         shell(FLOCK,[(y*s,z) for y,z in arm],-1.87,2.48,.084)
-        shell(GRAPHITE,[(y*s,z*.91) for y,z in arm],-2.12,-.72,.071,1)
+        shell(PIANO if t.truck else GRAPHITE,[(y*s,z*.91) for y,z in arm],-2.12,-.72,.071,1)
         bottom=arm[-3:] if not t.su else arm[-2:]
-        t.tube(ALLOY,[p(-2.25,s*y,z+.19) for y,z in bottom],.161,6,lod=1)
+        t.tube(METAL,[p(-2.25,s*y,z+.19) for y,z in bottom],.126,6,lod=1)
+        if t.su:
+            # A satin strip turns under the knurled barrel. Lower switch
+            # lands are moulded in a separate, padded spoke.
+            shell(FLOCK,[(s*y,z) for y,z in [(5.51,-2.2),(16.2,-1.49),
+                  (15.09,-3.41),(8.57,-4.71),(6.32,-4.66)]],-1.73,1.54,.11)
+            for j in range(3):
+                sy=8.51+2.29*j
+                key=p(-1.84,s*sy,-3.54+.169*(sy-8.51))
+                t.box(GRAPHITE,key,(.176,1.014,.452),frame=frame,lod=1)
+                t.rod(ALLOY,key-down*.191-Y*.46,key-down*.191+Y*.46,.077,4,lod=0)
+            line=[(6.66,-2.24),(9.45,-2.01),(14.6,-1.52),(16.08,-1.44)]
+            t.tube(METAL,[p(-2.24,s*y,z) for y,z in line],.112,5,lod=1)
         # Knurled scroll wheels, an engraved pair of arrows and an outer
         # rocker on each side. These surface details drop out at distance.
         y=s*(11.46 if t.su else 11.02)
@@ -84,9 +117,12 @@ def wheel(t):
                 dot=p(-2.228,y+key*1.86,z+1.21)
                 t.rod(LEGEND,dot-Y*.45,dot+Y*.45,.083,4,lod=0)
                 if key*s>0:t.rod(LEGEND,dot-up*.38,dot+up*.38,.083,4,lod=0)
-            for j in range(6):
-                a=p(-2.44,y-.61+.21*j,z-.24)
-                t.rod(METAL,a,a+Y*.144,.59,8,lod=0,cap=False)
+            for j in range(9):
+                a=p(-2.44,y-.78+.174*j,z-.24)
+                t.rod(METAL,a,a+Y*.111,.61,9,lod=0,cap=False)
+            for near in (-1.,1.):
+                a=p(-2.33,y+near*2.81,z-.24)
+                t.rod(BRIGHT,a,a+Y*near*.086,.621,9,lod=0,cap=False)
         else:
             t.rod(BLACK,p(-2.03,y,z),p(-2.22,y,z),1.26,13,lod=1)
             t.rod(GRAPHITE,p(-2.45,y,z-.94),p(-2.45,y,z+.94),.836,12,lod=1)
@@ -114,15 +150,29 @@ def wheel(t):
             t.rod(LEGEND,mid,mid+Y*s*.91,.096,5,lod=0)
             t.tube(LEGEND,[mid+Y*s*.34+up*.42,mid+Y*s*1.01,mid+Y*s*.34-up*.42],.084,4,lod=0)
     if t.su:
-        a=np.linspace(0.,math.tau,32,endpoint=False)
-        pad=np.column_stack((7.73*scaled(np.cos(a),.812),7.59*scaled(np.sin(a),.782)-.81))
+        a=np.linspace(0.,math.tau,40,endpoint=False)
+        pad=np.column_stack((7.62*scaled(np.cos(a),.879),7.42*scaled(np.sin(a),.841)-.62))
         shell(FLOCK,pad,-3.11,3.16,.148)
-        shell(GRAPHITE,pad*.805,-3.41,-2.30,.063)
-        t.ring(ALLOY,p(-3.436,0,-.652),Y*5.95,up*5.84,.093,32,5,exponent=.808,lod=1)
-        letters(t,'XIAOMI',lambda y,z:p(-3.49,y,z-.61),1.285,.98,.091,LEGEND)
+        shell(FLOCK,pad*.819,-3.41,-2.30,.051)
+        t.ring(ALLOY,p(-3.396,0,-.512),Y*6.21,up*6.04,.083,40,5,exponent=.857,lod=1)
+        # Small embossed lettering instead of a luminous label.
+        def mark(path):
+            t.tube(METAL,[p(-3.482,y,z-.523) for y,z in path],.083,5,lod=0)
+        mark([(-3.41,.38),(-2.67,-.38)])
+        mark([(-3.41,-.38),(-2.67,.38)])
+        for x in (-2.22,3.39):
+            mark([(x,-.38),(x,.38)])
+            t.rod(METAL,p(-3.44,x,.128),p(-3.53,x,.128),.103,7,lod=0)
+        mark([(-1.71,.28),(-1.4,.38),(-1.16,.34),(-1.01,.21),(-1.01,-.34),
+              (-1.44,-.38),(-1.68,-.29),(-1.71,-.13),(-1.61,.01),(-1.02,.04)])
+        t.ring(METAL,p(-3.482,-.056,-.523),Y*.409,up*.395,.083,13,4,lod=0,exponent=.788)
+        mark([(.86,-.38),(.86,.31),(1.16,.38),(1.52,.38),(1.73,.27),(2.13,.38),
+              (2.48,.38),(2.72,.29),(2.76,-.38)])
+        mark([(1.79,.27),(1.79,-.38)])
         shell(FLOCK,[(-5.,-5.),(5.,-5.),(2.8,-14.53),(-2.8,-14.53)],-1.56,2.43,.07)
-        shell(ALLOY,[(-3.34,-7.),(3.34,-7.),(1.96,-14.94),(-1.96,-14.94)],-2.,-.1,.078)
-        shell(GRAPHITE,[(-2.,-7.),(2.,-7.),(1.46,-12.8),(-1.46,-12.8)],-2.09,-1.33,.083,1)
+        shell(ALLOY,[(-3.21,-6.97),(3.21,-6.97),(1.86,-14.91),(-1.86,-14.91)],-2.,-.1,.078)
+        shell(GRAPHITE,[(-2.75,-7.),(2.75,-7.),(1.61,-12.94),(-1.61,-12.94)],-2.09,-1.33,.083,1)
+        shell(BRIGHT,[(-1.99,-12.69),(1.99,-12.69),(1.82,-14.76),(-1.82,-14.76)],-2.22,-1.73,.073,1)
     else:
         # The central spoke goes right to the rim. Keep the two footwells
         # open, without the old disconnected cylindrical lower supports.
@@ -133,18 +183,26 @@ def wheel(t):
         trim=[p(-2.29,a*.97,b*.959) for a,b in arc[2:]]
         t.tube(GRAPHITE if t.truck else ALLOY,trim,.19,6,lod=1)
         if t.truck:
-            pad=[(-8.11,5.33),(8.11,5.33),(8.62,4.27),(6.03,-5.72),
-                 (5.2,-6.51),(-5.2,-6.51),(-6.03,-5.72),(-8.62,4.27)]
-            shell(FLOCK,pad,-3.33,3.57,.10)
-            shell(GRAPHITE,[tuple(np.array(u)*.766) for u in pad],-3.63,-2.62,.15,1)
-            t.tube(BLACK,[p(-3.65,y,z) for y,z in ((-5.69,3.02),(5.67,3.02),(4.07,-4.41),(-4.07,-4.41))],.095,5,lod=1,loop=True)
-            t.tube(ALLOY,[p(-2.39,y,z) for y,z in ((-3.23,-10.31),(-2.61,-11.76),(2.61,-11.76),(3.23,-10.31))],.24,6,lod=1)
+            # Wide, unlettered horn pad. A single highlight follows
+            # its folded lower return down to the base of the spoke.
+            pad=[(-7.46,5.13),(7.46,5.13),(8.11,4.86),(8.22,4.16),(5.83,-5.17),
+                 (5.23,-6.28),(4.54,-6.51),(-4.54,-6.51),(-5.23,-6.28),
+                 (-5.83,-5.17),(-8.22,4.16),(-8.11,4.86)]
+            shell(BLACK,pad,-3.16,3.39,.07)
+            shell(FLOCK,np.asarray(pad)*.958,-3.39,-2.52,.053)
+            t.tube(GRAPHITE,[p(-3.404,y*.895,z*.895) for y,z in pad],.071,4,lod=1,loop=True)
+            toe=[(-7.88,2.41),(-5.16,-7.82),(-3.54,-12.09),(-2.81,-12.87),
+                 (2.81,-12.87),(3.54,-12.09),(5.16,-7.82),(7.88,2.41)]
+            t.tube(METAL,[p(-2.39,y,z) for y,z in toe],.177,6,lod=1)
+            t.tube(PIANO,[p(-2.48,y*.91,z*.94) for y,z in toe[1:-1]],.163,5,lod=1)
+            for s in (-1.,1.):
+                t.tube(ALLOY,[p(-2.55,s*2.99,z) for z in (-9.97,-11.12)],.062,4,lod=0)
         else:
             pad=[(-5.83,5.42),(-3.31,5.81),(3.31,5.81),(5.83,5.42),(7.14,4.89),
                  (7.64,3.62),(7.53,2.33),(5.6,-4.84),(4.82,-6.26),(3.8,-6.61),
                  (-3.8,-6.61),(-4.82,-6.26),(-5.6,-4.84),(-7.53,2.33),(-7.64,3.62),(-7.14,4.89)]
             shell(FLOCK,pad,-3.32,3.27,.152)
-            letters(t,'TESLA',lambda y,z:p(-3.39,y,z-.01),1.62,.884,.097,ALLOY)
+            letters(t,'TESLA',lambda y,z:p(-3.409,y,z-.01),1.81,.928,.093,METAL)
             t.tube(GRAPHITE,[p(-2.46,y,z) for y,z in ((-2.91,-8.32),(-2.24,-9.59),(2.24,-9.59),(2.91,-8.32))],.13,6,lod=1)
     # Rotating hub and a narrow bearing seam ahead of the fixed column.
     t.rod(GRAPHITE,p(1.91,0.,0.),p(4.35,0.,0.),4.65,18)
@@ -181,6 +239,43 @@ def bridge(t,dx,dz):
         t.rod(ALLOY,p(-.01,11.19*s,.59),p(51.9,11.19*s,.59),.25,6,lod=1)
         if not t.truck:
             t.rod(PIPING,p(2.,11.62*s,-.49),p(48.51,11.62*s,-.49),.099,5,lod=1)
+    # A soft transition from the charging shelf to the lower fascia.
+    # Keep the raised bridges inside the old tunnel width so leg transfer
+    # from either side still works. The pickup retains a floating shelf.
+    if t.su:
+        span=np.array([[-10.59,.76],[-9.62,1.48],[-8.37,1.61],[-5.16,1.27],
+                       [0.,1.19],[5.16,1.27],[8.37,1.61],[9.62,1.48],[10.59,.76]])
+        nose=p(52.42,0.,0.)+span[:,0:1]*Y+span[:,1:]*n
+        curl=nose+X*3.77+Z*.58
+        wall=np.array([dx-10.,0.,dz-16.23])+span[:,0:1]*Y+span[:,1:]*Z
+        t.strip(GRAPHITE,nose,curl,Z)
+        t.strip(BLACK,curl,wall,Z-X*.31)
+        t.strip(FLOCK,wall,wall+Z*4.93,-X)
+        t.tube(METAL,nose,.116,5,lod=1)
+        for sign in (-1.,1.):
+            j=0 if sign<0 else -1
+            top=np.array([p(43.,11.44*sign,.54),p(50.,11.44*sign,.64),
+                          nose[j]+Y*sign*.92,curl[j]+Y*sign*.72,wall[j]+Y*sign*.64])
+            foot=top-Z*np.array([6.89,7.23,8.13,9.03,9.41])[:,None]+X*1.47-Y*sign*.74
+            t.strip(SEAT,top,foot,sign*Y)
+            t.strip(GRAPHITE,foot,foot-Y*sign*11.2,-Z,lod=1)
+            t.tube(SEAT,top,.376,6)
+            t.tube(METAL,top+Z*.34,.107,5,lod=1)
+        # A brushed return follows the rocker panel. The switch shafts,
+        # tablet and their interactive targets remain at factory positions.
+        for y in (-11.18,11.18):
+            t.rod(METAL,p(-.24,y,.71),p(52.58,y,.71),.198,6,lod=1)
+            t.rod(GRAPHITE,p(1.9,y,.19),p(46.92,y,.19),.093,5,lod=1)
+    elif t.truck:
+        ledge=np.array([p(50.74,y,z) for y,z in
+                        [(-11.2,.87),(-9.35,1.81),(-7.11,1.86),
+                         (7.11,1.86),(9.35,1.81),(11.2,.87)]])
+        t.strip(GRAPHITE,ledge,ledge+X*1.65+Z*.07,n)
+        t.strip(FLOCK,ledge,ledge-n*1.22,-v)
+        t.tube(ALLOY,ledge,.14,5,lod=1)
+        for y in (-10.92,10.92):
+            rail=np.array([p(x,y,z) for x,z in [(-.26,.84),(15.9,.84),(18.5,1.08),(39.,1.09),(51.6,.81)]])
+            t.tube(METAL,rail,.186,5,lod=1)
     # A split padded armrest follows the stitch return. Use a separate
     # latch and base pan rather than drawing stripes across the leather.
     t.box(FLOCK,(px-17.,0.,pz+.89),(22.1,10.86,3.78),rounding=2.21)
@@ -281,7 +376,9 @@ def bridge(t,dx,dz):
         for j in range(4):
             c=p(4.39+j*4.26,-7.81,1.11)
             t.box(BLACK,c,(1.79,1.78,.49),frame=axis,rounding=.43)
-            t.box(ALLOY,c+n*.43,(1.13,1.43,.32),frame=axis,rounding=.26,lod=1)
+            t.box(GRAPHITE,c+n*.43,(1.22,1.49,.32),frame=axis,rounding=.26,lod=1)
+            for y in (-.89,-.44,0.,.44,.89):
+                t.rod(ALLOY,c+n*.758+v*.044+Y*y,c+n*.758+v*.987+Y*y,.069,4,lod=0,cap=False)
             t.rod(BRIGHT,c+n*.77-v*.61-1.18*Y,c+n*.77-v*.61+1.18*Y,.16,5,lod=0)
             for s in (-1.,1.):
                 dot=c+Y*s*.57+v*1.36+n*.514
@@ -437,7 +534,6 @@ def door_trim(t,s):
     t.strip(GRAPHITE,top-Z*.28,shoulder,Z-e*.46)
     hem(BLACK,top-e*.18-Z*.06,.467)
     t.strip(FLOCK,shoulder,upper,-e)
-    t.strip(SEAT if t.su else INLAY,upper,lip,-e)
     t.strip(SEAT if t.su else INLAY,lip,lower,-e-Z*.7)
     t.strip(FLOCK,lower,lower+e*4.68-Z*2.07,-Z-e*.26)
     for j,d in [(0,-1),(-1,1)]:
@@ -446,9 +542,32 @@ def door_trim(t,s):
         hem(FLOCK,upper+Z*.17-e*.11,.293)
         hem(PIPING,upper-e*.19-Z*.28,.113)
         hem(METAL if t.su else INSERT,lip-e*.124,.182)
+        # A gently convex bolster rises out of the flat door card. Tuck
+        # the ends and the stitched binding under the top moulding.
+        strength=np.clip((71.-x)/19.,0.,1.)*np.clip((x+28.)/14.,0.,1.)
+        strength*=np.clip((height-bottom)/18.,0.,1.)
+        line1=lerp(upper,lip,.19)-e*(.064+.62*strength[:,None])
+        line2=lerp(upper,lip,.45)-e*(.046+.86*strength[:,None])
+        line3=lerp(upper,lip,.78)-e*(.062+.58*strength[:,None])
+        t.grid(SEAT if t.su else INLAY,np.stack([upper,line1,line2,line3,lip],axis=1),-e,reduce=(2,1))
+        if t.su:
+            hem(INSERT,line1-e*.064,.107)
+            hem(INSERT,line1-e*.071-Z*.36,.071,0)
+            # Ribbed dark inlay under the window ledge.
+            stripe=lerp(shoulder,top,.59)
+            t.strip(GRAPHITE,shoulder-X*.01-e*.18,stripe+Z*.18,Z-e*.44,lod=1)
+            for f in (.25,.48,.76):
+                hem(ALLOY,lerp(shoulder-e*.18,stripe+Z*.18,f)+Z*.058,.044,0)
+        else:
+            hem(ALLOY,upper-e*.13-Z*.52,.098)
+            hem(GRAPHITE,lip-e*.27+Z*.26,.086)
     else:
         hem(PIPING,upper+Z*.15-e*.14,.116)
         hem(PIANO,lower-e*.15,.391)
+        fold=lerp(upper,lip,.358)-e*.53
+        t.strip(INLAY,upper,fold,-e)
+        t.strip(INLAY,fold,lip,-e-Z*.17)
+        hem(GRAPHITE,upper+Z*.46-e*.061,.104,0)
     # The dished back wall is visible through the opening inside the
     # diagonal pull. Its lower perimeter gives the door pocket real depth.
     floor=rail(80.95,np.full_like(x,14.9))

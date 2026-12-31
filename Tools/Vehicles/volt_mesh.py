@@ -63,6 +63,12 @@ class Mesh:
             missing=np.linalg.norm(normal,axis=1)<1.e-10
             normal[missing]=Z
         n=norm(np.asarray(normal).reshape(-1,3))
+        if uv is None and slot==PAINT and getattr(self,"truck",False):
+            # Follow the horizontal roll direction on each stainless
+            # pressing. Oblique UVs on the frunk make the grain run uphill.
+            major=int(np.argmax(np.sum(abs(area),axis=0)))
+            uv=np.column_stack((p[:,0] if major==1 else p[:,1],
+                                p[:,0] if major==2 else -p[:,2]))/27.
         if uv is None:uv=np.column_stack((p[:,0]+.31*p[:,1],-p[:,2]+.52*p[:,1]))/28.
         uv=np.asarray(uv).reshape(-1,2)
         # PHV1 stores individual signs for mirrored leather seams.

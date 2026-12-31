@@ -111,7 +111,51 @@ def chair(t,x,y,z):
     t.ellipsoid(SEAT,p+X*10.4-Z*6.7,(26.,24.,7.2),n=22,h=10,k=.61)
     back=lean+up*32.-X*2.2
     t.ellipsoid(SEAT,back,(7.5,24.,31.3),frame=frame,n=22,h=10,k=.62)
-    t.ellipsoid(INSERT,back+forward*6.8,(1.33,16.,27.),frame=frame,n=16,h=8,k=.63)
+    if t.su:
+        # Tailor the perforated insert in seat space. The channels depress
+        # the leather, so their edges catch real side light at every angle.
+        h=np.array([-26.,-23.,-20.,-17.,-15.,-13.,-11.8,-11.17,-10.53,-9.51,
+                    -8.,-6.,-4.,-3.,-1.,1.,4.,7.,8.84,9.91,10.53,11.12,12.,14.,
+                    16.,18.,20.,21.,22.,23.,24.,26.])
+        z=h[:,None]
+        from volt_form import Profile
+        c=Profile([(-26.,7.4),(-20.,9.18),(-13.,8.8),(-3.,6.77),
+                   (7.,8.05),(14.,8.8),(19.,7.21),(23.,4.1),(26.,2.8)])(h)
+        width=np.interp(h,[-26.,-22.,-13.,2.,15.,19.,22.,24.,26.],[10.,13.,14.,14.4,14.,13.,11.,9.,6.])
+        half=np.stack([np.zeros_like(c),.38*c,.78*c,c-.79,c-.32,c,c+.32,c+.71,
+                       .5*(width+c),width-.45,width],axis=1)
+        across=np.concatenate([-half[:,1:][:,::-1],half],axis=1)
+        sag=1.-(abs(h)/27.)**5
+        level=z-.009*(across**2)*sag[:,None]
+        dart=np.exp(-((abs(across)-c[:,None])/.44)**2)
+        channel=np.exp(-((z-10.53)/.76)**2)+np.exp(-((z+11.17)/.76)**2)
+        fullness=np.maximum(0.,1.-(abs(across)/16.)**3.1-(abs(level)/27.)**3.1)**.32
+        loft=6.88+1.39*fullness-.235*dart-.24*channel
+        patch=back+forward*loft[:,:,None]+Y*across[:,:,None]+up*level[:,:,None]
+        uv=np.stack([across,-level],axis=2)/14.4
+        t.grid(INSERT,patch,forward,uv=uv,reduce=(2,2))
+        for edge in [patch[0],patch[-1],patch[:,0],patch[:,-1]]:
+            t.strip(SEAT,edge,edge-forward*1.74,forward,reduce=(2,1))
+            outward=norm(edge-back-forward*np.sum((edge-back)*forward,axis=1)[:,None])
+            t.strip(SEAT,edge+forward*.025,edge+outward*.135,forward,lod=1)
+        for sg in (-1.,1.):
+            i=10+5*int(sg)
+            groove=patch[:,i]
+            welt=patch[:,i+int(sg)]+forward*.016
+            t.tube(FLOCK,groove+forward*.03,.084,4,lod=1)
+            t.tube(SEAT,welt,.102,4,lod=1)
+            # Space short contrasting stitches by arc length. Keep the
+            # thread inside the panel rim, even where the bolsters turn.
+            line=patch[:,i-int(sg)]+forward*.076
+            arc=np.r_[0.,np.cumsum(np.linalg.norm(np.diff(line,axis=0),axis=1))]
+            for d in np.arange(2.,arc[-1]-3.,.762):
+                a,b=np.stack([np.interp([d,d+.435],arc,q) for q in line.T],axis=1)
+                # Flat waxed thread lies tight to the surface.
+                t.quad(INLAY,a-Y*.055,b-Y*.055,b+Y*.055,a+Y*.055,forward,lod=0)
+        for i in (6,16):
+            t.tube(SEAT,patch[i]+forward*.084,.108,4,lod=1)
+    else:
+        t.ellipsoid(INSERT,back+forward*6.8,(1.33,16.,27.),frame=frame,n=16,h=8,k=.63)
     t.ellipsoid(INSERT,p+X*12.-Z*.69,(20.,15.2,1.27),n=16,h=8,k=.58)
     t.box(FLOCK,back-forward*5.,(3.1,20.,27.4),frame=frame,rounding=2.)
     for side in (-1.,1.):
@@ -161,13 +205,19 @@ def chair(t,x,y,z):
         ring=rest+Y*half*f+scale*(
             forward*7.055*scaled(np.cos(theta)[:,None],k)+up*10.91*scaled(np.sin(theta)[:,None],k))
         t.tube(FLOCK,ring,.103,5,lod=1,loop=True,axis=Y)
+        if t.su:
+            t.tube(SEAT,ring+Y*.17*offset,.102,4,lod=1,loop=True,axis=Y)
         # Top stitch on the welt follows arc length, not ellipse angle.
         arc=np.r_[0.,np.cumsum(np.linalg.norm(np.diff(ring,axis=0),axis=-1))]
         def sew(d):
             p=np.array([np.interp(d,arc,v) for v in ring.T])-Y*.262*offset
             return p+norm(p-rest-Y*half*f)*.025
         for d in np.arange(.1,arc[-1]-.76,.942):
-            t.rod(INSERT,sew(d),sew(d+.562),.075,4,lod=0,cap=False)
+            if t.su:
+                a,b=sew(d),sew(d+.562)
+                t.quad(INLAY,a-Y*.071,b-Y*.071,b+Y*.071,a+Y*.071,a-rest-Y*half*f,lod=0)
+            else:
+                t.rod(INSERT,sew(d),sew(d+.562),.075,4,lod=0,cap=False)
     # Separate satin backing and flush map pocket with rolled upper
     # binding and a fine reveal; nothing extends into the next row.
     backplate=back-forward*8.14-up*8.32
@@ -180,8 +230,8 @@ def chair(t,x,y,z):
         cap=back-forward*8.066+up*16.
         t.tube(GRAPHITE,[cap+sg*Y*z+up*h for z,h in [(19.,-7.),(19.,7.),(18.4,9.34),(15.2,11.04),(3.4,11.04)]],.251,5,lod=1)
         t.rod(INSERT,back-forward*8.23+up*16.+Y*sg*3.,back-forward*8.23+up*16.+Y*sg*12.,.186,6,lod=1)
-    # Fit the seams to the actual cushion surface. The two sedans have
-    # a smooth centre panel. The truck retains horizontal pleats.
+    # The SU7 welt already follows the edges of the tailored insert.
+    # The other seats use the analytic surface of the smooth padding.
     def inset(y,z):
         cap=max(0.,1.-abs(y/16.)**(2./.63)-abs(z/27.)**(2./.63))**.315
         return back+forward*(6.8+1.32*cap)+Y*y+up*z
@@ -191,21 +241,12 @@ def chair(t,x,y,z):
         for j in range(5):
             base=p+X*(j*5.+2.)+Z*.53
             t.tube(INSERT,[base+Y*w-Z*(abs(w)/14.)**3*.32 for w in (-14.,-9.,0.,9.,14.)],.148,5,lod=0)
-    else:
+    elif not t.su:
         for side in (-1.,1.):
             pts=[(side*r,h) for r,h in ((10.1,-21.),(11.2,-16.),(12.3,-8.),(12.81,3.),
                                          (12.8,13.),(11.88,19.),(10.08,21.),(6.,22.33),(0.,22.97))]
             t.tube(SEAT,[inset(r,h) for r,h in pts],.168,5,lod=1)
-        if t.su:
-            # The middle insert and the paired curved seams continue
-            # the two shoulder sections down into the seat squab.
-            for sign in (-1.,1.):
-                rail=[inset(sign*w,z)+forward*.091 for w,z in
-                      ((4.,21.9),(7.3,18.6),(8.78,13.4),(8.1,6.),(6.41,-2.5),(8.53,-13.0),(9.22,-19.25))]
-                t.tube(FLOCK,rail,.105,4,lod=1)
-                t.tube(SEAT,rail+Y*sign*.381,.124,4,lod=1)
-            for h in (-11.26,10.51):
-                t.tube(SEAT,[inset(r,h-.013*r*r) for r in (-12.,-8.,-4.,0.,4.,8.,12.)],.147,5,lod=1)
+
 
 def cabin(t):
     t.part=0

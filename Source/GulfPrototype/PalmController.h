@@ -2,11 +2,11 @@
 
 #include "GameFramework/PlayerController.h"
 #include "PalmSceneLighting.h"
+#include "PalmPad.h"
 #include "PalmController.generated.h"
-
+namespace PalmMapBeachMM { struct FGuidance; }
 class AGulfCharacter;
 struct FPalmCoastMission;
-class APalmVehicle;
 class UAudioComponent;
 class USoundBase;
 bool PalmTesterKey(const FInputKeyEventArgs& Params, const APawn* Pawn);
@@ -28,12 +28,19 @@ public:
     virtual bool InputKey(const FInputKeyEventArgs& Params) override
     {
         // The second half of a double click must not reach what the first half opened: another row of a menu, or the trigger.
-        const bool bLateClick = Params.Key==EKeys::LeftMouseButton && Params.Event!=IE_Released && FPlatformTime::Seconds()-ScreenAt<.3;
+        const bool bLateClick = Screen!=EPalmScreen::Map && Params.Key==EKeys::LeftMouseButton && Params.Event!=IE_Released && FPlatformTime::Seconds()-ScreenAt<.3;
         if (bLateClick || PalmTesterKey(Params, GetPawn())) return false;
+        if (HandleNavigation(Params) || HandlePad(Params)) return true;
         if (Params.Event==IE_Pressed) NoteKey(Params.Key);
         return Super::InputKey(Params);
     }
     EPalmScreen GetScreen() const { return Screen; }
+    bool UsesPad() const { return Pad.bActive; }
+    bool ReadTrip(PalmMapBeachMM::FGuidance& Out, bool Chinese) const;
+    void ForgetTrip();
+    FVector2D MapCursor() const { return CursorUV; }
+    bool CursorVisible() const { return bMapPoint; }
+    bool MapRejected() const { return FPlatformTime::Seconds()<RejectUntil; }
     AGulfCharacter* GetHero() const;
     const FPalmCoastMission* GetCoastRun() const { return CoastRun.Get(); }
     FString District() const;
@@ -54,6 +61,20 @@ public:
     bool ShowsOverlay() const { return bOverlay; }
     static float Coast(float North);
 private:
+    FPalmPadState Pad;
+    bool HandlePad(const FInputKeyEventArgs& Params);
+    void TickPad(float Dt);
+    void ReleasePad();
+
+    TSharedPtr<struct FPalmNavigation> Trip;
+    FVector2D CursorUV = FVector2D(.5,.5), MapStick = FVector2D::ZeroVector;
+    bool bMapPoint = false;
+    double RejectUntil = 0.;
+    void OpenNavigator();
+    void TickNavigation(float Dt);
+    bool HandleNavigation(const FInputKeyEventArgs& Params);
+    bool PointWithMouse(bool Click);
+    void ConfirmDestination();
     TSharedPtr<FPalmCoastMission> CoastRun;
     EPalmScreen Screen = EPalmScreen::Title;
     UPROPERTY() TObjectPtr<UAudioComponent> Ambience;

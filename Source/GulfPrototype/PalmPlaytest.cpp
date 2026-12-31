@@ -33,6 +33,9 @@
 //   until seated 12              the next step begins once he sits at the wheel ("out": once he stands beside the car; "still": once what he moves has
 //                                stopped), or after so many seconds. "out" is late unless he was at the wheel, F was pressed there and he stands by that car; after
 //                                an "until seated" so are "still", "drive" and "ram" with him on foot, and "seated" if the last "out" has left him in the car
+//   until arrived 60             require the current car to be stopped at the GPS destination, not merely stopped in traffic
+//   until counter 3              require a visit to the clerk, record the cash before buying
+//   until yardlong 3             check the same shopper equipped the vine and paid the price just once
 //   until odometer 9 25.9        wait for the same vehicle to move 25.9 m from here, up to nine seconds
 //   until cuff 12                wait for a real stationary foot hold to reach a quarter of the meter
 //   until handle 18              wait for a real officer to hold the driver door, as seen on the pressure gauge
@@ -47,6 +50,9 @@
 // fresh, state). Tools/Playtest/check_boarding.py tells an arrest in the middle of a step from a step that failed with these lines. They change nothing.
 #include "GulfCharacter.h"
 #include "PalmMap.h"
+#include "PalmArmory.h"
+#include "PalmController.h"
+#include "PalmMapBeachMM.h"
 
 #if WITH_EDITOR
 #include "AssetCompilingManager.h"
@@ -278,6 +284,8 @@ private:
     bool bAsked = false;        // F was pressed at that wheel: only then is it he who gets out, and not somebody who takes him out
     bool bStuck = false;        // an "until out" has ended with him still in the car, and he has not been on foot since
     TWeakObjectPtr<APalmVehicle> SatIn;
+    TWeakObjectPtr<const AGulfCharacter> Shopper;
+    int32 CounterCash = INDEX_NONE;
     TSharedPtr<const FPalmMantisPark> Parking;
     TWeakObjectPtr<AGulfCharacter> TankDriver;
     uint32 TankRestarts = 0;
@@ -385,7 +393,9 @@ private:
             if (Step.What == TEXT("drive") && Step.Args.Num() < 3) return Wrong(Step, TEXT("want X, Y and how fast"));
             if (Step.What == TEXT("ram") && !Step.Args.Num()) return Wrong(Step, TEXT("want how fast"));
             if (Step.What == TEXT("until") && (!Step.Args.Num() || (Step.Args[0] != TEXT("seated") && Step.Args[0] != TEXT("out") && Step.Args[0] != TEXT("still") && Step.Args[0] != TEXT("handle") &&
-                Step.Args[0] != TEXT("odometer") && Step.Args[0] != TEXT("cuff")))) return Wrong(Step, TEXT("until seated, out, still, handle, cuff or odometer"));
+                Step.Args[0] != TEXT("odometer") && Step.Args[0] != TEXT("cuff") && Step.Args[0] != TEXT("arrived") &&
+                Step.Args[0] != TEXT("counter") && Step.Args[0] != TEXT("yardlong"))))
+                return Wrong(Step, TEXT("until seated, out, still, handle, cuff, odometer, arrived, counter or yardlong"));
             if (Step.What == TEXT("until") && Step.Args[0] == TEXT("odometer") &&
                 (Step.Args.Num() != 3 || Step.Number(1,0.) <= 0. || Step.Number(2,0.) <= 0.))
                 return Wrong(Step, TEXT("until odometer <seconds> <metres>"));
@@ -504,9 +514,12 @@ private:
         const bool bDown = Step.What == TEXT("down");
         if (bDown || Step.What == TEXT("up"))
         {
-            if (bDown && Step.Args.Contains(TEXT("F"))) UE_LOG(LogPalmPlaytest, Display, TEXT("PALM_PLAYTEST key line=%d F %s"), Step.Line, *Standing(PC));
-            if (bDown && Step.Args.Contains(TEXT("F")))
+            // The pad sends F only in gameplay. On the map this same button clears a pin.
+            const auto* Palm = Cast<APalmController>(&PC);
+            const bool PadInteract = Palm && Palm->GetScreen()==EPalmScreen::Playing && Step.Args.Contains(TEXT("Gamepad_FaceButton_Top"));
+            if (bDown && (Step.Args.Contains(TEXT("F")) || PadInteract))
             {
+                UE_LOG(LogPalmPlaytest, Display, TEXT("PALM_PLAYTEST key line=%d F %s"), Step.Line, *Standing(PC));
                 const auto* const Car = Cast<APalmVehicle>(PC.GetPawn());
                 const bool bIn = Car != nullptr;
                 Parking.Reset();
@@ -873,6 +886,28 @@ private:
         {
             bCome = Car && Car == AwaitCar.Get() && FVector::DistSquared2D(Car->GetActorLocation(),AwaitOrigin) >= AwaitRange * AwaitRange;
         }
+        else if (Awaited == TEXT("arrived"))
+        {
+            const auto* Palm = Cast<APalmController>(&PC);
+            PalmMapBeachMM::FGuidance Trip;
+            bCome = Car && SatIn.Get()==Car && Palm && Palm->ReadTrip(Trip,false) &&
+                    Trip.bStop && Trip.bArrived && Car->GetSpeedKmh()<2.f;
+        }
+        else if (Awaited == TEXT("counter"))
+        {
+            const auto* Visitor = Cast<AGulfCharacter>(Pawn);
+            bCome = Visitor && !Visitor->IsBeanInHand() && FPalmArmory::CanTrade(*Visitor);
+            Shopper = bCome ? Visitor : nullptr;
+            CounterCash = bCome ? Visitor->GetCash() : INDEX_NONE;
+        }
+        else if (Awaited == TEXT("yardlong"))
+        {
+            const auto* Visitor = Cast<AGulfCharacter>(Pawn);
+            bCome = Visitor && Visitor==Shopper.Get() && Visitor->IsBeanInHand() &&
+                    CounterCash-Visitor->GetCash()==PalmArmory::Stock[PalmArmory::Bean].Price;
+            if (bCome)
+                UE_LOG(LogPalmPlaytest,Display,TEXT("PALM_PLAYTEST equipped yardlong before=%d after=%d"),CounterCash,Visitor->GetCash());
+        }
         else if (Awaited == TEXT("cuff"))
         {
             if (Pawn && !Car) for (const auto& Who : UPalmRoster::People(Pawn->GetWorld()))
@@ -903,6 +938,11 @@ private:
         else if (Awaited == TEXT("out")) bCome = Pawn && !Car;
         else bCome = Car ? Car->GetSpeedKmh() < 2.f : Pawn && Pawn->GetVelocity().Size() < 50.;
         if (!bCome && Now < AwaitUntil) return;
+        if (!bCome && (Awaited==TEXT("arrived") || Awaited==TEXT("counter") || Awaited==TEXT("yardlong")))
+        {
+            bGood = false;
+            UE_LOG(LogPalmPlaytest,Error,TEXT("PALM_PLAYTEST failed assertion line=%d %s"),AwaitLine,*Awaited);
+        }
         const bool bOut = Awaited == TEXT("out");
         // A normal car persists. The driving pawn of the Mantis instead
         // returns the parked tank and is destroyed inside the F handler.

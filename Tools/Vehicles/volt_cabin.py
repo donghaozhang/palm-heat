@@ -197,6 +197,13 @@ def chair(t,x,y,z):
                                          (12.8,13.),(11.88,19.),(10.08,21.),(6.,22.33),(0.,22.97))]
             t.tube(SEAT,[inset(r,h) for r,h in pts],.168,5,lod=1)
         if t.su:
+            # The middle insert and the paired curved seams continue
+            # the two shoulder sections down into the seat squab.
+            for sign in (-1.,1.):
+                rail=[inset(sign*w,z)+forward*.091 for w,z in
+                      ((4.,21.9),(7.3,18.6),(8.78,13.4),(8.1,6.),(6.41,-2.5),(8.53,-13.0),(9.22,-19.25))]
+                t.tube(FLOCK,rail,.105,4,lod=1)
+                t.tube(SEAT,rail+Y*sign*.381,.124,4,lod=1)
             for h in (-11.26,10.51):
                 t.tube(SEAT,[inset(r,h-.013*r*r) for r in (-12.,-8.,-4.,0.,4.,8.,12.)],.147,5,lod=1)
 
@@ -372,15 +379,23 @@ def cabin(t):
             # passenger half tapers toward the door, exposing the vent.
             y=np.array([15.,18.,21.,25.,32.,40.,49.,58.,64.,68.,72.,74.,76.])
             roll=np.clip((y-48.)/28.,0.,1.)**2
-            base=np.stack([dx-13.57-1.06*roll,y,dz-3.08-.33*roll],axis=-1)
+            # Continuous leather face above the glove box; its outer
+            # end curves towards the matching door insert.
+            base=np.stack([dx-14.77-2.23*roll,y,dz-2.87+.47*roll],axis=-1)
             def bend(slot,cross):
                 profile=np.asarray(cross)
                 world=base[:,None,:]+profile[None,:,0:1]*X+profile[None,:,1:]*Z
                 t.grid(slot,world,-X,reduce=(2,1))
                 return world
-            welt=bend(SEAT,[(.54,0.),(-.31,-.19),(-.83,-.61),(-1.11,-1.41),
-                            (-1.16,-2.31),(-.97,-4.6),(-.48,-6.21),(-.18,-6.87),
-                            (.36,-7.08),(1.46,-7.24)])
+            welt=bend(SEAT,[(.54,0.),(-.36,-.17),(-1.11,-.76),(-1.76,-1.83),
+                            (-2.01,-2.86),(-2.07,-6.69),(-1.66,-10.74),(-.86,-12.62),
+                            (.45,-13.38),(2.43,-13.81)])
+            fillet=welt[:,-1]+X*4.41-Z*.22
+            t.strip(SEAT,welt[:,-1],fillet,-Z)
+            t.strip(FLOCK,fillet,fillet+X*2.18-Z*4.17,-X-Z)
+            t.tube(GRAPHITE,welt[:,7]-X*.022,.085,5,lod=0)
+            for rib in (-4.37,-4.84):
+                t.tube(INSERT,welt[:,4]-X*.132+Z*rib,.083,5,lod=1)
             back=welt[-1]+X*4.6
             t.strip(SEAT,welt[-1],back,Y,lod=1)
             t.tube(METAL,welt[:,1]-X*.16,.134,6,lod=1)
@@ -388,14 +403,33 @@ def cabin(t):
             t.tube(INSERT,welt[:,3]-X*.046,.081,5,lod=1)
             t.tube(INSERT,welt[:,4]-X*.033,.081,5,lod=1)
             slot=bend(PIANO,[(1.31,.26),(-.66,.32),(-.22,1.49),(-.42,2.04)])
-            t.tube(PIPING,slot[:,1]-X*.058,.069,5,lod=1)
+            t.tube(PIPING,slot[:,1]-X*.119,.134,5,lod=1)
             for i in range(2):
                 t.tube(GRAPHITE,slot[:,1]+Z*(.39+i*.47),.109,5,lod=0)
             # The main outlet runs under an upholstered hood with a rolled
             # edge. Wrap the top around the passenger end rather than
             # extending a rectangular slab up to the glass.
-            top=bend(FLOCK,[(-.39,1.74),(-1.14,2.36),(-1.27,3.16),(-.97,4.39),
-                           (-.26,5.43),(1.63,6.27),(5.62,6.99),(11.43,7.29),(19.,7.64)])
+            top=bend(FLOCK,[(-.39,1.74),(-1.36,2.14),(-1.91,2.96),(-1.77,4.17),
+                           (-.93,5.19),(1.06,5.88),(5.62,6.26),(11.43,6.78),(19.,7.24)])
+            # Exposed shoulder above the vent and a tapered speaker grille.
+            t.strip(ALLOY,top[:,0]-X*.71,top[:,1]-X*.052,-X-Z*.38)
+            for j in range(4):
+                band=top[3:10,6]+X*(j*1.13)+Z*(.12+.12*j)
+                t.tube(GRAPHITE,band,.132,5,lod=0)
+            t.strip(FLOCK,top[-1],top[-1]+X*4.07-Z*2.52,Y)
+            # Return the red bolster to the base of the tablet instead
+            # of ending the floating screen in an open black footwell.
+            for sign in (-1.,1.):
+                a=np.array([[56.4,13.13,65.66],[58.29,14.43,70.23],[59.18,17.86,76.48],
+                            [60.19,21.62,81.94],[61.54,25.26,84.09]])
+                a[:,1]*=sign
+                b=a+np.array([2.11,1.54*sign,-3.94])
+                t.strip(SEAT,a,b,-X+Y*sign)
+                t.tube(SEAT,a,.68,7)
+                t.tube(INSERT,a+Y*.27*sign-X*.65,.102,4,lod=0)
+                t.strip(FLOCK,b,b+X*9.,Y*sign)
+                t.strip(PIANO,a,a+X*4.66-Y*sign*4.,-Y*sign+Z)
+
             t.tube(GRAPHITE,top[:,4]-X*.052,.113,5,lod=1)
             t.tube(ALLOY,top[:,5]+Z*.083,.054,4,lod=0)
             for j in range(1,len(y)-1):

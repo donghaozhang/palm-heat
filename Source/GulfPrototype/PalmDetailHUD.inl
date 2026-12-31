@@ -283,6 +283,64 @@ struct FDetailHUD
     }
 
     /** What just happened, else what F does here. In a car only while it stands: on the way the words would be in front of it all the time. */
+    // The reticle belongs to the eye, while the ring stays attached to a
+    // particular switch, even when braking or leaning into a turn.
+    bool DrawSU7Controls()
+    {
+        if (!Car || Clear<=0.f || Scale<=0.f) return false;
+        const bool Zh=PalmText::Chinese(), Pad=PC->UsesPad();
+        bool Editing=false;
+        FString Label,Value;
+        FVector At=FVector::ZeroVector;
+        int32 Index=INDEX_NONE,Count=0;
+        float Press=0.f;
+        if (!Car->CabinReadout(Zh,Editing,Label,Value,Index,Count,At,Press)) return false;
+        if (!Editing)
+        {
+            const TCHAR* Prompt=Pad ? (Zh ? TEXT("R1  车内操作") : TEXT("R1  Cabin controls"))
+                : (Zh ? TEXT("E  车内操作") : TEXT("E  Cabin controls"));
+            Notice(Prompt,1607,34,Clear);
+            return false;
+        }
+
+        constexpr uint32 Aqua=0x62efe0, White=0xf4fafc, Fog=0xc4d5e0;
+        Rect(1912,1072,16,16,0x001721,.66f);
+        Rect(1916,1076,8,8,White,.95f);
+        FVector2D P;
+        if (Index>=0 && PC->ProjectWorldLocationToScreen(At,P,false))
+        {
+            P=(P-Origin)/Scale;
+            if (P.X>36. && P.X<3804. && P.Y>36. && P.Y<2118.)
+            {
+                const float Radius=30.f-10.f*Press;
+                for (int32 I=0; I<32; ++I)
+                {
+                    const float A=I*(UE_TWO_PI/32.f),B=(I+1)*(UE_TWO_PI/32.f);
+                    const float X=P.X+Radius*FMath::Cos(A), Y=P.Y+Radius*FMath::Sin(A);
+                    const float U=P.X+Radius*FMath::Cos(B), V=P.Y+Radius*FMath::Sin(B);
+                    Line(X,Y,U,V,10,0x001824,.69f);
+                    Line(X,Y,U,V,5,Press>.08f ? White : Aqua);
+                }
+            }
+        }
+        constexpr float Left=1440.f,Top=1780.f,Width=960.f;
+        Rect(Left+8,Top+10,Width,148,0x000811,.34f);
+        Rect(Left,Top,Width,148,0x0b1927,.94f);
+        Rect(Left,Top,8,148,Aqua);
+        Rect(Left+8,Top,Width-8,148,Aqua,.22f*Press);
+        Text(TEXT("SU7"),Left+38,Top+28,37,Aqua);
+        Text(Index<0 ? (Zh ? TEXT("对准开关") : TEXT("Look at a switch")) : Label,
+             Left+168,Top+25,41,White);
+        Text(Value,Left+Width-36,Top+25,40,Aqua,1.f,2);
+        const TCHAR* Guide=Pad
+            ? (Zh ? TEXT("右摇杆  环视     ← →  切换     R1  操作     ○  返回") : TEXT("Look   RS      Select   ← →      Use   R1      Close   ○"))
+            : (Zh ? TEXT("鼠标  环视     ← →  切换     E  操作     右键  返回") : TEXT("Look   Mouse      Select   ← →      Use   E      Close   RMB"));
+        Text(Guide,1920,Top+89,32,Fog,1.f,1);
+        for (int32 I=0;I<Count;++I)
+            Rect(Left+8+I*(Width-8)/Count,Top+144,(Width-8)/Count-4,4,I==Index ? Aqua : 0x395269);
+        return true;
+    }
+
     void DrawHint()
     {
         FString Say = Hero->GetInteractionHint();
@@ -295,7 +353,7 @@ struct FDetailHUD
             Say.RemoveFromStart(TEXT("F  ·  "));
             Say=FString(TEXT("△  ·  "))+Say;
         }
-        if (!Say.IsEmpty() && Clear > 0.f) Notice(Say, 1822, 36, Clear);
+        if (!DrawSU7Controls() && !Say.IsEmpty() && Clear > 0.f) Notice(Say, 1822, 36, Clear);
         if (Car && Clear>0.f)
         {
             const FString Pilot=Car->PilotHint(PalmText::Chinese());

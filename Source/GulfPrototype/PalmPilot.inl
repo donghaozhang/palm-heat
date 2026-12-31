@@ -9,7 +9,7 @@
 struct FPalmPilot
 {
     FPalmAutoDrive Path;
-    enum class EState : uint8 { Manual, Cruise, Hold, Arrived, TakeOver };
+    enum class EState : uint8 { Manual, Cruise, Hold, Arrived, TakeOver, RearCheck, Reverse };
     EState State=EState::Manual;
     int32 Mode=0;
     FVector Destination=FVector::ZeroVector;
@@ -17,7 +17,8 @@ struct FPalmPilot
     FVector Last=FVector::ZeroVector;
     float Before=0.f;
 
-    bool Active() const { return State==EState::Cruise || State==EState::Hold; }
+    bool Recovering() const { return State==EState::RearCheck || State==EState::Reverse; }
+    bool Active() const { return State==EState::Cruise || State==EState::Hold || Recovering(); }
     const TCHAR* RouteName(bool Chinese=false) const
     {
         switch (Mode)
@@ -35,6 +36,8 @@ struct FPalmPilot
         {
             case EState::Cruise: return Chinese ? TEXT("辅助驾驶") : TEXT("PILOT");
             case EState::Hold: return Chinese ? TEXT("等待通行") : TEXT("HOLD");
+            case EState::RearCheck: return Chinese ? TEXT("检查车后") : TEXT("REAR CHECK");
+            case EState::Reverse: return Chinese ? TEXT("倒车脱困") : TEXT("REVERSE");
             case EState::Arrived: return Chinese ? TEXT("已抵达") : TEXT("ARRIVED");
             case EState::TakeOver: return Chinese ? TEXT("请接管") : TEXT("TAKE OVER");
             default: return Chinese ? TEXT("手动驾驶") : TEXT("MANUAL");
@@ -46,7 +49,7 @@ struct FPalmPilot
         ShowUntil=V.GetWorld()->GetTimeSeconds()+4.;
         const FLinearColor Glow=To==EState::TakeOver ? FLinearColor(2.6f,.18f,.008f) :
             To==EState::Arrived ? FLinearColor(.03f,1.45f,.28f) :
-            To==EState::Hold ? FLinearColor(1.24f,.68f,.045f) :
+            (To==EState::Hold || Recovering()) ? FLinearColor(1.24f,.68f,.045f) :
             To==EState::Cruise ? FLinearColor(.008f,1.32f,2.7f) : FLinearColor::Black;
         PalmCalima::Indicator(V.Body,Glow);
         UE_LOG(LogTemp,Display,TEXT("PALM_PILOT id=%s state=%s cause=%s route=%s at=%.0f,%.0f kmh=%.1f travelled=%.2f s=%.2f"),
@@ -103,10 +106,12 @@ struct FPalmPilot
     }
     // A normal pursuit look-ahead expects a clear lane ahead. From a
     // parking space a clear side gap and a tighter first arc are needed.
+    double DepartAt=0.;
     bool bPullOut=false, bWaitingForGap=false;
     FVector2D LaneAlong=FVector2D::ZeroVector, Line=FVector2D::ZeroVector;
     void CheckKerb(const APalmVehicle& V)
     {
+        DepartAt=Travel;
         bPullOut=bWaitingForGap=false;
         if (V.GetSpeedKmh()>3.f) return;
         const auto View=Path.Preview();
@@ -166,7 +171,7 @@ struct FPalmPilot
         const FVector2D Nose=FVector2D(V.GetActorForwardVector()).GetSafeNormal();
         const double Lateral=FVector2D::CrossProduct(LaneAlong,To);
         const double Turn=FMath::RadiansToDegrees(FMath::Atan2(FVector2D::CrossProduct(LaneAlong,Nose),FVector2D::DotProduct(LaneAlong,Nose)));
-        if ((FMath::Abs(Lateral)<33. && FMath::Abs(Turn)<5.) || Travel>1850.)
+        if ((FMath::Abs(Lateral)<33. && FMath::Abs(Turn)<5.) || Travel-DepartAt>1850.)
         {
             bPullOut=false;
             UE_LOG(LogTemp,Display,TEXT("PALM_DEPART id=%s state=release cm=%.1f yaw=%.2f m=%.2f"),*V.ModelId,Lateral,Turn,Travel*.01);
@@ -177,15 +182,21 @@ struct FPalmPilot
         // Both the planner's brake and the normal front sweep remain in force.
         Command.Y=FMath::Min(Command.Y,(317.-Speed)*.006);
     }
+    void ResetPath()
+    {
+        Path=FPalmAutoDrive();
+        Path.bBold=false;
+        Path.bLights=Path.bManners=Path.bRoom=true;
+        Path.bRaces=false;
+    }
     void Engage(APalmVehicle& V)
     {
         Travel=Still=Time=NextReport=0.;
         Last=V.GetActorLocation();
         Before=V.GetBodyDamage();
-        Path=FPalmAutoDrive();
-        Path.bBold=false;
-        Path.bLights=Path.bManners=Path.bRoom=true;
-        Path.bRaces=false;
+        Blocker.Reset();
+        bTried=false;
+        ResetPath();
         if (!Eligible(V) || V.GetSignedSpeed() < -55.f || UPalmCrashFx::InAir(V))
             return Change(V,EState::TakeOver,TEXT("unavailable"));
         if (!Path.Begin(V) || !Select(V))
@@ -195,7 +206,7 @@ struct FPalmPilot
     }
     // A separate short-range sweep protects the corners when pulling out
     // from a kerb. The navigator sees farther down the curved lane.
-    static double Clearance(APalmVehicle& V,double Speed)
+    static double Clearance(APalmVehicle& V,double Speed,FHitResult& Hit)
     {
         FCollisionQueryParams Ignore(SCENE_QUERY_STAT(PalmPilotSweep),false,&V);
         Ignore.AddIgnoredActor(V.Driver.Get());
@@ -203,16 +214,127 @@ struct FPalmPilot
         const double Face=V.Dimensions.X*.5;
         const FVector Start=V.GetActorLocation()+Forward*(Face-21.);
         const FVector End=Start+Forward*FMath::Clamp(135.+Speed*.32+Speed*Speed/1200.,160.,2150.);
-        FHitResult Hit;
         const auto Slice=FCollisionShape::MakeBox(FVector(18.,V.Dimensions.Y*.47,30.));
         if (!V.GetWorld()->SweepSingleByChannel(Hit,Start,End,Forward.Rotation().Quaternion(),ECC_Pawn,Slice,Ignore)) return UE_BIG_NUMBER;
         return Hit.Distance;
+    }
+    // A queue or a pedestrian is not an invitation to reverse. Require the
+    // same physical obstruction directly under the stopped car's nose.
+    TWeakObjectPtr<AActor> Blocker;
+    double BlockedSince=0., CheckedAt=0., ClearSince=0., ReverseGoal=0.;
+    FVector BackFrom=FVector::ZeroVector, BackNose=FVector::ZeroVector;
+    bool bTried=false, bStopping=false;
+    static bool FixedObstacle(const FHitResult& Hit)
+    {
+        const AActor* Who=Hit.GetActor();
+        if (!IsValid(Who)) return false;
+        if (const auto* Other=Cast<APalmVehicle>(Who))
+            return !Other->IsInTraffic() && !Other->GetDriverCharacter() && !Other->IsBoarding() &&
+                   !Other->bPatrolUnit && Other->GetSpeedKmh()<.5f;
+        return !Who->IsA<APawn>() && Hit.GetComponent() &&
+               Hit.GetComponent()->GetCollisionObjectType()==ECC_WorldStatic;
+    }
+    bool TryRecovery(APalmVehicle& V,const FHitResult& Hit,bool Stopped)
+    {
+        AActor* Obstacle=Stopped && V.GetSpeedKmh()<.4f && Hit.bBlockingHit && Hit.Distance<90. &&
+            FixedObstacle(Hit) ? Hit.GetActor() : nullptr;
+        if (!Obstacle || Blocker.Get()!=Obstacle)
+        {
+            Blocker=Obstacle;
+            BlockedSince=Time;
+            return false;
+        }
+        const FVector P=V.GetActorLocation();
+        if (Time-BlockedSince<1.35 || (bTried && FVector::Dist2D(P,BackFrom)<2200.) ||
+            (Mode && FVector::Dist2D(P,Destination)<850.)) return false;
+        const int32 Lane=Path.RecoveryLane();
+        if (Lane==INDEX_NONE) return false;
+        const auto& L=PalmMapBeach::Lanes[Lane];
+        const FVector2D A(L.az*100.,L.ax*100.), B(L.bz*100.,L.bx*100.);
+        const FVector2D Along=(B-A).GetSafeNormal(), Here(P), Nose(V.GetActorForwardVector().GetSafeNormal2D());
+        const double Half=V.Dimensions.X*.5;
+        ReverseGoal=FMath::Clamp(V.Dimensions.X*1.25,485.,650.);
+        // Stay within the same block and road. Keep the rear axle out of
+        // the junction even when the space behind looks completely clear.
+        const FVector2D End=Here-Nose*(ReverseGoal+Half);
+        if (L.entry || L.exit || FVector2D::DotProduct(Along,Nose)<.94 ||
+            FVector2D::DotProduct(End-A,Along)<160. || FVector2D::DotProduct(B-Here,Along)<Half+100. ||
+            FMath::Abs(FVector2D::CrossProduct(Along,End-A))+V.Dimensions.Y*.5>L.kerbRoom*100.+30.) return false;
+        BackFrom=P;
+        BackNose=V.GetActorForwardVector().GetSafeNormal2D();
+        CheckedAt=ClearSince=Time;
+        bTried=true;
+        bStopping=false;
+        Blocker.Reset();
+        Change(V,EState::RearCheck,TEXT("obstruction"));
+        return true;
+    }
+    static double RearClearance(APalmVehicle& V)
+    {
+        FCollisionQueryParams Ignore(SCENE_QUERY_STAT(PalmPilotReverse),false,&V);
+        Ignore.AddIgnoredActor(V.Driver.Get());
+        const FVector Nose=V.GetActorForwardVector().GetSafeNormal2D();
+        const FVector Hull=V.Hull->GetScaledBoxExtent();
+        const FVector Tail=V.GetActorLocation()-Nose*(FMath::Max(Hull.X,V.Dimensions.X*.5)-16.);
+        // Cover both rear corners, including pedestrians outside the centre
+        // ray. Start on the bumper so an overlap means zero available room.
+        const auto Box=FCollisionShape::MakeBox(FVector(16.,FMath::Max(Hull.Y,V.Dimensions.Y*.5)+14.,Hull.Z));
+        FHitResult Hit;
+        if (!V.GetWorld()->SweepSingleByChannel(Hit,Tail,Tail-Nose*1100.,Nose.Rotation().Quaternion(),ECC_Pawn,Box,Ignore))
+            return 1100.;
+        return Hit.bStartPenetrating ? 0. : Hit.Distance;
+    }
+    // Only this state may request reverse torque. Brake to rest before
+    // changing direction, then rejoin from the actual position and heading.
+    void Recover(APalmVehicle& V)
+    {
+        const double Backed=FVector::DotProduct(BackFrom-V.GetActorLocation(),BackNose);
+        const double Remaining=ReverseGoal-Backed;
+        const double Speed=FMath::Max(0.,-double(V.GetSignedSpeed()));
+        const double StopRoom=Speed*.16+Speed*Speed/850.+6.;
+        const double Rear=RearClearance(V);
+        const bool Clear=Rear>FMath::Max(Remaining,StopRoom)+125.;
+        const bool OffLine=FVector::DotProduct(BackNose,V.GetActorForwardVector())<.993;
+        if (Remaining<=StopRoom || OffLine || Time-CheckedAt>=10.) bStopping=true;
+        if (bStopping && V.GetSpeedKmh()<.2f)
+        {
+            if (OffLine || Remaining>85.) return Change(V,EState::TakeOver,TEXT("reverse-limit"));
+            ResetPath();
+            if (!Path.Begin(V) || (Mode==4 && !Path.ToNavigationStop(Destination)))
+                return Change(V,EState::TakeOver,TEXT("resume-route"));
+            if (Mode && Mode!=4) Path.To(Destination);
+            CheckKerb(V);
+            Still=0.;
+            Change(V,EState::Cruise,TEXT("recovered"));
+        }
+        else if (!bStopping)
+        {
+            if (!Clear || FMath::Abs(V.Road.SteerAngle)>.025f)
+            {
+                ClearSince=Time;
+                if (State==EState::Reverse) Change(V,EState::RearCheck,TEXT("rear-brake"));
+                if (Time-CheckedAt>=6. && V.GetSpeedKmh()<.2f)
+                    return Change(V,EState::TakeOver,TEXT("rear-blocked"));
+            }
+            else if (State==EState::RearCheck && Time-ClearSince>=.45 && V.GetSpeedKmh()<.2f)
+                Change(V,EState::Reverse,TEXT("rear-clear"));
+        }
+        const bool Drive=State==EState::Reverse && !bStopping && Clear;
+        V.Steering=0.f;
+        V.Throttle=Drive ? float(FMath::Clamp((Speed-205.)*.007,-.50,0.)) : 0.f;
+        V.bBrake=!Drive;
+        if (Time>=NextReport || State==EState::Cruise)
+        {
+            UE_LOG(LogTemp,Display,TEXT("PALM_RECOVER id=%s s=%.2f backed_cm=%.1f rear_cm=%.1f v_cm_s=%.1f pedal=%.3f brake=%d damage=%.4f"),
+                *V.ModelId,Time,Backed,Rear,V.GetSignedSpeed(),V.Throttle,int32(V.bBrake),V.GetBodyDamage());
+            NextReport=Time+.20;
+        }
     }
     FPalmTripScreen Display;
     void Draw(APalmVehicle& V)
     {
         const FColor Signal=State==EState::TakeOver ? FColor(255,106,71) :
-            State==EState::Hold ? FColor(255,210,78) :
+            (State==EState::Hold || Recovering()) ? FColor(255,210,78) :
             State==EState::Arrived ? FColor(86,238,168) :
             Active() ? FColor(35,222,255) : FColor(204,216,229);
         const auto Trip=PalmMapBeachMM::Guidance(&V,false);
@@ -239,6 +361,7 @@ struct FPalmPilot
         Travel+=Dist;
         Last=Here;
         Time+=Dt;
+        if (Recovering()) return Recover(V);
         const double Speed=FMath::Max(0.,double(V.GetSignedSpeed()));
         Still=Speed<14. ? Still+Dt : 0.;
         bool Horn=false;
@@ -249,14 +372,16 @@ struct FPalmPilot
             return Change(V,EState::TakeOver,TEXT("blocked"));
         if (Mode && Path.IsThere(V))
             return Change(V,EState::Arrived,TEXT("stop"));
-        const double Gap=Clearance(V,Speed);
+        FHitResult Front;
+        const double Gap=Clearance(V,Speed,Front);
         const double Limit=FMath::Min(1490.,FMath::Sqrt(FMath::Max(0.,Gap-86.)*980.));
         const double Ask=FMath::Min(Command.Y,(Limit-Speed)*.006);
         const bool Hold=Speed<24. && Ask<=.025;
+        if (TryRecovery(V,Front,Hold)) return Recover(V);
         if (Hold && State==EState::Cruise) Change(V,EState::Hold,bGap ? TEXT("yield") : TEXT("traffic"));
         if (!Hold && State==EState::Hold) Change(V,EState::Cruise,TEXT("continue"));
         V.Steering=float(FMath::Clamp(Command.X,-1.,1.));
-        // No automatic reverse, handbrake turns or scripted nudges.
+        // A normal yield or stop must never turn braking into reverse.
         V.Throttle=float(FMath::Clamp(Ask,-FMath::Clamp((Speed-5.)/65.,0.,1.),.65));
         V.bBrake=Hold;
         if (Time>=NextReport)

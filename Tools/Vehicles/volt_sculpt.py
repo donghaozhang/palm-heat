@@ -65,8 +65,8 @@ class Fascia:
                       (46,50.3,46,61.3),(56.,50.5,56,67.1),
                       (68,52.61,68,71.1),(76,55.1,76,73.3),(79.,60.4,79,72.9),
                       (80.,64.8,80.,68.8)]
-                running=[(37.7,53.2),(49.,55.92),(63.,60.40),(73.,64.01),(78.05,65.73)]
-                lower=[(38.4,53.3),(45.,52.28),(55.,51.96),(64.,53.41)]
+                running=[(37.7,53.12),(46.,55.21),(56.,58.32),(67.,62.1),(78.04,65.91)]
+                lower=[(38.1,53.14),(44.,52.32),(51.,51.95),(57.6,52.42),(63.8,53.39)]
             else:
                 lamp=[(43.,60.4,43.,60.96),(48.,58.7,48.,63.4),
                       (56,57.,56,67.3),(65.,57.4,65.,70.3),(75.,56.87,75,72.),
@@ -241,6 +241,19 @@ class Fascia:
                       -3.32*np.exp(-((w-53.+q*7.2)/8.44)**2)-1.75*np.exp(-(w/34.)**2))
             else:
                 p[...,2]+=arch*(1.58*np.exp(-((w-74.)/12.4)**2)-1.36*np.exp(-((w-52.)/6.3)**2))
+            if t.su:
+                # A Hermite correction matches the tangent planes exactly
+                # where the one-piece aluminium bonnet meets the nose.
+                across=u/112.
+                dx=(t.deck(self.cut+.05,across)-t.deck(self.cut-.05,across))*10.
+                dy=(t.deck(self.cut,across+.0005)-t.deck(self.cut,across-.0005))*1000.
+                n=norm(np.cross(dx,dy))
+                span=corner-start
+                aim=-(n[...,0]*span[...,0]+n[...,1]*span[...,1])/np.maximum(.45,n[...,2])
+                width=abs(start[...,1])
+                current=span[...,2]+g*(drop*.31*.62+5.84*np.exp(-((width-74.)/14.7)**2)
+                      -3.32*np.exp(-((width-53.)/8.44)**2)-1.75*np.exp(-(width/34.)**2))
+                p[...,2]+=(aim-current)*q*(1.-q)**2*ramp(108.,92.,k)
         else:
             p[...,2]+=arch*(1.96 if t.su else 2.2)
         return p
@@ -336,6 +349,83 @@ class Fascia:
             t.tube(PIANO,[badge(-2.53,1.94),badge(-.56,1.94),badge(.09,1.86),
                           badge(.55,1.57),badge(.7,1.2)],.446,7,lod=1)
 
+    def matrix_lamp(self,s,running,lower):
+        # All stations are on the same curved aperture as the outer cover.
+        # The projector cups recede into the black carrier. Keep both the
+        # cut-off vanes and the domes under the transparent surface at 2.72.
+        t=self.t
+        def pane(u,z,depth):
+            return self.face(s*np.asarray(u),np.asarray(z),depth)
+        def band(path,y0,y1,depth,mat,lod=2):
+            u,z=path.T
+            p=pane(u,z+y0,depth)
+            q=pane(u,z+y1,depth)
+            t.strip(mat,p,q,np.repeat(pane(u,z+y0,depth+.06)-p,2,axis=0),lod=lod,reduce=(2,1))
+        keel=trace(running,8)
+        lower_edge=trace(lower,6)
+        # A planar luminous core with machined, non-emissive returns.
+        # The tip and the far end roll off independently, keeping the
+        # chamfered cap visible through the smoked cover in side views.
+        u=keel[:,0]
+        h=.55+.22*ramp(38.,57.,u)-.47*ramp(73.,78.,u)
+        band(keel,-h-.31,h+.38,1.76,GRAPHITE)
+        band(keel,-h-.18,h+.19,2.06,BRIGHT)
+        band(keel,-h,h,2.29,DRL)
+        band(keel,h*.66,h*.92,2.33,LIGHT,1)
+        r=.17+.26*ramp(38.,52.,lower_edge[:,0])
+        band(lower_edge,-r-.23,r+.12,1.78,METAL)
+        band(lower_edge,-r,r,2.11,DRL)
+        # Fine diagonal cooling vanes in the shallow inner reflector.
+        for j in range(8):
+            x=45.7+j*1.1
+            z=np.interp(x,lower_edge[:,0],lower_edge[:,1])+.69
+            b=np.interp(x,u,keel[:,1])-1.16
+            band(np.array([[x,z],[x+1.18,b]]),-.14,.14,1.46,ALLOY,0)
+        # Each module has a cast rim, four internal reflector facets, a
+        # shadow gap and a small convex lens. The cuts follow the light bar.
+        box=np.array([[-1.,-.5],[-.71,-1.],[.72,-1.],[1.,-.51],
+                      [1.,.56],[.66,1.],[-.66,1.],[-1.,.57],[-1.,-.5]])
+        for upper,row in (
+            (True,[(53.8,60.87,3.19,1.78),(61.23,63.73,3.22,2.04),
+                   (68.26,66.25,2.84,1.89),(74.09,68.19,2.28,1.53)]),
+            (False,[(58.48,55.74,2.55,1.47),(64.86,57.16,2.98,1.9),
+                    (71.52,59.28,2.72,1.98),(76.12,61.18,1.26,1.46)])):
+            def rim(f,depth):
+                du=width*f*box[:,0]
+                return pane(cx+du,cz+.32*du+height*f*box[:,1],depth)
+            for cx,cz,width,height in row:
+                normal=norm(pane(cx,cz,1.4)-pane(cx,cz,1.))
+                shoulder=rim(1.,1.79)
+                t.strip(GRAPHITE,rim(1.06,1.01),shoulder,normal,lod=1)
+                lip=rim(.87,1.84)
+                t.strip(ALLOY if upper else METAL,shoulder,lip,normal,lod=1)
+                bowl=rim(.62,1.13)
+                t.strip(PIANO,lip,bowl,normal,lod=1)
+                t.strip(BRIGHT,lip[:4],bowl[:4],normal,lod=1)
+                glass=rim(.58,1.6)
+                t.strip(METAL,bowl,glass,normal,lod=1)
+                front=rim(.39,1.97)
+                t.strip(PIANO,glass,front,normal,lod=1)
+                t.panel(ALLOY,front[:-1],normal,lod=1)
+                # Tiny illuminated cut-off and a secondary specular edge.
+                for side,mat in [(-1.,LIGHT),(1.,BRIGHT)]:
+                    dx=np.array([-.46,-.33,.31,.44])*width
+                    line=cz+.32*dx+side*height*np.array([.04,.24,.24,.04])
+                    band(np.column_stack([cx+dx,line]),-.122,.122,2.11,mat,0)
+        # Two stepped glints inside the outboard return, and a satin
+        # carrier that turns around the first pair of lenses.
+        for k in (0.,.45):
+            edge=trace([(77.8+k,60.2+k),(78.18+k,63.),(78.17+k,67.),(77.4+k,70.28)],3)
+            v=edge[:,1]
+            a=pane(edge[:,0],v,1.54)
+            b=pane(edge[:,0]+.23,v,1.86)
+            t.strip(METAL if k else ALLOY,a,b,np.repeat(b-a,2,axis=0),lod=1)
+        chin=trace([(58.,52.93),(66.,54.21),(71.7,55.81),(75.,57.19)],5)
+        band(chin,-.117,.11,1.79,ALLOY,1)
+        arch=trace([(47.,60.51),(54.,64.98),(62.,67.96),(71.,70.46),(77.,71.74)],5)
+        band(arch,-.24,.15,1.62,ALLOY,1)
+        band(arch,-.57,-.29,1.53,GRAPHITE,1)
+
     def front_lamps(self):
         t=self.t
         for s in (-1.,1.):
@@ -352,50 +442,37 @@ class Fascia:
                 inner=self.face(u,z,-.26)
                 t.strip(GRAPHITE,inner,outer,-Z if j==0 else Z)
                 t.strip(PIANO,outer,self.face(u,z,2.46),-Z if j==0 else Z)
-                t.tube(GRAPHITE,self.face(u,z,2.34),.38,6)
+                t.tube(GRAPHITE,self.face(u,z,2.34),.28 if t.su else .38,4 if t.su else 6)
             for at in (0,-1):
                 ends=rim[at].reshape(2,2)
                 u,z=ends.T
                 t.strip(PIANO,self.face(u,z,.78),self.face(u,z,2.45),X*(-1 if at==0 else 1))
                 t.rod(GRAPHITE,*self.face(u,z,2.25),.39,6)
+            if t.su:
+                self.matrix_lamp(s,running,lower)
+                self.patch(WINDOW,lens,2.72,n=6,lod=1)
+                continue
             for ln in (p[:,0],p[:,-1]):t.tube(BLACK,ln,.56,6)
             for i in (.13,.87):
                 ln=lerp(lens[:,:2],lens[:,2:],i)
-                self.flash(METAL if t.su else ALLOY,ln,1.12,.16,n=6,lod=1)
+                self.flash(ALLOY,ln,1.12,.16,n=6,lod=1)
             # Recessed projectors above and below the running light.
-            for u,z,r in ([(56.,61.4,2.83),(65.,65.35,2.61),(73.,67.3,2.08),
-                           (69.7,58.6,1.82),(75.,60.8,1.67)] if t.su else
-                          [(69.,64.9,2.47),(76.,66.7,2.06)]):
+            for u,z,r in [(69.,64.9,2.47),(76.,66.7,2.06)]:
                 n=norm(self.face(u*s,z,2.)-self.face(u*s,z,1.))
                 a=norm(np.cross(Z,n));b=norm(np.cross(n,a))
                 c=self.face(u*s,z,1.2)
-                t.rod(METAL if t.su else ALLOY,c-n*.72,c+n*.15,r,14,lod=1)
+                t.rod(ALLOY,c-n*.72,c+n*.15,r,14,lod=1)
                 t.rod(GRAPHITE,c+n*.16,c+n*.29,r*.82,14,lod=1)
-                t.ellipsoid(METAL if t.su else ALLOY,c+n*.31,(r*.58,r*.49,.37),frame=(a,b,n),n=10,h=5,lod=1)
-                t.rod(LIGHT,c+n*.65,c+n*.71,r*(.175 if t.su else .096),8,lod=1)
-            if not t.su:
-                self.flash(GRAPHITE,np.array([(49.,61.),(57.,62.3),(65.,64.)])*[s,1],1.54,1.,n=4,lod=1)
-                self.flash(METAL,np.array([(48.,61.2),(57.,62.65),(64.,64.25)])*[s,1],1.95,.27,n=5,lod=1)
-                for u in np.arange(54.,62.,1.33):
-                    self.flash(ALLOY,np.array([(u,59.9+(u-54.)*.144),(u-.31,61.1+(u-54.)*.16)])*[s,1],1.6,.29,n=3,lod=0)
-            for p,r in ((running,.945 if t.su else .47),(lower,.532 if t.su else .86)):
-                self.flash(DRL if t.su or p is running else LIGHT,np.array(p)*[s,1],1.67,r,n=6)
-            if t.su:
-                self.flash(LIGHT,np.array([(43.,53.3),(50.,52.4),(55.,52.2),(61.4,53.5)])*[s,1],1.89,.606,n=4,lod=1)
-                for u,z in ((64.,56.8),(70.,58.5),(74.25,60.1),(65.,65.),(70.3,66.44),(74.31,68.)):
-                    # Paired chips within a metallic U-shaped projector.
-                    self.flash(METAL,np.array([(u-1.6,z+1.2),(u-1.7,z-.96),(u+.8,z-1.15),(u+.92,z+1.42)])*[s,1],2.14,.286,n=3,lod=1)
-                    self.flash(LIGHT,np.array([(u-1.42,z-.71),(u-1.37,z+1.11)])*[s,1],2.38,.344,n=3,lod=1)
-            else:
-                self.flash(SIGNAL,np.array([(81.4,68.3),(84.,71.6)])*[s,1],1.2,.43,lod=1)
-            if t.su:
-                # A separate fine-cut pick-up on the outboard glass and
-                # a darker eyebrow under the painted wing.
-                self.flash(ALLOY,np.array([(54.,64.5),(64.,68.81),(71.,70.8),
-                       (76.,71.94),(78.,71.82)])*[s,1],1.81,.284,n=4,lod=1)
-                self.flash(GRAPHITE,np.array([(76.,57.14),(78.,61.9),(78.81,66.1)])*[s,1],1.81,.415,n=4,lod=1)
-            # One clear cover over the reflectors and die-cast light blades.
-            self.patch(WINDOW,lens,2.72 if t.su else 2.28,n=6,lod=1)
+                t.ellipsoid(ALLOY,c+n*.31,(r*.58,r*.49,.37),frame=(a,b,n),n=10,h=5,lod=1)
+                t.rod(LIGHT,c+n*.65,c+n*.71,r*.096,8,lod=1)
+            self.flash(GRAPHITE,np.array([(49.,61.),(57.,62.3),(65.,64.)])*[s,1],1.54,1.,n=4,lod=1)
+            self.flash(METAL,np.array([(48.,61.2),(57.,62.65),(64.,64.25)])*[s,1],1.95,.27,n=5,lod=1)
+            for u in np.arange(54.,62.,1.33):
+                self.flash(ALLOY,np.array([(u,59.9+(u-54.)*.144),(u-.31,61.1+(u-54.)*.16)])*[s,1],1.6,.29,n=3,lod=0)
+            for p,r in ((running,.47),(lower,.86)):
+                self.flash(DRL if p is running else LIGHT,np.array(p)*[s,1],1.67,r,n=6)
+            self.flash(SIGNAL,np.array([(81.4,68.3),(84.,71.6)])*[s,1],1.2,.43,lod=1)
+            self.patch(WINDOW,lens,2.28,n=6,lod=1)
         self.lamps=False
         if not t.su:
             # A single, shallow moustache following the upper bumper fold.

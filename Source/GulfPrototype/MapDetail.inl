@@ -364,10 +364,19 @@ void DrawMap()
     Tri(Compass+North*26.,Compass-East*12.,Compass+East*12.,Nav::Pin);
     if (Trip.Road && !StoryMap)
     {
-        const FString Title=Trip.bArrived ? (bChinese ? TEXT("已抵达") : TEXT("Arrived")) : Trip.Instruction ? Trip.Instruction : Trip.Road;
-        const float Wide=FMath::Min(562.f,Words(Title,0,0,32,0,1.f).GetTextSize(1.f).X/Scale+94.f);
-        Capsule(120,1605,Wide,68,Nav::Sign);
-        if (Trip.Turn && !Trip.bArrived)
+        // The kerb can be across the street from the destination. Keep
+        // the last walking instruction visible until the player steps out.
+        const FString Title=Trip.Instruction && *Trip.Instruction ? Trip.Instruction :
+            Trip.bArrived ? (bChinese ? TEXT("已抵达") : TEXT("Arrived")) : Trip.Road;
+        const float TextWidth=Words(Title,0,0,32,0,1.f).GetTextSize(1.f).X/Scale;
+        const float CaptionHeight=32.f*FMath::Min(1.f,462.f/FMath::Max(1.f,TextWidth));
+        Capsule(120,1605,FMath::Min(562.f,TextWidth+94.f),68,Nav::Sign);
+        if (Trip.bArrived)
+        {
+            Line(141,1638,153,1650,7,0xffffff);
+            Line(153,1650,176,1625,7,0xffffff);
+        }
+        else if (Trip.Turn)
         {
             const int D=Trip.Turn==1 ? 1 : -1;
             Line(158-D*10,1654,158-D*10,1628,6,0xffffff);
@@ -390,7 +399,7 @@ void DrawMap()
             Line(158,1624,144,1639,6,0xffffff);
             Line(158,1624,172,1639,6,0xffffff);
         }
-        Text(Title,194,1622,32,0xffffff);
+        Text(Title,194,1638-CaptionHeight*.5f,CaptionHeight,0xffffff);
     }
     // True transverse ground scale at the location of the vehicle.
     const int ScaleMetres=Zoom>9. ? 5 : 20;

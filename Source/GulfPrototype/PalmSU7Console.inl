@@ -15,13 +15,13 @@ struct FPalmSU7Console
     };
     static const FSwitch& Key(int32 Index)
     {
-        // The tablet is canted toward the driver. The three physical keys
-        // sit on the rail below it. The steering hub is at 47,-40,89.5.
+        // Use the VENTS soft key, above the wrist when steering.
+        // Other switches sit on the rail or the steering hub.
         static const FSwitch Keys[] = {
             { {58.8, -1.5, 92.9}, TEXT("Display"), TEXT("中控屏"), 7.2 },
             { {55.5, 10.2, 80.0}, TEXT("Cabin light"), TEXT("氛围灯"), 4.4 },
-            { {55.5, -7.3, 80.0}, TEXT("Vent fan"), TEXT("空调风量"), 4.4 },
-            { {53.8,  0.0, 80.0}, TEXT("Soundscape"), TEXT("车载音景"), 3.4 },
+            { {58.5,  4.1, 83.8}, TEXT("Vent fan"), TEXT("空调风量"), 3.1 },
+            { {58.1, 12.8, 85.2}, TEXT("Soundscape"), TEXT("车载音景"), 3.0 },
             { {43.5,-40.0, 90.0}, TEXT("Horn"), TEXT("喇叭"), 7.5 },
             { {44.8,-51.0, 90.1}, TEXT("Pilot"), TEXT("辅助驾驶"), 5.8 },
             { {57.6, 12.0, 93.3}, TEXT("Navigation"), TEXT("目的地"), 5.5 }

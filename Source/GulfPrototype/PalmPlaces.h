@@ -20,6 +20,7 @@ namespace PalmPlaces
         TArray<FVector2D> DriveLine = {};
         FVector Parking = FVector::ZeroVector;
         int32 DriveMetres = INDEX_NONE;
+        bool bOfferWalk = false; // confirm walks, the separate pilot button still drives
         FVector2D Approach() const
         {
             FVector2D Point(At);

@@ -233,7 +233,7 @@ void AGulfHUD::DrawHUD()
                     {TEXT("△"),TEXT("Get into a car, talk, buy")},
                     {TEXT("L2 / R2"),TEXT("Aim / fire, or punch")},
                     {TEXT("L1 / R1"),Zh?TEXT("切换武器或商品"):TEXT("Cycle weapon or item")},
-                    {TEXT("□"),Zh?TEXT("装填"):TEXT("Reload")},
+                    {TEXT("□"),Zh?TEXT("装填 / 店内选豆橛子"):TEXT("Reload / vine in shop")},
                     {Zh?TEXT("左 / 右"):TEXT("Left / Right"),Zh?TEXT("视角 / 购买"):TEXT("View / purchase")},
                     {Zh?TEXT("下"):TEXT("Down"),Zh?TEXT("收起武器"):TEXT("Holster")},
                     {TEXT("L2 + L1 / R1"),Zh?TEXT("豆橛子 / 手榴弹"):TEXT("Vine / grenade")},
@@ -245,12 +245,12 @@ void AGulfHUD::DrawHUD()
                     {TEXT("R2 / L2"),TEXT("Gas / brake, reverse")},
                     {TEXT("× / ○"),Zh?TEXT("手刹 / 喇叭"):TEXT("Handbrake / horn")},
                     {TEXT("□ / L1"),TEXT("View / look back")},
-                    {TEXT("△ / R1"),Zh?TEXT("下车 / 扔手榴弹"):TEXT("Exit / grenade")},
+                    {TEXT("△ / R1"),Zh?TEXT("下车 / SU7 车内操作"):TEXT("Exit / SU7 console")},
                     {Zh?TEXT("下 / 右"):TEXT("Down / Right"),Zh?TEXT("辅助驾驶 / 预设路线"):TEXT("Pilot / preset route")},
                     {Zh?TEXT("导航"):TEXT("NAVIGATION"),nullptr},
                     {Zh?TEXT("触摸板 / 上"):TEXT("Touchpad / Up"),Zh?TEXT("打开地图"):TEXT("Open map")},
-                    {Zh?TEXT("左摇杆"):TEXT("Left stick"),Zh?TEXT("移动选点"):TEXT("Move cursor")},
-                    {Zh?TEXT("十字键"):TEXT("D-pad"),Zh?TEXT("微调选点"):TEXT("Fine adjustment")},
+                    {Zh?TEXT("左摇杆"):TEXT("Left stick"),Zh?TEXT("选点  ·  □ 收藏地名"):TEXT("Cursor / □ Save")},
+                    {TEXT("R1 / L1"),Zh?TEXT("常用地点 / 辅助前往"):TEXT("Places / Pilot")},
                     {TEXT("× / △ / ○"),Zh?TEXT("开始导航 / 清除 / 返回"):TEXT("Navigate / clear / back")}
                 };
                 Column(Foot,X);

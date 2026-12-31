@@ -63,6 +63,7 @@
 #include "PalmCalimaLift.inl"
 #include "PalmSolanoRail.inl"
 #include "PalmPilot.inl"
+#include "PalmSU7Console.inl"
 
 namespace
 {
@@ -1512,6 +1513,7 @@ void APalmVehicle::Tick(float Dt)
     const PalmTurns::FWork Work;
     Super::Tick(Dt);
     FPalmDriveCamPort::Tick(*this, Dt);
+    if (CabinPanel && (!Driver || IsBoarding() || !IsPlayerControlled())) ResetConsole();
     if (IsBoarding() && FPalmRide::Calm(*this, Dt))
     {
         UPalmCarWreck::Before(*this);

@@ -31,14 +31,18 @@ def maps(t):
     tyre=np.clip(219+grain*8,145,249)
     marks=(np.abs((y+.72*abs(x%64-32))%31-15)<1.87)
     tyre*=np.where(marks,.79,1.)
-    brushed=np.clip(231+rng.normal(0.,6.,(256,1))+grain*1.25,193,255)
+    # Long shallow rolling striations, broken up across the sheet. Bands
+    # and pores use distinct scales so that a grazing sun picks up the
+    # grain without turning distant panels into noisy horizontal stripes.
+    streak=rng.normal(0.,5.8,(256,1))
+    brushed=np.clip(232+streak+.45*np.roll(streak,1,axis=0)+grain*.91,192,255)
     def flat(a):return np.repeat(a.astype(np.uint8)[:,:,None],3,axis=2)
     def normals(a,k):
         sy,sx=np.gradient(a/255.)
         n=np.stack([-sx*k,sy*k,np.ones_like(sy)],axis=-1)
         return np.uint8(np.rint((1.+n/np.linalg.norm(n,axis=-1,keepdims=True))*127.5))
     return [display(t,False),display(t,True),np.full((8,8,3),255,np.uint8),flat(hide),flat(cloth),flat(tyre),
-            normals(hide,.99),normals(cloth,1.26),normals(tyre,1.02),normals(brushed,.58)]
+            normals(hide,.99),normals(cloth,1.26),normals(tyre,1.02),normals(brushed,.93)]
 
 def finishes(t):
     # RGB is in linear space. Slot 28 is never baked into the screen bitmap.
@@ -46,31 +50,31 @@ def finishes(t):
     def finish(c,r=.46,m=0.,img=2,n=255,glow=(0.,0.,0.)):
         return (img,n,tuple(c)+(m,r)+tuple(glow))
     return {
-        0:finish((.026,.030,.037),.48,.0,3,6),
+        0:finish((.020,.022,.028),.47,.0,3,6),
         1:finish((.076,.136,.158),.076,.4),
-        2:finish((.215,.248,.277),.27,.83,2,9),
+        2:finish((.232,.263,.302),.276,.75,2,9),
         3:finish(p,.48,.03,3,6),
         4:finish((.037,.038,.044),.79,.0,4,7),
         5:finish((.024,.025,.028) if t.truck else (.034,.035,.039),.687,0.,5,8),
-        6:finish((.776,.791,.805),.258 if t.su else .165,.78 if t.su else .95),
-        7:finish((.023,.026,.031) if t.truck else (.033,.036,.042),.473 if t.truck else .347,.125 if t.truck else .42),
+        6:finish((.723,.76,.798),.232 if t.su else .205,.74 if t.su else .92),
+        7:finish((.031,.038,.046) if t.truck else (.032,.035,.042),.418 if t.truck else .356,.21 if t.truck else .34),
         8:finish(tuple(q*.96 for q in p),.53,.0,4,7),
         9:finish((.98,.98,.98),.29,0.,0,255,(.008,.014,.024)),
         10:finish((.006,.007,.011),.203,.38),
-        11:finish(t.color,.207 if t.truck else .192,.924 if t.truck else .41 if t.su else .28,2,9 if t.truck else 255),
+        11:finish(t.color,.282 if t.truck else .182,.887 if t.truck else .476 if t.su else .29,2,9 if t.truck else 255),
         12:finish((.62,.73,.875),.22,.64,glow=(.124,.17,.29)),
-        13:finish((.119,.0009,.002) if t.truck else (.185,.0009,.003),.21,.35,glow=(.016 if t.truck else .062,.00047,.0003)),
-        14:finish((.54,.70,.86),.19,.22,glow=(.445,.571,.72)),
+        13:finish((.119,.0009,.002) if t.truck else (.193,.0011,.004),.224,.34,glow=(.014 if t.truck else .101,.00047,.0003)),
+        14:finish((.54,.70,.86),.19,.22,glow=(.695,.844,1.04) if t.su else (.495,.63,.811)),
         15:finish((.60,.133,.007),.19,.24,glow=(.36,.075,.0)),
         16:finish((.86,.025,.007) if not t.truck else (.18,.19,.23),.3,.41),
         17:finish((.16,.166,.17),.365,.68,2,9),
         18:finish((.004,.005,.006),.645),
         19:finish(t.luminous,.39,.12,glow=tuple(v*.32 for v in t.luminous)),
         20:finish((.89,.95,.99),.31,.0,1,255,(.007,.012,.02)),
-        21:finish((.073,.079,.089) if t.truck else ((.178,.185,.211) if t.su else (.089,.097,.112)),.297,.74),
+        21:finish((.061,.074,.088) if t.truck else ((.153,.169,.19) if t.su else (.121,.139,.156)),.315,.635),
         22:finish((.007,.015,.019),.063),
         # Diffuse surfaces stay legible inside a shaded cabin, unlike chrome.
-        23:finish((.78,.795,.817) if t.truck else (.515,.505,.477) if t.su else (.729,.711,.672),
+        23:finish((.678,.714,.746) if t.truck else (.38,.395,.405) if t.su else (.681,.68,.671),
                   .402 if t.truck else .47 if t.su else .289,
                   .0 if t.truck else .12 if t.su else .031,2 if t.truck or t.su else 3,255 if t.truck or t.su else 6),
         24:finish((.69,.732,.735),.35,.12,glow=(.027,.033,.04)),

@@ -32,6 +32,7 @@ bool FPalmArmory::Draw(AGulfHUD& Hud, AGulfCharacter& Hero, float W, float H)
     const double Now = Hero.GetWorld()->GetTimeSeconds();
     const float S = FMath::Min(W / 1430.f, H / 935.f);
     const int32 Current = Hero.ShopRow;
+    const bool Pad=PC && PC->UsesPad();
     if (Current == INDEX_NONE && PC && PC->ShowsOverlay() && !Hero.IsWeaponWheelOpen()
         && Hero.CanHoldWheel() && Shop->Exhibit && Shop->Exhibit->InReach(Hero.GetActorLocation())
         && !Shop->Exhibit->Busy() && (Shop->Exhibit->CanDrive() || HasBean(Hero.OwnedArms)))
@@ -161,11 +162,13 @@ bool FPalmArmory::Draw(AGulfHUD& Hud, AGulfCharacter& Hero, float W, float H)
     Reticle(48,55,23);
     Print(Brand,90,25,1.47f,White);
     const bool AnnexPage=Current>=Annex;
-    Print(AnnexPage ? (Zh?TEXT("02    /    侧墙展柜     7  8  9  0  -  J"):TEXT("02    /    SIDE RACK     7  8  9  0  -  J")) :
+    if (Pad)
+        Print(Zh?TEXT("L1 / R1  浏览货架     □  豆橛子"):TEXT("L1 / R1  Browse     □  Yardlong"),92,73,.8f,Muted);
+    else Print(AnnexPage ? (Zh?TEXT("02    /    侧墙展柜     7  8  9  0  -  J"):TEXT("02    /    SIDE RACK     7  8  9  0  -  J")) :
         (Zh?TEXT("01    /    主柜     按 7 看侧墙展柜"):TEXT("01    /    MAIN RACK    7  FOR MORE")),92,73,.8f,Muted);
     Print(FString::Printf(TEXT("$%d"), Hero.Cash),430,32,1.52f,Mint,true);
     Block(22,117,462,1,TideInk(0x3f5356));
-    Print(Zh ? TEXT("键位") : TEXT("KEY"),48,131,.78f,Muted,true);
+    Print(Pad ? TEXT("#") : Zh ? TEXT("键位") : TEXT("KEY"),48,131,.78f,Muted,true);
     Print(Zh ? TEXT("装备") : TEXT("INVENTORY"),91,131,.78f,Muted);
     Print(Zh ? TEXT("现有") : TEXT("HELD"),319,131,.78f,Muted,true);
     Print(Zh ? TEXT("售价") : TEXT("COST"),443,131,.78f,Muted,true);
@@ -186,7 +189,8 @@ bool FPalmArmory::Draw(AGulfHUD& Hud, AGulfCharacter& Hero, float W, float H)
         else if (I & 1) Block(16,Top,474,44,TideInk(0x20302e,.42f));
         Block(32,Top+7,32,30,bHere ? Mint : TideInk(0x314143));
         const FLinearColor KeyColor = bHere ? Black : White;
-        if (I == Bean)
+        if (Pad) Print(I==Bean ? FString(TEXT("□")) : FString::FromInt(I+1),48,Top+8,.92f,KeyColor,true);
+        else if (I == Bean)
         {
             // Match the stitched key on the bag. Passing a lone N through
             // the label dictionary gives the Chinese compass direction.
@@ -230,13 +234,16 @@ bool FPalmArmory::Draw(AGulfHUD& Hud, AGulfCharacter& Hero, float W, float H)
         static_assert(UE_ARRAY_COUNT(NotesZh)==Rows-Annex && UE_ARRAY_COUNT(NotesEn)==Rows-Annex);
         Block(23,466,461,107,TideInk(0x142c30));
         Print(Zh?NotesZh[Current-Annex]:NotesEn[Current-Annex],37,480,.93f,White);
-        Print(Zh?TEXT("按 1 返回主柜    G 手雷    Z 护甲    N 豆橛子"):TEXT("1  MAIN    G  GRENADES    Z  VEST    N  YARDLONG"),37,529,.78f,Muted);
+        if (Pad) Print(Zh?TEXT("□  豆橛子     L2 + R1  手雷"):TEXT("□  Yardlong     L2 + R1  Grenades"),37,529,.78f,Muted);
+        else Print(Zh?TEXT("按 1 返回主柜    G 手雷    Z 护甲    N 豆橛子"):TEXT("1  MAIN    G  GRENADES    Z  VEST    N  YARDLONG"),37,529,.78f,Muted);
     }
     const FQuote Bill = Quote(Current, Hero.OwnedArms, Till.Count(Current), Hero.Cash);
     const bool NewGun = IsGun(Current) && !Owned(Hero.OwnedArms, Current);
     const TCHAR* Unit = Current == Vest ? (Zh ? TEXT("护甲") : TEXT("armor"))
         : Current == Grenade ? (Zh ? TEXT("手雷") : TEXT("grenade")) : (Zh ? TEXT("备用弹药") : TEXT("reserve"));
-    const FString Detail = Current==Blade ? FString(Zh?TEXT("近战   ·   左键挥击   ·   J 取用"):TEXT("Melee    /    LMB slash    /    J draw"))
+    const FString Detail = Pad && Current==Bean ? FString(Zh?TEXT("近战   ·   不耗弹药   ·   R2 挥击"):TEXT("Reusable    /    R2 to swing"))
+        : Pad && Current==Blade ? FString(Zh?TEXT("近战   ·   R2 挥刀"):TEXT("Melee    /    R2 to slash"))
+        : Current==Blade ? FString(Zh?TEXT("近战   ·   左键挥击   ·   J 取用"):TEXT("Melee    /    LMB slash    /    J draw"))
         : Current==Bean ? FString(Zh ? TEXT("近战   ·   不耗弹药   ·   N 取用") : TEXT("Melee   /   Reusable   /   N to draw"))
         : NewGun
         ? FString::Printf(TEXT("%s  %d + %d"), Zh ? TEXT("新枪含弹药") : TEXT("New weapon incl."), Bill.Loaded, Bill.Added)
@@ -246,15 +253,18 @@ bool FPalmArmory::Draw(AGulfHUD& Hud, AGulfCharacter& Hero, float W, float H)
     Block(22,649,462,1,TideInk(0x3f5356));
     const FString Buy = IsHand(Current) && Owned(Hero.OwnedArms,Current) ? FString(Zh ? TEXT("已拥有") : TEXT("OWNED"))
         : Bill.Deal == EDeal::Full ? FString(Zh ? TEXT("已满") : TEXT("FULL"))
-        : FString::Printf(TEXT("E   %s  $%d"), Zh ? TEXT("购买") : TEXT("BUY"), Bill.Dollars);
+        : FString::Printf(TEXT("%s   %s  $%d"), Pad?TEXT("→"):TEXT("E"), Zh ? TEXT("购买") : TEXT("BUY"), Bill.Dollars);
     Block(23,674,199,54,Bill.Accepted() ? Pop : TideInk(0x364842));
     Print(Buy,122,686,1.04f,Bill.Accepted() ? Black : White,true);
     const bool CanEquip = Owned(Hero.OwnedArms,Current) || (Current == Grenade && Hero.Grenades);
-    Print(CanEquip ? (Zh ? TEXT("F   装备并退出") : TEXT("F   EQUIP & EXIT")) : (Zh ? TEXT("F   离开") : TEXT("F   EXIT")), 351,685,1.11f,White,true);
+    if (Pad) Print(CanEquip ? (Zh ? TEXT("△   装备并退出") : TEXT("△   EQUIP & EXIT")) : (Zh ? TEXT("△   离开") : TEXT("△   EXIT")),351,685,1.05f,White,true);
+    else Print(CanEquip ? (Zh ? TEXT("F   装备并退出") : TEXT("F   EQUIP & EXIT")) : (Zh ? TEXT("F   离开") : TEXT("F   EXIT")), 351,685,1.11f,White,true);
     const TCHAR* Practice = Shop->Exhibit
         ? (Zh ? TEXT("店外试打     红沙袋和 07 号坦克     Q  离开") : TEXT("BAG + MANTIS 07 OUTSIDE     Q  EXIT"))
         : (Zh ? TEXT("店外红沙袋试打     左键  挥打     Q  离开") : TEXT("RED BAG OUTSIDE    LMB  SWING    Q  EXIT"));
-    Print(Current==Grenade ? (Zh?TEXT("G 快投    Tab 选手雷    右键预览轨迹    Q 离开"):TEXT("G  QUICK THROW    TAB  SELECT    RMB  PREVIEW"))
+    if (Pad)
+        Print(Zh?TEXT("十字键右  购买     十字键下  直接离开"):TEXT("D-pad right   Buy      Down   Leave"),27,755,.86f,Muted);
+    else Print(Current==Grenade ? (Zh?TEXT("G 快投    Tab 选手雷    右键预览轨迹    Q 离开"):TEXT("G  QUICK THROW    TAB  SELECT    RMB  PREVIEW"))
         : Current==Bean ? Practice
         : (Zh ? TEXT("滚轮或键位选择     Q  离开     已有枪械只补弹") : TEXT("SCROLL OR KEYS    Q  EXIT    OWNED GUNS REFILL")),27,755,.86f,Muted);
     return true;

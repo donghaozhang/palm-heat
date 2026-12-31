@@ -438,6 +438,38 @@ bool FPalmAutoDrive::NavigationRoute(const APawn& Pawn, FVector2D Target, bool b
     return false;
 }
 
+bool FPalmAutoDrive::PreferWalk(const APalmVehicle& Car, FVector2D Target, const FVector& Stop, int32 DriveMetres)
+{
+    const FVector2D P(Car.GetActorLocation()), Pin(Stop);
+    const double Direct = FVector2D::Distance(P, Target);
+    const double LastLeg = FVector2D::Distance(Pin, Target);
+    // Keep a precise kerb click, even on the opposite carriageway. Use
+    // the same extra-walking penalty as the two-kerb driving comparison.
+    if (DriveMetres <= 60 || LastLeg <= 1. || Car.GetSpeedKmh() >= .4f ||
+        DriveMetres * 100. <= 6000. + 5. * FMath::Max(0., Direct - LastLeg)) return false;
+
+    FPalmAutoDrive Origin;
+    if (!Origin.Begin(Car)) return false;
+    const int32 Lane = Origin.Of[0];
+    const auto& L = PalmMapBeach::Lanes[Lane];
+    const FStreet S = StreetOf(Lane);
+    const double Side = FVector2D::CrossProduct(S.On, P - S.A);
+    FVector2D Parked, Check;
+    // A car waiting at a light or angled across a live lane isn't parked.
+    if (Side < FMath::Max(260., L.width * 52.) || Side > L.kerbRoom * 100. ||
+        FVector2D::DotProduct(FVector2D(Car.GetActorForwardVector()).GetSafeNormal(), S.On) < .96 ||
+        !NavigationKerb(Lane, S, P, Parked) || FVector2D::Distance(P, Parked) > 400.) return false;
+
+    const auto OnBlock = [&](int32 I)
+    {
+        return IsLane(I) && NavigationKerb(I, StreetOf(I), Pin, Check) && FVector2D::Distance(Pin, Check) <= 1.;
+    };
+    if (!OnBlock(Lane) && !OnBlock(L.uturn)) return false;
+    // For a distant beach pin, only skip the drive if we are already
+    // directly opposite its road access on the same block.
+    return Direct <= 3000. || FVector2D::Distance(Parked, Pin) <= 1100.;
+}
+
 bool FPalmAutoDrive::ToNavigationStop(const FVector& Where)
 {
     if (Where.ContainsNaN() || !Of.IsValidIndex(Here)) return false;

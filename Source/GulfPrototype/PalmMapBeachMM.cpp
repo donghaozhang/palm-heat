@@ -515,7 +515,10 @@ void DrawPlaces(AGulfHUD& Hud, UCanvas* Canvas, float W, float H, const APalmCon
     }
     Rect(12,End+9,142,42,Focus ? BlueInk : Shade(0xe6f0ff));
     Rect(158,End+9,142,42,EV && Focus ? Teal : Shade(0xe4f3ef));
-    Text(Pad ? (Zh ? TEXT("×  导航"):TEXT("×  Route")) : (Zh ? TEXT("回车  导航"):TEXT("Enter  Route")),
+    const bool Walk=Focus && List[Row].bOfferWalk;
+    const TCHAR* Confirm=Pad ? (Zh ? TEXT("×  导航"):TEXT("×  Route")) : (Zh ? TEXT("回车  导航"):TEXT("Enter  Route"));
+    if (Walk) Confirm=Pad ? (Zh ? TEXT("×  步行"):TEXT("×  Walk")) : (Zh ? TEXT("回车  步行"):TEXT("Enter  Walk"));
+    Text(Confirm,
         83,End+19,.81f,Focus?Paper:BlueInk,true);
     Text(EV ? (Pad ? (Zh?TEXT("L1  辅助驾驶"):TEXT("L1  Pilot")) : (Zh?TEXT("Y  辅助驾驶"):TEXT("Y  Pilot"))) :
               (Zh ? TEXT("上车后可用") : TEXT("EV only")),229,End+19,.76f,EV&&Focus?Paper:Teal,true);
@@ -841,6 +844,7 @@ void PalmMapBeachMM::DrawBig(AGulfHUD& Hud, UCanvas* Canvas, float W, float H, f
         Hud.DrawRect(Shade(Nav::Sign),Left,Y,Width,89*K);
         const FString Caption = Preview ? (Zh ? TEXT("路线预览") : TEXT("Route preview")) :
             Trip.bArrived ? (Zh ? TEXT("已抵达") : TEXT("Arrived")) :
+            Trip.bWalkOnly ? (Zh ? TEXT("步行导航") : TEXT("On foot")) :
             Trip.Road ? (Zh ? TEXT("正在导航") : TEXT("Navigation")) : (Zh ? TEXT("当前位置") : TEXT("Your location"));
         MapText(Canvas,Caption,Left+17*K,Y+10*K,.84f*K,Shade(0xc2f1e1));
         const FString Destination=Trip.Instruction ? PlaceName(Trip.Stop) : FString();
@@ -877,10 +881,11 @@ void PalmMapBeachMM::DrawBig(AGulfHUD& Hud, UCanvas* Canvas, float W, float H, f
             Info(Zh ? FString::Printf(TEXT("%d 米"),Walk) : FString::Printf(TEXT("%d m"),Walk),348,1.4f,Mint);
             Info(Zh ? TEXT("按直线距离估算") : TEXT("Straight-line estimate"),396,.72f,Muted);
             Hud.DrawRect(Shade(Nav::Block),Left+14*K,Y+439*K,Width-28*K,1.5*K);
-            if (Direct<=30 && Preview->DriveMetres>Direct+100)
+            if (Preview->bOfferWalk || (Direct<=30 && Preview->DriveMetres>Direct+100))
             {
                 Info(Zh ? FString::Printf(TEXT("距你仅 %d 米"),Direct) : FString::Printf(TEXT("Only %d m away"),Direct),456,.89f,Mint);
-                Info(Zh ? TEXT("建议直接步行") : TEXT("Consider walking"),494,.85f,Ink);
+                Info(Preview->bOfferWalk ? (Zh ? TEXT("可直接选步行") : TEXT("Choose Walk")) :
+                      (Zh ? TEXT("建议直接步行") : TEXT("Consider walking")),494,.85f,Ink);
             }
             else
             {
@@ -904,7 +909,9 @@ void PalmMapBeachMM::DrawBig(AGulfHUD& Hud, UCanvas* Canvas, float W, float H, f
             Row(TEXT("Ammo"),[&](const FVector2D& P){Item(P,TEXT("ammo"));});
             Hud.DrawRect(Shade(Nav::Block),Left+14*K,Y+500*K,Width-28*K,1.5*K);
             const int32 Metres=FMath::RoundToInt32(FVector::Dist2D(At,Trip.Stop)*.01);
-            const FString Footer=Trip.Metres>=0 ?
+            const FString Footer=Trip.bWalkOnly ?
+                (Zh ? FString::Printf(TEXT("直线距离   %d 米"),Trip.Metres) : FString::Printf(TEXT("Direct   %d m"),Trip.Metres)) :
+                Trip.Metres>=0 ?
                 (Zh ? FString::Printf(TEXT("沿路剩余   %d 米"),Trip.Metres) : FString::Printf(TEXT("Route   %d m"),Trip.Metres)) :
                 Trip.Instruction ? FString(Trip.Instruction) : Trip.bStop ?
                 (Zh ? FString::Printf(TEXT("直线距离   %d 米"),Metres) : FString::Printf(TEXT("Direct distance   %d m"),Metres)) :
@@ -946,6 +953,14 @@ void PalmMapBeachMM::DrawBig(AGulfHUD& Hud, UCanvas* Canvas, float W, float H, f
     const bool Reject=PC && PC->MapRejected();
     const TCHAR* Tips=Reject ?
         (Zh ? TEXT("附近没有可到达的路边，请靠近街道再选") : TEXT("No accessible stop here. Pick a point closer to a road.")) :
+        Pawn && Pawn->ActorHasTag(TEXT("PalmEV")) && !Preview ?
+            (Pad ? (Zh ? TEXT("左摇杆  选点     ×  导航     L1  驾车     △  清除     ○  返回") :
+                         TEXT("Left stick  Move     ×  Navigate     L1  Drive     △  Clear     ○  Back")) :
+                   (Zh ? TEXT("左键  导航     Y  驾车     右键  清除     方向键  微调     M  返回") :
+                         TEXT("Click to navigate     Y to drive     Right click to clear     Arrows to move     M to close"))) :
+        Preview && Preview->bOfferWalk ?
+            (Pad ? (Zh ? TEXT("×  步行     L1  驾车     ○  返回") : TEXT("×  Walk     L1  Drive     ○  Back")) :
+                   (Zh ? TEXT("回车  步行     Y  驾车     M  返回") : TEXT("Enter  Walk     Y  Drive     M  Back"))) :
         Pad ? (Zh ? TEXT("左摇杆  选点     ×  导航     △  清除     ○  返回") :
                     TEXT("Left stick  Move     ×  Navigate     △  Clear     ○  Back")) :
               (Zh ? TEXT("左键  导航     右键  清除     方向键  微调     回车  确认     M  返回") :

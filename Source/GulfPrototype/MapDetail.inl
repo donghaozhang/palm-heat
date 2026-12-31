@@ -56,7 +56,7 @@ void DrawMap()
     };
     namespace Nav = PalmMapBeachMM::Style;
     const bool bChinese = PalmText::Chinese();
-    const auto Trip = PalmMapBeachMM::Guidance(Car,bChinese);
+    const auto Trip = PalmMapBeachMM::Guidance(Pawn,bChinese);
     const auto Disc = [&](FVector2D Centre, double R, uint32 Color, float Alpha=1.f)
     {
         FVector2D Prev(R,0.);
@@ -364,12 +364,32 @@ void DrawMap()
     Tri(Compass+North*26.,Compass-East*12.,Compass+East*12.,Nav::Pin);
     if (Trip.Road && !StoryMap)
     {
-        const FString Title=Trip.bArrived ? (bChinese ? TEXT("已抵达") : TEXT("Arrived")) : Trip.Road;
+        const FString Title=Trip.bArrived ? (bChinese ? TEXT("已抵达") : TEXT("Arrived")) : Trip.Instruction ? Trip.Instruction : Trip.Road;
         const float Wide=FMath::Min(562.f,Words(Title,0,0,32,0,1.f).GetTextSize(1.f).X/Scale+94.f);
         Capsule(120,1605,Wide,68,Nav::Sign);
-        Line(158,1653,158,1624,6,0xffffff);
-        Line(158,1624,144,1639,6,0xffffff);
-        Line(158,1624,172,1639,6,0xffffff);
+        if (Trip.Turn && !Trip.bArrived)
+        {
+            const int D=Trip.Turn==1 ? 1 : -1;
+            Line(158-D*10,1654,158-D*10,1628,6,0xffffff);
+            Line(158-D*10,1628,158+D*14,1628,6,0xffffff);
+            if (Trip.Turn==2)
+            {
+                Line(144,1628,144,1652,6,0xffffff);
+                Line(144,1652,135,1643,5,0xffffff);
+                Line(144,1652,153,1643,5,0xffffff);
+            }
+            else
+            {
+                Line(158+D*14,1628,158+D*3,1617,6,0xffffff);
+                Line(158+D*14,1628,158+D*3,1639,6,0xffffff);
+            }
+        }
+        else
+        {
+            Line(158,1653,158,1624,6,0xffffff);
+            Line(158,1624,144,1639,6,0xffffff);
+            Line(158,1624,172,1639,6,0xffffff);
+        }
         Text(Title,194,1622,32,0xffffff);
     }
     // True transverse ground scale at the location of the vehicle.

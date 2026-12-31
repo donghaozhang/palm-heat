@@ -1,4 +1,4 @@
-"""Validate a packaged pilot-kerb.txt run, or a private extended replay with --recovery.
+"""Validate pilot-kerb.txt, pilot-walk.txt (--walk) or a private --recovery replay.
 
 The extended run adds pilot_escape, pilot_boxed and pilot_override sections.
 Their starting poses depend on local parked vehicles and are not distributed.
@@ -13,12 +13,32 @@ def require(condition, reason):
         raise ValueError(reason)
 
 
-def check(text, recovery=False):
+def check(text, recovery=False, walk=False):
     done = re.findall(r'PALM_PLAYTEST done, step (\d+) of (\d+)', text)
     require(len(done) == 1 and done[0][0] == done[0][1], 'incomplete run')
     require(not re.search(r'PALM_PLAYTEST (?:script line|wrong|until .* late)|: (?:Error|Fatal):|'
                           r'Assertion failed|Ensure condition failed', text), 'runtime failure')
     cases = re.split(r'PALM_PLAYTEST say pilot_(\w+)', text)
+    if walk:
+        require(cases[1::2] == ['near', 'clinic', 'drive'], 'missing or repeated walking cases')
+        near, clinic, drive = cases[2::2]
+        for case in (near, clinic):
+            cue = re.findall(r'PALM_PLACES walk here drive_m=(\d+) direct_m=([\d.]+)', case)
+            require(len(cue) == 1, 'missing or repeated walking cue')
+            metres, direct = map(float, cue[0])
+            require(0 < direct <= 30 and metres > direct + 100, 'unexpected walking alternative')
+            require(not re.search(r'PALM_(?:PILOT_INPUT|RECOVER|GPS set|PLAYTEST go )|'
+                                  r'state=(?:PILOT|TAKE OVER|REVERSE)', case), 'walk started a drive')
+        require('state=MANUAL cause=walk' in near, 'pilot did not respect the walking choice')
+        require('PALM_PLACES navigate=clinic assist=0' in clinic, 'wrong walking destination')
+        preview = re.search(r'PALM_PREVIEW id=clinic drive_m=(\d+) walk_m=[\d.]+ stop=([-\d,]+)', drive)
+        actual = re.findall(r'PALM_GPS set car=1 length=(\d+) samples=\d+ stop=([-\d,]+)', drive)
+        require(preview and actual == [(preview[1], preview[2])], 'drive changed the preview')
+        require('PALM_PLACES navigate=clinic assist=1' in drive and 'cause=start route=MAP PIN' in drive and
+                'state=MANUAL cause=toggle' in drive and 'PALM_PLACES walk here' not in drive and
+                'state=TAKE OVER' not in drive, 'explicit drive or cancellation failed')
+        print('PASS: nearby map pin, clinic walk and explicit drive with manual cancellation')
+        return
     expected = ['short_route'] + (['escape', 'boxed', 'override'] if recovery else [])
     require(cases[1::2] == expected, 'missing or repeated cases')
     short = cases[2]
@@ -60,6 +80,6 @@ def check(text, recovery=False):
 
 
 if __name__ == '__main__':
-    if len(sys.argv) not in (2, 3) or (len(sys.argv) == 3 and sys.argv[2] != '--recovery'):
-        sys.exit('Usage: python3 check_pilot.py game.log [--recovery]')
-    check(Path(sys.argv[1]).read_text(encoding='utf-8', errors='replace'), len(sys.argv) == 3)
+    if len(sys.argv) not in (2, 3) or (len(sys.argv) == 3 and sys.argv[2] not in ('--recovery', '--walk')):
+        sys.exit('Usage: python3 check_pilot.py game.log [--recovery | --walk]')
+    check(Path(sys.argv[1]).read_text(encoding='utf-8', errors='replace'), recovery='--recovery' in sys.argv[2:], walk='--walk' in sys.argv[2:])

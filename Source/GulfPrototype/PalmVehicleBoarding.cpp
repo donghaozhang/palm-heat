@@ -3311,7 +3311,7 @@ void APalmVehicle::PoseBoarding(float IntoSeat)
     const bool bSolano = Low && ModelId==TEXT("Meteora");
     if (bSolano) SolanoTransfer::Fit(Rider.Get(),Root,DoorSide,SeatPhase,BoardingDoor,StandingBones,BoardingSeat,SeatedBones);
     if (ActorHasTag(TEXT("PalmEV")) && CabinRow)
-        PalmEVTransfer::Fit(Rider.Get(),Root,DoorSide,SeatPhase,BoardingDoor,StandingBones,BoardingSeat,SeatedBones,CabinRow->FloorZ);
+        PalmEVTransfer::Fit(Rider.Get(),Root,DoorSide,SeatPhase,BoardingDoor,StandingBones,BoardingSeat,SeatedBones,CabinRow->FloorZ,ModelId==TEXT("SU7"));
     Rider->RefreshBoneTransforms();
     if (Lift && GPalmBoardWalkTrace && !CalimaTransfer::Rehearses)
     {

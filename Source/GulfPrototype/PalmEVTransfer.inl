@@ -28,7 +28,7 @@ void Plant(UPoseableMeshComponent* Rider, bool Left, const FVector& Pedal)
 }
 
 void Fit(UPoseableMeshComponent* Rider, FTransform& Root, float Side, float Phase, const FTransform& Door,
-    const TArray<FTransform>& Stood, const FTransform& Seat, const TArray<FTransform>& Sat, float Floor)
+    const TArray<FTransform>& Stood, const FTransform& Seat, const TArray<FTransform>& Sat, float Floor, bool bSU7 = false)
 {
     if (Phase <= 0.f || Phase >= 1.f) return;
     using SolanoTransfer::FMark;
@@ -85,6 +85,13 @@ void Fit(UPoseableMeshComponent* Rider, FTransform& Root, float Side, float Phas
         const double Settle=Ramp(Phase,.837f,.881f)*(1.f-Ramp(Phase,.9f,.976f));
         const FVector Straight=(At(TEXT("head"))-At(TEXT("spine_01"))).GetSafeNormal();
         Aim(TEXT("spine_01"),Straight+FVector(0.062,.025,0.),Settle);
+        if (bSU7)
+        {
+            // Clear the sloping rail just before the head passes the driver bolster.
+            const double Tuck=Ramp(Phase,.835f,.866f)*(1.f-Ramp(Phase,.89f,.928f));
+            const FVector UpNow=(At(TEXT("head"))-At(TEXT("spine_01"))).GetSafeNormal();
+            Aim(TEXT("spine_01"),UpNow+FVector(-.014,.027,0.),Tuck);
+        }
     }
     for (int32 I=0; I<2; ++I)
     {
@@ -141,9 +148,9 @@ void Fit(UPoseableMeshComponent* Rider, FTransform& Root, float Side, float Phas
         // as the shoulders square up. Leave the seated grip unchanged.
         FVector Reach=Lead ? Follow(Brace,Phase) : Follow(Pull,Phase);
         if (Cross)
-            Reach.X-=.94*Ramp(Phase,.89f,.94f)*(1.f-Ramp(Phase,.956f,.989f));
+            Reach.X-=1.59*Ramp(Phase,.89f,.94f)*(1.f-Ramp(Phase,.956f,.989f));
         else if (Left)
-            Reach.X-=1.32*Ramp(Phase,.71f,.756f)*(1.f-Ramp(Phase,.801f,.861f));
+            Reach.X-=(bSU7 ? 2.34 : 1.32)*Ramp(Phase,.71f,.756f)*(1.f-Ramp(Phase,.801f,.861f));
         PlaceLimb(Rider,Shoulder,Elbow,Palm,Reach,
             Point(-.72,Lead ? -.58 + (Truck && Cross ? .163*Ramp(Phase,.767f,.851f)*(1.f-Ramp(Phase,.889f,.946f)) : 0.) : .7,-.46),Touch);
         const float Weight=Ramp(Phase,.008f,.101f)*(1.f-Ramp(Phase,.92f,.992f));

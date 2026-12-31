@@ -126,6 +126,20 @@
             return;
         }
         const bool bLow = Health < 0.3f && FMath::Sin(Now * 8.) > 0.;
+        if (bEVCabin)
+        {
+            // Stay out of the instrument cluster when there is no warning.
+            if (Health>=1.f && Armor<=0.f && Stars==0) return;
+            PlayerBar(3217,1840,44,Health,bLow ? 0xFF2238 : 0xFF617D);
+            Text(FString::FromInt(FMath::CeilToInt(100.f*Health)),3241,1843,32,0xffffff);
+            if (Armor>0.f)
+            {
+                PlayerBar(3217,1901,24,Armor,0xffe235);
+                Sprite(TEXT("hud_shield_light"),3227,1896,28,32);
+                Text(FString::FromInt(FMath::CeilToInt(100.f*Armor)),3269,1896,28,0xffffff);
+            }
+            return;
+        }
         PlayerBar(1648, 1932, 50, Health, bLow ? 0xFF2238 : 0xFF617D);
         Text(FString::FromInt(FMath::CeilToInt(100.f * Health)), 1680, 1941, 32, 0xFFFFFF);
         if (Armor > 0.f)

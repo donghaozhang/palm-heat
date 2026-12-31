@@ -1,0 +1,64 @@
+# -PalmSU7Start -FixedSeed -UseFixedTimeStep -FPS=30, normal traffic.
+# Validate the packaged game log with check_pilot.py game.log --walk.
+settle 600
+run palm.City.Music 0
+run palm.Life.Busker 0
+run palm.Fare 0
+run palm.Shots.Idle 0
+run palm.Shots.Moments 0
+wait 6
+tap Gamepad_FaceButton_Top
+until seated 12
+wait 1.45
+
+# A free pin across the road. Trying to engage the pilot after confirming
+# the walk should neither pull the car out nor ask the player to take over.
+say pilot_near
+tap Gamepad_DPad_Up
+wait .54
+tap Gamepad_DPad_Right
+wait .55
+tap Gamepad_FaceButton_Bottom
+wait .82
+tap Gamepad_DPad_Down
+wait 1.05
+shotui walkingPin
+tap Gamepad_DPad_Up
+wait .55
+tap Gamepad_FaceButton_Top
+wait .41
+tap Gamepad_FaceButton_Right
+wait .5
+
+# A nearby address behind the parked car. Confirm selects the walking cue.
+say pilot_clinic
+tap Gamepad_DPad_Up
+wait .54
+tap Gamepad_RightShoulder
+wait .55
+tap Gamepad_DPad_Down
+wait .51
+shotui offer
+tap Gamepad_FaceButton_Bottom
+wait .82
+shotui clinicWalk
+tap Gamepad_DPad_Up
+wait .55
+tap Gamepad_FaceButton_Top
+wait .41
+tap Gamepad_FaceButton_Right
+wait .5
+
+# The dedicated drive action must still use the original legal road route.
+say pilot_drive
+tap Gamepad_DPad_Up
+wait .54
+tap Gamepad_RightShoulder
+wait .55
+tap Gamepad_DPad_Down
+wait .51
+tap Gamepad_LeftShoulder
+wait 3.15
+shotui drive
+tap Gamepad_DPad_Down
+wait .67

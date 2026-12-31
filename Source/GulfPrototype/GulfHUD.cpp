@@ -234,6 +234,8 @@ void AGulfHUD::DrawHUD()
                     {TEXT("□"),Zh?TEXT("装填"):TEXT("Reload")},
                     {Zh?TEXT("左 / 右"):TEXT("Left / Right"),Zh?TEXT("视角 / 购买"):TEXT("View / purchase")},
                     {Zh?TEXT("下"):TEXT("Down"),Zh?TEXT("收起武器"):TEXT("Holster")},
+                    {TEXT("L2 + L1 / R1"),Zh?TEXT("豆橛子 / 手榴弹"):TEXT("Vine / grenade")},
+                    {Zh?TEXT("L2 + 下"):TEXT("L2 + Down"),Zh?TEXT("靶场收靶 / 换纸"):TEXT("Retrieve / reset target")},
                     {TEXT("OPTIONS"),Zh?TEXT("暂停"):TEXT("Pause")}
                 };
                 const FKeyRow Drive[]={

@@ -60,8 +60,8 @@ class Body(Mesh):
             self.line=[(-278.,129.),(-156,123.4),(113,111.2),(275.35,111.8)]
             self.lip=29.;self.rearwindow=-141.;self.frontwindow=198.
             self.frontdeck=31.;self.reardeck=-110.
-            self.radius=23.;self.steer=19.;self.color=(.475,.514,.546)
-            self.chair=(.025,.028,.038);self.luminous=(.026,.65,.87)
+            self.radius=23.;self.steer=19.;self.color=(.401,.488,.581)
+            self.chair=(.025,.028,.038);self.luminous=(.235,.20,.366)
             self.badge='CYBERTRUCK';self.mass=3010.
         elif self.su:
             self.length,self.width,self.height=499.7,196.3,145.5
@@ -72,8 +72,8 @@ class Body(Mesh):
             self.line=[(-249.85,78.),(-222,93.4),(-176,103.8),(-135,105.91),(-92,101.7),(0,98.7),(85,96.5),(153,89.3),(195,78.5),(236,68.),(249.85,54.)]
             self.lip=15.;self.rearwindow=-172.;self.frontwindow=112.
             self.frontdeck=35.;self.reardeck=-84.
-            self.radius=22.;self.steer=18.;self.color=(.0046,.244,.872)
-            self.chair=(.263,.016,.009);self.luminous=(.00,.78,.94)
+            self.radius=22.;self.steer=18.;self.color=(.0075,.302,.795)
+            self.chair=(.239,.0135,.012);self.luminous=(.135,.376,.48)
             self.badge='SU7';self.mass=2205.
         else:
             assert key=='ModelS'
@@ -85,8 +85,8 @@ class Body(Mesh):
             self.line=[(-251.05,75.),(-224,88.4),(-164,97.7),(-143,99.2),(-78,96.3),(-26,92.7),(74,89.1),(138,88.7),(180,84.83),(215,77.),(240,65.),(251.05,58.)]
             self.lip=14.;self.rearwindow=-176.;self.frontwindow=108.
             self.frontdeck=31.;self.reardeck=-75.
-            self.radius=21.5;self.steer=18.3;self.color=(.79,.802,.826)
-            self.chair=(.65,.575,.476);self.luminous=(.19,.44,.94)
+            self.radius=21.5;self.steer=18.3;self.color=(.73,.766,.81)
+            self.chair=(.693,.688,.655);self.luminous=(.10,.251,.46)
             self.badge='MODEL S';self.mass=2080.
         self.wide=Profile(self.half,self.truck);self.belt=Profile(self.line,self.truck)
         self.roof=Profile(self.crown,self.truck)
@@ -150,6 +150,20 @@ class Body(Mesh):
         if not self.truck:
             w=np.clip((x-89.)/54.,0,1)*np.clip((self.L-x)/30.,0,1)
             z+=w*(np.exp(-((k-.78)*9.5)**2)*1.35-np.exp(-((k-.60)*15.)**2)*1.07)
+            # Draw the front wing up out of the bonnet, rolling back into
+            # the windscreen and matching the top rail at the arch. A low,
+            # gently convex centre holds a long undistorted reflection.
+            span=np.clip((x-self.frontwindow)/(self.nose-self.frontwindow),0.,1.)
+            weight=span*span*(3.-2.*span)
+            if self.su:
+                crease=np.exp(-((k-.714+.054*span)/.054)**2)
+                swell=np.exp(-((k-.785)/.148)**2)
+                z+=weight*(1.-k*k)**2*(6.3*swell-1.95*crease-.92)
+                # Taper the ridge into the lens instead of a straight line
+                # running the entire distance between cowl and headlamp.
+                z+=weight*(1.-k*k)**2*1.48*np.exp(-((k-.548)/.118)**2)
+            else:
+                z+=weight*(1.-k*k)**2*(2.82*np.exp(-((k-.722)/.139)**2)-.39)
             # Match both height and slope at the crown. The smoothed
             # return keeps a sky reflection from breaking at the wheel arch.
             q=np.maximum((k-.797)/.203,0.)
@@ -166,6 +180,13 @@ class Body(Mesh):
             y=self.wide(x)-np.interp(h,[0,.195,.329,.90,1.],[9.,5.74,.66,.19,.0])
         else:
             y=self.wide(x)-np.interp(h,[0,.059,.17,.34,.55,.72,.89,.962,1.],[9,5.6,3.3,3.8,2.84,1.6,.0,1.79,4.2])
+            # Add fullness around each rear tyre without moving the door,
+            # the axle centres or the hinge. Raise the shoulder toward
+            # the DLO and let it fade into the tail skin before the seam.
+            line=np.clip((self.rear+56.-x)/34.,0.,1.)
+            turn=np.clip((x-self.back)/25.,0.,1.)
+            line=line*line*(3.-2.*line)*turn*turn*(3.-2.*turn)
+            y+=line*(1.08 if self.su else .67)*np.exp(-((h-.781)/.129)**2)*np.minimum((1.-h)*12.,1.)
             # Press the outer skin in under the handle, then roll it back out
             # above the rocker. The crease rises toward the rear axle.
             strength=np.clip(1-(x/136.)**4,0.,1.)
@@ -175,10 +196,10 @@ class Body(Mesh):
                 # A raised rear haunch, a broad waist and a second,
                 # shallower sweep just above the black sill.
                 step=.116-x*.00016+(x/130.)**2*.081
-                y-=strength*(1.12*np.exp(-((h-step-.083)/.097)**2)+
-                        1.45*np.exp(-((h-.48-x*.00037)/.187)**2))
-                y+=strength*(.85*np.exp(-((h-step)/.047)**2)+
-                        .57*np.exp(-((h-.777+x*.00019)/.061)**2))
+                y-=strength*(1.56*np.exp(-((h-step-.083)/.105)**2)+
+                        1.80*np.exp(-((h-.477-x*.00052)/.211)**2))
+                y+=strength*(1.09*np.exp(-((h-step)/.058)**2)+
+                        .97*np.exp(-((h-.78+x*.00046)/.071)**2))
             else:
                 # The small crease crosses above the fender repeater before
                 # fading. The wider indentation rises into the rear wheel.
@@ -186,7 +207,7 @@ class Body(Mesh):
                 y-=strength*(1.52*np.exp(-((h-step)/.114)**2)+
                         .89*np.exp(-((h-.568)/.21)**2))
                 y+=strength*(.68*np.exp(-((h-step+.084)/.075)**2)+
-                        1.19*np.exp(-((h-.714+x*.00047)/.084)**2))
+                        1.40*np.exp(-((h-.716+x*.00051)/.088)**2))
         z=self.lip+h*(self.belt(x)-self.lip)
         return xyz(self.sweep(x,z),s*y,z)
 
@@ -597,6 +618,9 @@ class Body(Mesh):
                     top=self.side(x0,m+(.02 if self.su else .018)*taper,s)+e*.64
                     bottom=self.side(x0+1.91*taper,m-(.02 if self.su else .018)*taper,s)+e*.64
                     self.strip(BLACK,bottom,top,e)
+                    # Leave the shadow line around a slim anodised handle.
+                    blade=lerp(bottom,top,.48)+e*.22
+                    self.strip(GRAPHITE,blade,lerp(top,bottom,.16)+e*.23,e,lod=1)
                     self.tube(BLACK,top,.31,5)
                     self.tube(GRAPHITE,bottom,.34,5)
                     self.tube(ALLOY,top[2:-3]+e*.33-Z*.29,.19,5,lod=1)

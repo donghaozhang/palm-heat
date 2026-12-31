@@ -448,7 +448,7 @@ void DrawMark(UCanvas* Canvas, const FVector2D& At, double Half, double Rim, con
 }
 
 void DrawPlaces(AGulfHUD& Hud, UCanvas* Canvas, float W, float H, const APalmController& PC, const APawn& Player,
-                const FView& V)
+                const FView& V, int32 Row)
 {
     const auto& List=PC.MapPlaces();
     if (List.IsEmpty()) return;
@@ -460,7 +460,7 @@ void DrawPlaces(AGulfHUD& Hud, UCanvas* Canvas, float W, float H, const APalmCon
     { Hud.DrawRect(Fill,Card.X+X*K,Card.Y+Y*K,A*K,D*K); };
     const auto Text=[&](const FString& Value,float X,float Y,float Size,FLinearColor Colour,bool Centre=false)
     { MapText(Canvas,Value,Card.X+X*K,Card.Y+Y*K,Size*K,Colour,Centre); };
-    const int32 Row=PC.MapSelection();
+    const bool Driving=List.ContainsByPredicate([](const PalmPlaces::FPlace& P){return P.DriveMetres>=0;});
     const bool Focus=List.IsValidIndex(Row);
     const bool EV=Player.ActorHasTag(TEXT("PalmEV"));
     const auto Teal=Shade(Nav::Sign), Gold=Shade(0xb57300);
@@ -470,8 +470,11 @@ void DrawPlaces(AGulfHUD& Hud, UCanvas* Canvas, float W, float H, const APalmCon
     Text(Zh?TEXT("常用目的地"):TEXT("Destinations"),16,13,1.18f,Ink);
     Rect(248,12,49,28,Shade(0xe6f0ff));
     Text(Pad ? TEXT("R1") : TEXT("Tab"),272,14,.84f,BlueInk,true);
-    Text(Focus ? (Zh ? TEXT("上下选择   ·   距离为直线距离") : TEXT("Up / down   ·   Direct distance")) :
-                 (Zh ? TEXT("点击地名导航   ·   直线距离") : TEXT("Select a stop   ·   Direct distance")),16,50,.74f,Muted);
+    const TCHAR* Units=Driving ? (Zh ? TEXT("行车里程") : TEXT("By road")) :
+                                 (Zh ? TEXT("直线距离") : TEXT("Direct distance"));
+    const TCHAR* Hint=Focus ? (Zh ? TEXT("上下选择") : TEXT("Up / down")) :
+                              (Zh ? TEXT("选择目的地") : TEXT("Choose a stop"));
+    Text(FString::Printf(TEXT("%s   ·   %s"),Hint,Units),16,50,.74f,Muted);
     for (int32 I=0; I<List.Num(); ++I)
     {
         const auto& Place=List[I];
@@ -484,7 +487,7 @@ void DrawPlaces(AGulfHUD& Hud, UCanvas* Canvas, float W, float H, const APalmCon
             const FVector2D P=V.PF(B::MapEast(Place.At),B::MapNorth(Place.At));
             SpotDisc(Canvas,P,23*K,Shade(Place.Colour,.22f));
             DrawMark(Canvas,P,10*K,2*K,Tint,false);
-            PinMark(Canvas,P,1.17f*K);
+            if (Place.DriveMetres<0) PinMark(Canvas,P,1.17f*K);
         }
         else Rect(16,Y,Width-32,.8f,Shade(0xe6ebef));
         const FVector2D Dot(Card.X+20*K,Card.Y+Mid*K);
@@ -496,8 +499,9 @@ void DrawPlaces(AGulfHUD& Hud, UCanvas* Canvas, float W, float H, const APalmCon
             const int32 Price=PalmArmory::Stock[PalmArmory::Bean].Price;
             Text(FString::Printf(TEXT("%s  $%d"),Zh?TEXT("武器店   ·   豆橛子"):TEXT("Armory   /   Yardlong"),Price),35,Y+25,.65f,Muted);
         }
-        const int32 M=FMath::RoundToInt32(FVector::Dist2D(Player.GetActorLocation(),Place.At)*.01);
-        Text(FString::Printf(TEXT("%d m"),M),242,Mid-10,.75f,Muted,true);
+        const int32 M=Driving ? Place.DriveMetres : FMath::RoundToInt32(FVector::Dist2D(Player.GetActorLocation(),Place.At)*.01);
+        const FString Distance=M>=0 ? FString::Printf(TEXT("%d m"),M) : FString(TEXT("--"));
+        Text(Distance,242,Mid-10,M>=1000?.65f:.75f,Row==I ? BlueInk : Muted,true);
         // Draw a bookmark using primitives. The installed faces vary by platform.
         const auto Flag=Place.Saved?Gold:Shade(0x99aabd);
         Rect(286,Mid-7,11,2,Flag);
@@ -693,7 +697,7 @@ void PalmMapBeachMM::DrawBig(AGulfHUD& Hud, UCanvas* Canvas, float W, float H, f
     if (!Canvas || !Canvas->Canvas) return;
     const bool Zh=PalmText::Chinese();
     const APawn* const Pawn=PawnOf(Hud);
-    const auto Trip=Guidance(Pawn,Zh);
+    auto Trip=Guidance(Pawn,Zh);
     const float Size=FMath::Min(H*.84f,W*.62f);
     const float Top=(H-Size)*.5f;
     const FView V=CityView(W,H);
@@ -706,6 +710,28 @@ void PalmMapBeachMM::DrawBig(AGulfHUD& Hud, UCanvas* Canvas, float W, float H, f
     const UWorld* const World = Hud.GetWorld();
     const APalmController* const PC = Cast<APalmController>(Hud.GetOwningPlayerController());
     const AGulfCharacter* const Hero = PC ? PC->GetHero() : nullptr;
+    // Only replace the local drawing data. Browsing or cancelling a preview
+    // must leave the player controller's trip and the live pilot untouched.
+    int32 Selected=PC ? PC->MapSelection() : INDEX_NONE;
+    if (PC && Selected==INDEX_NONE && !PC->UsesPad() && !PC->CursorVisible())
+    {
+        float X,Y;
+        bool Save,Assist;
+        if (PC->GetMousePosition(X,Y))
+        {
+            const int32 Hover=PalmPlaces::FLayout(W,H,PC->MapPlaces().Num()).Hit(X,Y,Save,Assist);
+            if (PC->MapPlaces().IsValidIndex(Hover)) Selected=Hover;
+        }
+    }
+    const auto* Preview=PC && PC->MapPlaces().IsValidIndex(Selected) && PC->MapPlaces()[Selected].DriveMetres>=0
+        ? &PC->MapPlaces()[Selected] : nullptr;
+    if (Preview)
+    {
+        Trip=FGuidance();
+        Trip.Line=MakeConstArrayView(Preview->DriveLine);
+        Trip.bStop=true;
+        Trip.Stop=Preview->Parking;
+    }
     const FLinearColor Pale=Shade(0x697d91,.65f), White=Paper, Mint=Shade(0x008571), Amber=Shade(0xd97500);
     const FLinearColor Red=Shade(Nav::Pin), Blue=Shade(0x414eaa);
     const bool bSirens = Hero && Hero->GetWantedLevel() > 0 && FMath::Fmod(World->GetRealTimeSeconds(), .8) < .4;
@@ -813,12 +839,13 @@ void PalmMapBeachMM::DrawBig(AGulfHUD& Hud, UCanvas* Canvas, float W, float H, f
         Hud.DrawRect(Shadow,Left,Y+3*K,Width,545*K);
         Hud.DrawRect(Paper,Left,Y,Width,545*K);
         Hud.DrawRect(Shade(Nav::Sign),Left,Y,Width,89*K);
-        const FString Caption = Trip.bArrived ? (Zh ? TEXT("已抵达") : TEXT("Arrived")) :
+        const FString Caption = Preview ? (Zh ? TEXT("路线预览") : TEXT("Route preview")) :
+            Trip.bArrived ? (Zh ? TEXT("已抵达") : TEXT("Arrived")) :
             Trip.Road ? (Zh ? TEXT("正在导航") : TEXT("Navigation")) : (Zh ? TEXT("当前位置") : TEXT("Your location"));
         MapText(Canvas,Caption,Left+17*K,Y+10*K,.84f*K,Shade(0xc2f1e1));
         const FString Destination=Trip.Instruction ? PlaceName(Trip.Stop) : FString();
         const bool Custom=Trip.Road && Trip.Instruction && FCString::Strcmp(Trip.Road,Zh ? TEXT("地图选点") : TEXT("MAP PIN"))!=0;
-        const FString Title=Custom ? FString(Trip.Road) : !Destination.IsEmpty() ? Destination : Trip.Road ? FString(Trip.Road) : Name;
+        const FString Title=Preview ? Preview->Label : Custom ? FString(Trip.Road) : !Destination.IsEmpty() ? Destination : Trip.Road ? FString(Trip.Road) : Name;
         const float NameSize=Title.Len()>17 ? .82f : Title.Len()>12 ? 1.0f : 1.18f;
         MapText(Canvas,Title,Left+17*K,Y+37*K,NameSize*K,Paper);
         float LY=Y+116*K;
@@ -829,28 +856,63 @@ void PalmMapBeachMM::DrawBig(AGulfHUD& Hud, UCanvas* Canvas, float W, float H, f
             LY+=30*K;
         };
         Row(TEXT("You"),[&](const FVector2D& P){DrawArrow(Canvas,P,FVector2D(0.,-1.),8.f*K,1.6f*K);});
-        if (Trip.bStop) Row(Zh ? TEXT("导航终点") : TEXT("Destination"),[&](const FVector2D& P){PinMark(Canvas,P+FVector2D(0,10*K),.85f*K);});
-        if (bOwn) Row(TEXT("Your car"),OwnCar);
-        if (bLift) Row(bPerson ? TEXT("Wants a lift") : TEXT("Your passenger's stop"),Lift,.85f);
-        if (Store) Row(FPalmArmory::Brand,Armory,.80f);
-        Row(TEXT("Clinic"),Clinic);
-        Row(TEXT("Police station"),Station);
-        Row(TEXT("Police car"),Patrol);
-        Row(TEXT("Other cars"),Car);
-        Row(TEXT("First-aid kit"),[&](const FVector2D& P){Item(P,TEXT("medkit"));});
-        Row(TEXT("Body armor"),[&](const FVector2D& P){Item(P,TEXT("vest"));});
-        Row(TEXT("Money"),[&](const FVector2D& P){Item(P,TEXT("cash"));});
-        Row(TEXT("Ammo"),[&](const FVector2D& P){Item(P,TEXT("ammo"));});
-        Hud.DrawRect(Shade(Nav::Block),Left+14*K,Y+500*K,Width-28*K,1.5*K);
-        const int32 Metres=FMath::RoundToInt32(FVector::Dist2D(At,Trip.Stop)*.01);
-        const FString Footer=Trip.Metres>=0 ?
-            (Zh ? FString::Printf(TEXT("沿路剩余   %d 米"),Trip.Metres) : FString::Printf(TEXT("Route   %d m"),Trip.Metres)) :
-            Trip.Instruction ? FString(Trip.Instruction) : Trip.bStop ?
-            (Zh ? FString::Printf(TEXT("直线距离   %d 米"),Metres) : FString::Printf(TEXT("Direct distance   %d m"),Metres)) :
-            (Zh ? TEXT("海滨街区   ·   道路地图") : TEXT("Beach Strip   /   Streets"));
-        MapText(Canvas,Footer,Left+15*K,Y+510*K,.82f*K,Muted);
+        const TCHAR* Pin=Preview ? (Zh ? TEXT("停车点") : TEXT("Parking stop")) :
+                                   (Zh ? TEXT("导航终点") : TEXT("Destination"));
+        if (Trip.bStop) Row(Pin,[&](const FVector2D& P){PinMark(Canvas,P+FVector2D(0,10*K),.85f*K);});
+        if (Preview)
+        {
+            Row(Zh ? TEXT("目的地") : TEXT("Destination"),[&](const FVector2D& P)
+                { DrawMark(Canvas,P,7*K,1.5*K,Shade(Preview->Colour),false); });
+            const int32 Walk=FMath::RoundToInt32(FVector::Dist2D(Preview->At,Trip.Stop)*.01);
+            const int32 Direct=FMath::RoundToInt32(FVector::Dist2D(Preview->At,At)*.01);
+            const auto& Line=Preview->DriveLine;
+            const FVector2D Heading=(Line.Last()-Line[FMath::Max(0,Line.Num()-10)]).GetSafeNormal();
+            const bool Across=FVector2D::CrossProduct(Heading,FVector2D(Preview->At-Trip.Stop)) < -550.;
+            const auto Info=[&](const FString& Word,float Offset,float Scale,FLinearColor Colour)
+                { MapText(Canvas,Word,Left+17*K,Y+Offset*K,Scale*K,Colour); };
+            Hud.DrawRect(Shade(Nav::Block),Left+14*K,Y+209*K,Width-28*K,1.5*K);
+            Info(Zh ? TEXT("驾车到停车点") : TEXT("Drive to stop"),226,.83f,Muted);
+            Info(Zh ? FString::Printf(TEXT("%d 米"),Preview->DriveMetres) : FString::Printf(TEXT("%d m"),Preview->DriveMetres),254,1.55f,BlueInk);
+            Info(Zh ? TEXT("下车后步行约") : TEXT("Walk about"),320,.83f,Muted);
+            Info(Zh ? FString::Printf(TEXT("%d 米"),Walk) : FString::Printf(TEXT("%d m"),Walk),348,1.4f,Mint);
+            Info(Zh ? TEXT("按直线距离估算") : TEXT("Straight-line estimate"),396,.72f,Muted);
+            Hud.DrawRect(Shade(Nav::Block),Left+14*K,Y+439*K,Width-28*K,1.5*K);
+            if (Direct<=30 && Preview->DriveMetres>Direct+100)
+            {
+                Info(Zh ? FString::Printf(TEXT("距你仅 %d 米"),Direct) : FString::Printf(TEXT("Only %d m away"),Direct),456,.89f,Mint);
+                Info(Zh ? TEXT("建议直接步行") : TEXT("Consider walking"),494,.85f,Ink);
+            }
+            else
+            {
+                Info(Across ? (Zh ? TEXT("目的地在对街") : TEXT("Across the road")) :
+                              (Zh ? TEXT("下车后前往目的地") : TEXT("Walk from the stop")),456,.89f,Ink);
+                Info(Zh ? TEXT("请留意来往车辆") : TEXT("Watch for traffic"),494,.78f,Muted);
+            }
+        }
+        else
+        {
+            if (bOwn) Row(TEXT("Your car"),OwnCar);
+            if (bLift) Row(bPerson ? TEXT("Wants a lift") : TEXT("Your passenger's stop"),Lift,.85f);
+            if (Store) Row(FPalmArmory::Brand,Armory,.80f);
+            Row(TEXT("Clinic"),Clinic);
+            Row(TEXT("Police station"),Station);
+            Row(TEXT("Police car"),Patrol);
+            Row(TEXT("Other cars"),Car);
+            Row(TEXT("First-aid kit"),[&](const FVector2D& P){Item(P,TEXT("medkit"));});
+            Row(TEXT("Body armor"),[&](const FVector2D& P){Item(P,TEXT("vest"));});
+            Row(TEXT("Money"),[&](const FVector2D& P){Item(P,TEXT("cash"));});
+            Row(TEXT("Ammo"),[&](const FVector2D& P){Item(P,TEXT("ammo"));});
+            Hud.DrawRect(Shade(Nav::Block),Left+14*K,Y+500*K,Width-28*K,1.5*K);
+            const int32 Metres=FMath::RoundToInt32(FVector::Dist2D(At,Trip.Stop)*.01);
+            const FString Footer=Trip.Metres>=0 ?
+                (Zh ? FString::Printf(TEXT("沿路剩余   %d 米"),Trip.Metres) : FString::Printf(TEXT("Route   %d m"),Trip.Metres)) :
+                Trip.Instruction ? FString(Trip.Instruction) : Trip.bStop ?
+                (Zh ? FString::Printf(TEXT("直线距离   %d 米"),Metres) : FString::Printf(TEXT("Direct distance   %d m"),Metres)) :
+                (Zh ? TEXT("海滨街区   ·   道路地图") : TEXT("Beach Strip   /   Streets"));
+            MapText(Canvas,Footer,Left+15*K,Y+510*K,.82f*K,Muted);
+        }
     }
-    if (PC && Pawn) DrawPlaces(Hud,Canvas,W,H,*PC,*Pawn,V);
+    if (PC && Pawn) DrawPlaces(Hud,Canvas,W,H,*PC,*Pawn,V,Selected);
     if (PC && PC->CursorVisible() && PC->MapSelection()==INDEX_NONE)
     {
         const FVector2D Aim=FVector2D(V.X0,V.Y0)+PC->MapCursor()*(V.X1-V.X0);

@@ -36,11 +36,15 @@
             if (Fill>0.f) Rect(3339+I*18.3f,2010,14*Fill,12,Accent);
         }
         if (Unit.BrakingToPark())
-            Notice(Zh ? TEXT("安全停车中   ·   F 取消") : TEXT("Parking   /   F to cancel"), 302, 40, .95f);
+            Notice(PC->UsesPad() ? (Zh ? TEXT("安全停车中   ·   △ 取消") : TEXT("Parking   /   △ to cancel")) :
+                   (Zh ? TEXT("安全停车中   ·   F 取消") : TEXT("Parking   /   F to cancel")), 302, 40, .95f);
         else if (!Unit.LookingBack() && !Unit.Zooming() &&
             (Now-BoardAt<4.5 || (Unit.GetSpeedKmh()<1.8f && Stars==0)))
         {
-            Notice(Zh ? TEXT("W / S  前后    A / D  转向    空格  刹车    右键  瞄准    左键  开炮    V  回正    F  停车下车") :
+            if (PC->UsesPad())
+                Notice(Zh ? TEXT("右摇杆  炮塔    L1  瞄准    R1  开炮    ×  刹车    □  回正    △  停车下车") :
+                    TEXT("RS  Turret    L1  Aim    R1  Fire    ×  Brake    □  Centre    △  Park & exit"),282,38,.95f);
+            else Notice(Zh ? TEXT("W / S  前后    A / D  转向    空格  刹车    右键  瞄准    左键  开炮    V  回正    F  停车下车") :
                 TEXT("W / S  Drive    A / D  Turn    SPACE  Brake    RMB  Aim    LMB  Fire    V  Centre    F  Park & exit"),282,38,.95f);
         }
         if (Unit.LookingBack() || Unit.BrakingToPark()) return;

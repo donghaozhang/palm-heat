@@ -27,6 +27,9 @@ def maps(t):
     hide=np.clip(236.+grain*5.1+base*2.48-np.exp(-(base/.22)**2)*4.03,181,254)
     fabric=198.+grain*5.3+np.sin(x*math.pi/2.)*3.2+np.cos(y*math.pi/2.)*2.6
     cell=((x+4*(y//8%2))%8-4.)**2+(y%8-4.)**2
+    if t.su:
+        # Stronger pore relief for the narrow red welts under grazing light.
+        hide=np.clip(hide-6.5*np.exp(-(base/.29)**2)+1.2*grain,168,254)
     cloth=np.clip(fabric-66.*np.exp(-cell/1.34)+4.4*np.exp(-((cell-5.)/3.)**2),93,246)
     tyre=np.clip(219+grain*8,145,249)
     marks=(np.abs((y+.72*abs(x%64-32))%31-15)<1.87)
@@ -74,7 +77,7 @@ def finishes(t):
         21:finish((.061,.074,.088) if t.truck else ((.153,.169,.19) if t.su else (.121,.139,.156)),.315,.635),
         22:finish((.007,.015,.019),.063),
         # Diffuse surfaces stay legible inside a shaded cabin, unlike chrome.
-        23:finish((.678,.714,.746) if t.truck else (.38,.395,.405) if t.su else (.681,.68,.671),
+        23:finish((.678,.714,.746) if t.truck else (.209,.224,.241) if t.su else (.681,.68,.671),
                   .402 if t.truck else .47 if t.su else .289,
                   .0 if t.truck else .12 if t.su else .031,2 if t.truck or t.su else 3,255 if t.truck or t.su else 6),
         24:finish((.69,.732,.735),.35,.12,glow=(.027,.033,.04)),

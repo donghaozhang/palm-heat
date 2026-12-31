@@ -302,6 +302,53 @@ struct FPalmTripScreen
         GaugeState=State;
     }
 
+    // Right-hand status tile under the miniature. Keep the live map and
+    // gauges visible. Changing a switch uploads only this tile and its mips.
+    FString LastSwitchTitle, LastSwitchValue;
+    int32 LastSwitch=INDEX_NONE;
+    void SwitchTile(const APalmVehicle& V,UTexture2D* Texture,const TCHAR* Status)
+    {
+        bool Editing=false;
+        FString Title,Value;
+        int32 Index=INDEX_NONE,Count=0;
+        FVector Point=FVector::ZeroVector;
+        float Press=0.f;
+        const bool Visible=V.CabinReadout(false,Editing,Title,Value,Index,Count,Point,Press);
+        if (!Visible || !Editing || Index<0)
+        {
+            Title=TEXT("DRIVE MODE");
+            Value=Status;
+            Index=INDEX_NONE;
+        }
+        else
+        {
+            Title.ToUpperInline();
+            Value.ToUpperInline();
+        }
+        if (Title==LastSwitchTitle && Value==LastSwitchValue && Index==LastSwitch) return;
+        LastSwitchTitle=Title; LastSwitchValue=Value; LastSwitch=Index;
+        W=256; H=160;
+        Pixels.SetNumUninitialized(W*H,EAllowShrinking::No);
+        const FColor Ink(237,247,250),Dim(54,72,96),Base(22,30,49);
+        const FColor Tint=Value==TEXT("AMBER") ? FColor(255,161,76)
+            : Value==TEXT("ICE") ? FColor(67,192,255)
+            : Value==TEXT("TAKE OVER") ? FColor(255,116,80) : FColor(76,233,206);
+        Rect(0,0,W,H,Base);
+        const int32 TitleSize=Title.Len()<=12 ? 3 : 2;
+        Text(*Title,14,15,TitleSize,Tint);
+        Rect(14,50,W-28,2,Dim);
+        const int32 Unit=Value.Len()<=9 ? 4 : 3;
+        Text(*Value,14,74,Unit,Ink);
+        if (Index>=0 && Count>0)
+        {
+            const int32 Pitch=(W-24)/Count;
+            for (int32 I=0; I<Count; ++I)
+                Rect(14+I*Pitch,132,Pitch-5,7,I==Index ? Tint : Dim);
+        }
+        else Text(TEXT("SU7 / ELECTRIC"),14,126,2,FColor(149,177,194));
+        Upload(Texture,736,256);
+    }
+
     void Paint(const APalmVehicle& V,UStaticMeshComponent* Body,const FString& Id,int32 State,const TCHAR* Status,
                const TCHAR* RoadName,TConstArrayView<FVector2D> Preview,FColor Signal,const FVector* Waypoint=nullptr,int32 RoadMetres=-1)
     {
@@ -313,6 +360,7 @@ struct FPalmTripScreen
         auto* Texture=Screen(Body,TEXT("Calima_09"));
         if (!Texture) return;
         const bool Small=Id==TEXT("SU7");
+        if (Small) SwitchTile(V,Texture,Status);
         const int32 X=Small ? 240 : Id==TEXT("Cybertruck") ? 400 : 368;
         W=(Small ? 720 : 1008)-X;
         H=384;

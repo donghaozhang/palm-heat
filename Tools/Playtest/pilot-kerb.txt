@@ -1,0 +1,38 @@
+# Start at the electric sedan with -PalmSU7Start -FixedSeed -UseFixedTimeStep -FPS=30.
+# Keep traffic enabled. Run check_pilot.py on the resulting game log.
+settle 600
+run palm.City.Music 0
+run palm.Life.Busker 0
+run palm.Fare 0
+run palm.Shots.Idle 0
+run palm.Shots.Moments 0
+wait 6
+tap Gamepad_FaceButton_Top
+until seated 12
+wait 1.45
+
+# Confirm the shop, inspect a different address, then close the map without changing the trip.
+say pilot_short_route
+tap Gamepad_DPad_Up
+wait .54
+tap Gamepad_RightShoulder
+wait .66
+shotui preview
+wait .39
+tap Gamepad_FaceButton_Bottom
+wait .79
+tap Gamepad_DPad_Up
+wait .51
+tap Gamepad_RightShoulder
+wait .44
+tap Gamepad_DPad_Down
+wait .69
+shotui nearby
+wait .43
+tap Gamepad_FaceButton_Right
+wait .56
+tap Gamepad_DPad_Down
+until arrived 75
+wait 1.2
+shotui park
+wait .48

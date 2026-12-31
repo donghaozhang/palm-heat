@@ -16,6 +16,37 @@ struct FPalmNavigation
     bool bWalking=false, bChooseOnBoard=false, bBacking=false;
     FVector2D Address=FVector2D::ZeroVector;
 
+    // For a walking choice the pin stays on the user's actual click.
+    // Never route a vehicle to that point or draw a line through buildings.
+    bool bWalkOnly=false;
+    FVector2D WalkOrigin=FVector2D::ZeroVector;
+    bool TrackWalk(const APawn& Pawn,double Now)
+    {
+        const FVector2D At(Pawn.GetActorLocation());
+        const bool InCar=Pawn.IsA<APalmVehicle>();
+        if (InCar && (Source.Get()!=&Pawn || FVector2D::Distance(At,WalkOrigin)>400.)) return false;
+        if (Arrival>=0.) return Now-Arrival<=6.;
+        const double Gap=FVector2D::Distance(At,Address);
+        const int32 M=FMath::RoundToInt32(Gap*.01);
+        if (!InCar && Gap<250.)
+        {
+            Arrival=Now;
+            Metres=0;
+            Chinese=TEXT("已步行到达");
+            English=TEXT("ARRIVED ON FOOT");
+            UE_LOG(LogTemp,Display,TEXT("PALM_PLACES arrived on foot"));
+            return true;
+        }
+        const bool OnFoot=!InCar;
+        if (M==Metres && bWalking==OnFoot && !Chinese.IsEmpty()) return true;
+        if (!InCar && !bWalking) UE_LOG(LogTemp,Display,TEXT("PALM_PLACES walk marker gap_m=%.1f"),Gap*.01);
+        bWalking=OnFoot;
+        Metres=M;
+        Chinese=InCar ? FString::Printf(TEXT("下车步行约 %d 米"),M) : FString::Printf(TEXT("距选点约 %d 米"),M);
+        English=InCar ? FString::Printf(TEXT("WALK ABOUT %d M"),M) : FString::Printf(TEXT("PIN  ~%d M"),M);
+        return true;
+    }
+
     // At the kerb switch to the real shop entrance, without inventing a
     // walkable path through parked cars. The waypoint ends at the counter.
     bool WalkToShop(const APawn& Pawn, double Now)
@@ -89,7 +120,8 @@ struct FPalmNavigation
         }
     }
 
-    bool Build(const APawn& Pawn, FVector2D Point, bool Snap, const PalmPlaces::FPlace* Preview=nullptr)
+    bool Build(const APawn& Pawn, FVector2D Point, bool Snap, const PalmPlaces::FPlace* Preview=nullptr,
+               bool AllowWalk=false)
     {
         TArray<FVector2D> Planned;
         FVector Kerb;
@@ -116,6 +148,21 @@ struct FPalmNavigation
         for (int32 I=Line.Num()-2; I>=0; --I)
             Remaining[I]=Remaining[I+1]+FVector2D::Distance(Line[I],Line[I+1]);
         Metres=FMath::RoundToInt32(Remaining[0]*.01);
+        // Offer this only on a fresh confirmation from a parked car.
+        // Explicit driving, recalculation and boarding keep the road target.
+        const auto* Car=Cast<APalmVehicle>(&Pawn);
+        if (Snap && AllowWalk && Car && (Preview ? Preview->bOfferWalk :
+            FPalmAutoDrive::PreferWalk(*Car,Point,Kerb,Metres)))
+        {
+            UE_LOG(LogTemp,Display,TEXT("PALM_PLACES walk here drive_m=%d direct_m=%.1f"),Metres,
+                   FVector2D::Distance(FVector2D(Pawn.GetActorLocation()),Point)*.01);
+            bWalkOnly=true;
+            WalkOrigin=FVector2D(Pawn.GetActorLocation());
+            Stop=FVector(Point,0.);
+            Line.Reset();
+            Remaining.Reset();
+            return TrackWalk(Pawn,Pawn.GetWorld()->GetTimeSeconds());
+        }
         Guide();
         UE_LOG(LogTemp,Display,TEXT("PALM_GPS %s car=%d length=%d samples=%d stop=%.0f,%.0f cue=%s"),
                Snap ? TEXT("set") : TEXT("replan"),Pawn.IsA<APalmVehicle>(),Metres,Line.Num(),Stop.X,Stop.Y,*English);
@@ -179,7 +226,8 @@ bool APalmController::ReadTrip(PalmMapBeachMM::FGuidance& Out, bool Chinese) con
     if (!Trip) return false;
     Out.bStop=true;
     Out.Stop=Trip->Stop;
-    if (Trip->bWalking)
+    Out.bWalkOnly=Trip->bWalkOnly;
+    if (Trip->bWalking && !Trip->bWalkOnly)
         if (const auto* Shop=FPalmArmory::Find(GetWorld())) Out.Stop=Shop->Entrance();
     Out.Metres=Trip->Metres;
     Out.bArrived=Trip->Arrival>=0.;
@@ -187,7 +235,7 @@ bool APalmController::ReadTrip(PalmMapBeachMM::FGuidance& Out, bool Chinese) con
     Out.Road=Chinese ? TEXT("地图选点") : TEXT("MAP PIN");
     if (!Trip->Name.IsEmpty()) Out.Road=*Trip->Name;
     Out.Instruction=Chinese ? *Trip->Chinese : *Trip->English;
-    if (!Trip->bWalking && !Out.bArrived && Out.Metres>=0) Out.Line=MakeConstArrayView(Trip->Line).RightChop(Trip->Here);
+    if (!Trip->bWalkOnly && !Trip->bWalking && !Out.bArrived && Out.Metres>=0) Out.Line=MakeConstArrayView(Trip->Line).RightChop(Trip->Here);
     return true;
 }
 
@@ -216,6 +264,7 @@ void APalmController::OpenNavigator()
             double Length=0.;
             for (int32 I=P.DriveLine.Num()-1; I>0; --I) Length+=FVector2D::Distance(P.DriveLine[I],P.DriveLine[I-1]);
             P.DriveMetres=FMath::RoundToInt32(Length*.01);
+            P.bOfferWalk=P.Id!=TEXT("armory") && FPalmAutoDrive::PreferWalk(*Car,P.Approach(),P.Parking,P.DriveMetres);
         }
     }
     if (!bReadFavourites)
@@ -290,7 +339,7 @@ void APalmController::ConfirmDestination(bool bAssist)
         NewTrip->Name=Choice->Label;
         At=Choice->Approach();
     }
-    if (!NewTrip->Build(*GetPawn(),At,true,IsPaused() ? Choice : nullptr))
+    if (!NewTrip->Build(*GetPawn(),At,true,IsPaused() ? Choice : nullptr,!bAssist && (!Choice || Choice->bOfferWalk)))
     {
         RejectUntil=FPlatformTime::Seconds()+2.;
         UE_LOG(LogTemp,Display,TEXT("PALM_GPS unavailable"));
@@ -325,6 +374,11 @@ void APalmController::TickNavigation(float Dt)
     const double Now=GetWorld()->GetTimeSeconds();
     if (!Trip || !GetPawn()) return;
     if (!PalmMapBeachMM::On(this)) { ForgetTrip(); return; }
+    if (Trip->bWalkOnly)
+    {
+        if (!Trip->TrackWalk(*GetPawn(),Now)) ForgetTrip();
+        return;
+    }
     const bool Shop=Trip->PlaceId==TEXT("armory");
     if (Trip->Arrival>=0.)
     {
@@ -435,12 +489,15 @@ bool APalmController::HandleNavigation(const FInputKeyEventArgs& Params)
                 SavePlace();
                 return true;
             }
-            if (K==EKeys::Y || K==EKeys::Gamepad_LeftShoulder)
-            {
-                Pad.bActive=K.IsGamepadKey();
-                if (GetPawn() && GetPawn()->ActorHasTag(TEXT("PalmEV"))) ConfirmDestination(true);
-                return true;
-            }
+        }
+        // The driver can still explicitly request the road route for a
+        // nearby address or a free pin instead of accepting a walking cue.
+        if (K==EKeys::Y || K==EKeys::Gamepad_LeftShoulder)
+        {
+            if (!HasPlace && K==EKeys::Y && !bMapPoint && !PointWithMouse(false)) return true;
+            Pad.bActive=K.IsGamepadKey();
+            if (GetPawn() && GetPawn()->ActorHasTag(TEXT("PalmEV"))) ConfirmDestination(true);
+            return true;
         }
     }
     if (Params.Event==IE_Axis)

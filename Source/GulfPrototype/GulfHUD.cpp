@@ -192,7 +192,7 @@ void AGulfHUD::DrawHUD()
         Label(TEXT("HEAT"),X+38*S,Y+96*S,6.f*S,Coral);
         DrawRect(Mint,X+38*S,Y+216*S,245*S,3*S);
         Label(TEXT("MIAMI BEACH  ·  OCEAN DRIVE"),X+38*S,Y+228*S,1.2f*S,Cream);
-        Label(TEXT("ENTER   /   PLAY"),W*.5f,H*.85f,1.4f*S,Cream,true);
+        Label(PC->UsesPad() ? TEXT("×   /   PLAY") : TEXT("ENTER   /   PLAY"),W*.5f,H*.85f,1.4f*S,Cream,true);
         return;
     }
     if(Page==EPalmScreen::Pause || Page==EPalmScreen::Controls || Page==EPalmScreen::Settings){
@@ -220,8 +220,43 @@ void AGulfHUD::DrawHUD()
                     if(Lines[I].Action)Label(Lines[I].Action,Left+185*S,Row,1.12f*S,Cream);
                 }
             };
-            Column(OnFoot,X);
-            Column(Rest,X+500*S);
+            if (PC->UsesPad())
+            {
+                const bool Zh=PalmText::Chinese();
+                const FKeyRow Foot[]={
+                    {TEXT("ON FOOT"),nullptr},
+                    {Zh?TEXT("左 / 右摇杆"):TEXT("LS / RS"),Zh?TEXT("移动 / 视角"):TEXT("Move / look")},
+                    {TEXT("L3 / R3"),Zh?TEXT("冲刺 / 近战"):TEXT("Sprint / melee")},
+                    {TEXT("× / ○"),TEXT("Jump / crouch")},
+                    {TEXT("△"),TEXT("Get into a car, talk, buy")},
+                    {TEXT("L2 / R2"),TEXT("Aim / fire, or punch")},
+                    {TEXT("L1 / R1"),Zh?TEXT("切换武器或商品"):TEXT("Cycle weapon or item")},
+                    {TEXT("□"),Zh?TEXT("装填"):TEXT("Reload")},
+                    {Zh?TEXT("左 / 右"):TEXT("Left / Right"),Zh?TEXT("视角 / 购买"):TEXT("View / purchase")},
+                    {Zh?TEXT("下"):TEXT("Down"),Zh?TEXT("收起武器"):TEXT("Holster")},
+                    {TEXT("OPTIONS"),Zh?TEXT("暂停"):TEXT("Pause")}
+                };
+                const FKeyRow Drive[]={
+                    {TEXT("DRIVING"),nullptr},
+                    {TEXT("R2 / L2"),TEXT("Gas / brake, reverse")},
+                    {TEXT("× / ○"),Zh?TEXT("手刹 / 喇叭"):TEXT("Handbrake / horn")},
+                    {TEXT("□ / L1"),TEXT("View / look back")},
+                    {TEXT("△ / R1"),Zh?TEXT("下车 / 扔手榴弹"):TEXT("Exit / grenade")},
+                    {Zh?TEXT("下 / 右"):TEXT("Down / Right"),Zh?TEXT("辅助驾驶 / 预设路线"):TEXT("Pilot / preset route")},
+                    {Zh?TEXT("导航"):TEXT("NAVIGATION"),nullptr},
+                    {Zh?TEXT("触摸板 / 上"):TEXT("Touchpad / Up"),Zh?TEXT("打开地图"):TEXT("Open map")},
+                    {Zh?TEXT("左摇杆"):TEXT("Left stick"),Zh?TEXT("移动选点"):TEXT("Move cursor")},
+                    {Zh?TEXT("十字键"):TEXT("D-pad"),Zh?TEXT("微调选点"):TEXT("Fine adjustment")},
+                    {TEXT("× / △ / ○"),Zh?TEXT("开始导航 / 清除 / 返回"):TEXT("Navigate / clear / back")}
+                };
+                Column(Foot,X);
+                Column(Drive,X+500*S);
+            }
+            else
+            {
+                Column(OnFoot,X);
+                Column(Rest,X+500*S);
+            }
         }else{
             const UPalmAuto* const Auto=UPalmAuto::Of(GetWorld());
             const TCHAR* Main[]={TEXT("Resume"),TEXT("Controls"),TEXT("Settings"),Auto && Auto->IsOn()?TEXT("Play yourself"):TEXT("Let him play by himself"),PC->AsksToQuit()?TEXT("Press again to quit"):TEXT("Quit game")};
@@ -240,7 +275,9 @@ void AGulfHUD::DrawHUD()
             }
             if(Page==EPalmScreen::Settings)Label(PalmSettings::Hint(PC->GetMenuRow()),X,H*.84f-36*S,S,FLinearColor(Cream.R,Cream.G,Cream.B,.65f));
         }
-        Label(Page==EPalmScreen::Pause?TEXT("UP / DOWN    ·    ENTER TO SELECT"):TEXT("ENTER   /   BACK"),X,H*.84f,S,PC->PointsAtBack()?Mint:Cream);
+        const TCHAR* Footer=Page==EPalmScreen::Pause?TEXT("UP / DOWN    ·    ENTER TO SELECT"):TEXT("ENTER   /   BACK");
+        if (PC->UsesPad()) Footer=PalmText::Chinese() ? TEXT("十字键 选择     × 确认     ○ 返回") : TEXT("D-pad  Select     ×  Confirm     ○  Back");
+        Label(Footer,X,H*.84f,S,PC->PointsAtBack()?Mint:Cream);
         return;
     }
     if(PC->GetScreen()==EPalmScreen::Map){

@@ -28,9 +28,11 @@ class Fascia:
         # longitudinal separation from extremity, breadth and shoulder height
         if d>0:
             if t.su:
-                keys=[(0,0,0,64.82),(19,1.2,19,64.92),(39,3.9,39,66.01),
-                      (53,7.95,53,67.63),(65,13.3,64.8,69.88),(79,21.4,77.2,74.04),
-                      (91,30.5,85.6,75.94),(101,39.8,91.4,77.2)]
+                # The nose falls away between the two standing lamps. Round
+                # the sides progressively towards the wheel openings.
+                keys=[(0,0,0,60.84),(19,1.33,19.,61.37),(39,4.89,39.,63.34),
+                      (53,9.21,53.,66.57),(65,14.28,64.8,70.91),(79,23.42,77.2,75.88),
+                      (91,32.34,86.49,77.65),(101,40.87,92.02,78.62)]
             else:
                 keys=[(0,0,0,67.4),(20,1.,20,67.1),(40,3.1,40,67.),
                       (54,5.1,54,69.9),(66,9.4,66,73.7),(80,16.,78.8,76.5),
@@ -63,7 +65,7 @@ class Fascia:
                       (46,50.3,46,61.3),(56.,50.5,56,67.1),
                       (68,52.61,68,71.1),(76,55.1,76,73.3),(79.,60.4,79,72.9),
                       (80.,64.8,80.,68.8)]
-                running=[(37.7,53.2),(49.,56.89),(63.,60.85),(73.,64.21),(78.05,65.73)]
+                running=[(37.7,53.2),(49.,55.92),(63.,60.40),(73.,64.01),(78.05,65.73)]
                 lower=[(38.4,53.3),(45.,52.28),(55.,51.96),(64.,53.41)]
             else:
                 lamp=[(43.,60.4,43.,60.96),(48.,58.7,48.,63.4),
@@ -73,7 +75,7 @@ class Fascia:
                 lower=[(82.4,69.9),(79.1,64.7),(75.,60.11),(69.,59.),(66.,59.19)]
             self.lamp=lamp,running,lower
             key=np.asarray(lamp).T[0]
-            stations=([46.,50.,59.,73.,88.,98.,102.,104.] if t.su else
+            stations=([42.,46.,54.,69.,84.,94.,99.,102.] if t.su else
                       [42.,48.3,58.,70.,82.,88.,93.,98.])
             self.station=Profile(np.column_stack((key,stations)))
             self.border=trace(lamp,6)
@@ -119,7 +121,7 @@ class Fascia:
             if t.su:
                 # A high shoulder on the lamp side of the drawn wing, falling
                 # back to the original hard point at the wheel opening.
-                rise=(5.72+1.21*np.exp(-((k-77.)/19.)**2))*ramp(112.,84.,k)
+                rise=(.91+3.43*np.exp(-((k-78.)/26.)**2))*ramp(112.,84.,k)
                 # The lens is high but the corner must roll down and back
                 # into the top of the wheel arch without a raised horn.
                 rise*=1.-.72*ramp(61.,83.,k)*ramp(.779,1.,h)
@@ -138,7 +140,7 @@ class Fascia:
         g=self.station(k)
         # Parameter heights before the shoulder is drawn upwards.
         if self.t.su:
-            shift=2.29-.97*ramp(45.,68.,k)+.92*ramp(71.,80.,k)
+            shift=1.13-.41*ramp(45.,68.,k)+1.37*ramp(71.,80.,k)
         else:
             shift=2.08-.42*ramp(43.,67.,k)+.42*ramp(62.,87.,k)
         z0,z1=[fn(k) for fn in self.limits]
@@ -235,8 +237,8 @@ class Fascia:
             # Draw the radius of the air channel through the front wing
             # all the way up to the leading edge of the lamp aperture.
             if t.su:
-                p[...,2]+=arch*(3.68*np.exp(-((w-74.)/13.4)**2)
-                      -2.45*np.exp(-((w-53.+q*7.2)/7.6)**2)-1.44*np.exp(-(w/36.)**2))
+                p[...,2]+=arch*(5.84*np.exp(-((w-74.)/14.7)**2)
+                      -3.32*np.exp(-((w-53.+q*7.2)/8.44)**2)-1.75*np.exp(-(w/34.)**2))
             else:
                 p[...,2]+=arch*(1.58*np.exp(-((w-74.)/12.4)**2)-1.36*np.exp(-((w-52.)/6.3)**2))
         else:
@@ -376,7 +378,7 @@ class Fascia:
                 self.flash(METAL,np.array([(48.,61.2),(57.,62.65),(64.,64.25)])*[s,1],1.95,.27,n=5,lod=1)
                 for u in np.arange(54.,62.,1.33):
                     self.flash(ALLOY,np.array([(u,59.9+(u-54.)*.144),(u-.31,61.1+(u-54.)*.16)])*[s,1],1.6,.29,n=3,lod=0)
-            for p,r in ((running,.824 if t.su else .47),(lower,.441 if t.su else .86)):
+            for p,r in ((running,.945 if t.su else .47),(lower,.532 if t.su else .86)):
                 self.flash(DRL if t.su or p is running else LIGHT,np.array(p)*[s,1],1.67,r,n=6)
             if t.su:
                 self.flash(LIGHT,np.array([(43.,53.3),(50.,52.4),(55.,52.2),(61.4,53.5)])*[s,1],1.89,.606,n=4,lod=1)
@@ -491,7 +493,19 @@ class Fascia:
                 blade=self.patch(BLACK,mirror([(57,15.7,57,16.),(67.,15.75,67.,18.45),
                           (89.,15.73,89.,19.2),(106.,15.43,106.,19.13),(111.,15.12,111.,18.37)]),.76,n=7)
                 t.strip(GRAPHITE,blade[:,0],blade[:,0]+Z*.52+Y*s*2.,X+Y*s)
-                self.flash(BLACK,line([(0,15.4),(23,15.73),(44.,16.2),(62.,18.),(77.,17.2),(91.1,16.)]),1.67,1.41,n=10)
+                # One curved splitter, with a separate lower edge and an
+                # underside. Fade into the painted lip before the tyre.
+                j=samples(0.,108.,40)
+                out=ramp(0.,24.,j)*ramp(108.,94.,j)
+                z=t.lip+1.08+1.09*ramp(57.,89.,j)
+                low=self.face(s*j,z,1.65)+X*(1.26*out[:,None])
+                high=self.face(s*j,16.82+2.33*ramp(52.,71.,j),1.54)
+                bottom=low-X*.44-Z*.862
+                t.strip(PIANO,low,high,X+Y*s*.72,reduce=(2,1))
+                t.strip(GRAPHITE,low,bottom,X-Z*.28,reduce=(2,1))
+                t.strip(BLACK,bottom,bottom-X*5.82,-Z,reduce=(2,1))
+                t.tube(ALLOY,low+X*.075,.146,5,lod=1)
+                t.tube(PIANO,high,.237,6,lod=1)
             else:
                 # Four real, rolled louvres. The upper faces pick up the
                 # road and sky independently of the dark intake behind them.

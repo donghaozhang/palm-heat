@@ -1,6 +1,8 @@
 // Street guidance belongs to the player, not a seat or an autopilot.
 // Units are world centimetres until a distance is shown to the player.
 #include "PalmAutoDrive.h"
+#include "PalmText.h"
+#include "Misc/ConfigCacheIni.h"
 
 struct FPalmNavigation
 {
@@ -10,7 +12,42 @@ struct FPalmNavigation
     TArray<double> Remaining;
     int32 Here=0, Metres=0, Turn=0;
     double Retry=0., Arrival=-1.;
-    FString English, Chinese;
+    FString English, Chinese, PlaceId, Name;
+    bool bWalking=false;
+
+    // At the kerb switch to the real shop entrance, without inventing a
+    // walkable path through parked cars. The waypoint ends at the counter.
+    bool WalkToShop(const APawn& Pawn, double Now)
+    {
+        if (PlaceId!=TEXT("armory") || !Pawn.IsA<AGulfCharacter>()) return false;
+        const auto* Shop=FPalmArmory::Find(Pawn.GetWorld());
+        if (!Shop) return false;
+        const FVector HereNow=Pawn.GetActorLocation();
+        const double Gap=FVector::Dist2D(HereNow,Shop->Entrance());
+        if (Gap>7800.) return false;
+        if (!bWalking) UE_LOG(LogTemp,Display,TEXT("PALM_PLACES walk shop gap_m=%.1f"),Gap*.01);
+        bWalking=true;
+        Turn=0;
+        Metres=FMath::RoundToInt32(Gap*.01);
+        if (Shop->AtCounter(HereNow))
+        {
+            Arrival=Now;
+            Metres=0;
+            English=TEXT("AT COUNTER");
+            Chinese=TEXT("已到武器店柜台");
+        }
+        else if (Gap<250. || Shop->InShowroom(HereNow))
+        {
+            English=TEXT("GO TO COUNTER");
+            Chinese=TEXT("请到柜台选购");
+        }
+        else
+        {
+            English=FString::Printf(TEXT("SHOP  %d M"),Metres);
+            Chinese=FString::Printf(TEXT("步行至店门  %d 米"),Metres);
+        }
+        return true;
+    }
 
     void Guide()
     {
@@ -122,12 +159,15 @@ bool APalmController::ReadTrip(PalmMapBeachMM::FGuidance& Out, bool Chinese) con
     if (!Trip) return false;
     Out.bStop=true;
     Out.Stop=Trip->Stop;
+    if (Trip->bWalking)
+        if (const auto* Shop=FPalmArmory::Find(GetWorld())) Out.Stop=Shop->Entrance();
     Out.Metres=Trip->Metres;
     Out.bArrived=Trip->Arrival>=0.;
     Out.Turn=Trip->Turn;
     Out.Road=Chinese ? TEXT("地图选点") : TEXT("MAP PIN");
+    if (!Trip->Name.IsEmpty()) Out.Road=*Trip->Name;
     Out.Instruction=Chinese ? *Trip->Chinese : *Trip->English;
-    if (!Out.bArrived && Out.Metres>=0) Out.Line=MakeConstArrayView(Trip->Line).RightChop(Trip->Here);
+    if (!Trip->bWalking && !Out.bArrived && Out.Metres>=0) Out.Line=MakeConstArrayView(Trip->Line).RightChop(Trip->Here);
     return true;
 }
 
@@ -143,6 +183,17 @@ void APalmController::OpenNavigator()
     GetViewportSize(W,H);
     const FVector Focus=Trip ? Trip->Stop : GetPawn() ? GetPawn()->GetActorLocation() : FVector::ZeroVector;
     CursorUV=PalmMapBeachMM::WorldToCursor(W,H,FVector2D(Focus));
+    PlaceIndex=INDEX_NONE;
+    Places.Reset();
+    if (GetPawn()) PalmPlaces::Read(*GetPawn(),Places);
+    if (!bReadFavourites)
+    {
+        if (!PlaysUnattended() && GConfig)
+            GConfig->GetArray(TEXT("PalmPlaces"),TEXT("Saved"),Favourites,GGameUserSettingsIni);
+        bReadFavourites=true;
+    }
+    for (auto& P : Places) P.Saved=Favourites.Contains(P.Id);
+    Places.StableSort([](const PalmPlaces::FPlace& A,const PalmPlaces::FPlace& B){return A.Saved && !B.Saved;});
     bMapPoint=Pad.bActive;
     RejectUntil=0.;
     MapStick=FVector2D::ZeroVector;
@@ -161,25 +212,66 @@ bool APalmController::PointWithMouse(bool Click)
     return true;
 }
 
-void APalmController::ConfirmDestination()
+void APalmController::FocusPlace(int32 Index)
+{
+    PlaceIndex=Index;
+    RejectUntil=0.;
+    MapStick=FVector2D::ZeroVector;
+    bMapPoint=true;
+    if (!Places.IsValidIndex(Index)) return;
+    int32 W=0,H=0;
+    GetViewportSize(W,H);
+    CursorUV=PalmMapBeachMM::WorldToCursor(W,H,FVector2D(Places[Index].At));
+    UE_LOG(LogTemp,Display,TEXT("PALM_PLACES focus=%s row=%d"),*Places[Index].Id,Index);
+}
+
+void APalmController::SavePlace()
+{
+    if (!Places.IsValidIndex(PlaceIndex)) return;
+    auto& P=Places[PlaceIndex];
+    P.Saved=!P.Saved;
+    if (P.Saved) Favourites.AddUnique(P.Id);
+    else Favourites.Remove(P.Id);
+    if (!PlaysUnattended() && GConfig)
+    {
+        GConfig->SetArray(TEXT("PalmPlaces"),TEXT("Saved"),Favourites,GGameUserSettingsIni);
+        GConfig->Flush(false,GGameUserSettingsIni);
+    }
+    UE_LOG(LogTemp,Display,TEXT("PALM_PLACES saved=%d id=%s"),int32(P.Saved),*P.Id);
+}
+
+void APalmController::ConfirmDestination(bool bAssist)
 {
     if (!GetPawn()) return;
     int32 W=0,H=0;
     GetViewportSize(W,H);
     auto NewTrip=MakeShared<FPalmNavigation>();
-    const auto At=PalmMapBeachMM::CursorToWorld(W,H,CursorUV);
+    auto At=PalmMapBeachMM::CursorToWorld(W,H,CursorUV);
+    if (Places.IsValidIndex(PlaceIndex))
+    {
+        const auto& P=Places[PlaceIndex];
+        NewTrip->PlaceId=P.Id;
+        NewTrip->Name=P.Label;
+        At=FVector2D(P.At);
+        // Keep the two parked cars in front of the door clear. The marked
+        // entrance stays at the building; only the road approach is offset.
+        if (P.Id==TEXT("armory")) At.Y+=1450.;
+    }
     if (!NewTrip->Build(*GetPawn(),At,true))
     {
         RejectUntil=FPlatformTime::Seconds()+2.;
         UE_LOG(LogTemp,Display,TEXT("PALM_GPS unavailable"));
         return;
     }
-    // Selection is guidance only. It must never start driving or leave a
-    // previous pilot in charge of a different destination.
+    // A normal pin never engages the pilot. A dedicated shortcut can
+    // engage it after the new legal stop has replaced the old one.
     if (auto* Car=Cast<APalmVehicle>(GetPawn())) PalmMapBeachMM::CancelPilot(*Car);
     if (auto* Bot=UPalmAuto::Of(GetWorld()); Bot && Bot->IsOn()) Bot->Set(false,TEXT("selected destination"));
     Trip=NewTrip;
+    UE_LOG(LogTemp,Display,TEXT("PALM_PLACES navigate=%s assist=%d"),*Trip->PlaceId,int32(bAssist));
     ToggleMap();
+    if (bAssist)
+        if (auto* Car=Cast<APalmVehicle>(GetPawn())) Car->StartNavigationPilot();
 }
 
 void APalmController::TickNavigation(float Dt)
@@ -190,7 +282,7 @@ void APalmController::TickNavigation(float Dt)
         // The map reticle belongs to the stick or arrow keys. Never poll a
         // desktop pointer over it while waiting for the player to confirm.
         const double Speed=FMath::Clamp((MapStick.Size()-.19)/.81,0.,1.);
-        if (Speed>0.)
+        if (Speed>0. && PlaceIndex==INDEX_NONE)
         {
             CursorUV=(CursorUV+MapStick.GetSafeNormal()*(Speed*Speed*.48*Dt)).ClampAxes(0.,1.);
             bMapPoint=Pad.bActive=true;
@@ -198,8 +290,27 @@ void APalmController::TickNavigation(float Dt)
         return;
     }
     const double Now=GetWorld()->GetTimeSeconds();
-    if (!PalmMapBeachMM::On(this) || (Trip->Arrival>=0. && Now-Trip->Arrival>6.)) ForgetTrip();
-    else if (GetPawn()) Trip->Follow(*GetPawn(),Now);
+    if (!Trip || !GetPawn()) return;
+    if (!PalmMapBeachMM::On(this)) { ForgetTrip(); return; }
+    const bool Shop=Trip->PlaceId==TEXT("armory");
+    if (Trip->Arrival>=0.)
+    {
+        if (Shop && !Trip->bWalking && GetPawn()->IsA<AGulfCharacter>()) Trip->Arrival=-1.;
+        else
+        {
+            const double Grace=Shop && !Trip->bWalking ? 120. : 6.;
+            if (Now-Trip->Arrival>Grace || FVector::Dist2D(GetPawn()->GetActorLocation(),Trip->Stop)>7800.) ForgetTrip();
+            return;
+        }
+    }
+    if (Trip->WalkToShop(*GetPawn(),Now)) return;
+    if (Trip->bWalking) { Trip->bWalking=false; Trip->Source.Reset(); Trip->Retry=0.; }
+    Trip->Follow(*GetPawn(),Now);
+    if (Trip->Arrival>=0. && Shop)
+    {
+        Trip->Chinese=TEXT("已到店附近  ·  下车步行");
+        Trip->English=TEXT("PARKED  /  WALK TO SHOP");
+    }
 }
 
 bool APalmController::HandleNavigation(const FInputKeyEventArgs& Params)
@@ -212,6 +323,16 @@ bool APalmController::HandleNavigation(const FInputKeyEventArgs& Params)
         // gameplay frame. It is not a request to rotate the camera.
         if (Screen==EPalmScreen::Map || !FApp::HasFocus() || (PlaysUnattended() && Pad.bActive) ||
             (Screen==EPalmScreen::Playing && FPlatformTime::Seconds()-ScreenAt<.18)) return true;
+    }
+    if (Screen==EPalmScreen::Playing && Down)
+    {
+        bool Open=false;
+        if (auto* Car=Cast<APalmVehicle>(GetPawn()); Car && Car->HandleCabinKey(K,Open))
+        {
+            Pad.bActive=K.IsGamepadKey();
+            if (Open) ToggleMap();
+            return true;
+        }
     }
     if (K==EKeys::M && Down) Pad.bActive=false;
     const bool Touch=K==EKeys::Gamepad_Special_Left;
@@ -227,6 +348,56 @@ bool APalmController::HandleNavigation(const FInputKeyEventArgs& Params)
         return true;
     }
     if (!PalmMapBeachMM::On(this)) return false;
+    if (Down && !Places.IsEmpty())
+    {
+        const bool HasPlace=Places.IsValidIndex(PlaceIndex);
+        if (K==EKeys::Tab || K==EKeys::Gamepad_RightShoulder)
+        {
+            Pad.bActive=K.IsGamepadKey();
+            FocusPlace(HasPlace ? INDEX_NONE : 0);
+            return true;
+        }
+        if (K==EKeys::LeftMouseButton)
+        {
+            float X,Y;
+            int32 W=0,H=0;
+            GetViewportSize(W,H);
+            bool Save=false,Assist=false;
+            const int32 Hit=GetMousePosition(X,Y) ? PalmPlaces::FLayout(W,H,Places.Num()).Hit(X,Y,Save,Assist) : INDEX_NONE;
+            if (Hit!=INDEX_NONE)
+            {
+                Pad.bActive=false;
+                if (Hit==Places.Num() && !HasPlace) { FocusPlace(0); return true; }
+                if (Places.IsValidIndex(Hit)) FocusPlace(Hit);
+                if (Save) SavePlace();
+                else if (!Assist || (GetPawn() && GetPawn()->ActorHasTag(TEXT("PalmEV")))) ConfirmDestination(Assist);
+                return true;
+            }
+        }
+        if (HasPlace)
+        {
+            const int Step=(K==EKeys::Down || K==EKeys::Gamepad_DPad_Down || K==EKeys::Gamepad_LeftStick_Down)
+                          -(K==EKeys::Up || K==EKeys::Gamepad_DPad_Up || K==EKeys::Gamepad_LeftStick_Up);
+            if (Step)
+            {
+                Pad.bActive=K.IsGamepadKey();
+                FocusPlace((PlaceIndex+Step+Places.Num())%Places.Num());
+                return true;
+            }
+            if (K==EKeys::F || K==EKeys::Gamepad_FaceButton_Left)
+            {
+                Pad.bActive=K.IsGamepadKey();
+                SavePlace();
+                return true;
+            }
+            if (K==EKeys::Y || K==EKeys::Gamepad_LeftShoulder)
+            {
+                Pad.bActive=K.IsGamepadKey();
+                if (GetPawn() && GetPawn()->ActorHasTag(TEXT("PalmEV"))) ConfirmDestination(true);
+                return true;
+            }
+        }
+    }
     if (Params.Event==IE_Axis)
     {
         if (K==EKeys::Gamepad_LeftX) MapStick.X=Params.AmountDepressed;
@@ -235,7 +406,7 @@ bool APalmController::HandleNavigation(const FInputKeyEventArgs& Params)
     }
     if (K==EKeys::LeftMouseButton)
     {
-        if (Down && PointWithMouse(true)) ConfirmDestination();
+        if (Down && PointWithMouse(true)) { PlaceIndex=INDEX_NONE; ConfirmDestination(); }
         return true;
     }
     if (K==EKeys::RightMouseButton || K==EKeys::Gamepad_FaceButton_Top || K==EKeys::BackSpace)
@@ -244,6 +415,7 @@ bool APalmController::HandleNavigation(const FInputKeyEventArgs& Params)
         {
             Pad.bActive=K.IsGamepadKey();
             if (auto* Car=Cast<APalmVehicle>(GetPawn())) PalmMapBeachMM::CancelPilot(*Car);
+            PlaceIndex=INDEX_NONE;
             ForgetTrip();
             RejectUntil=0.;
         }
@@ -264,6 +436,7 @@ bool APalmController::HandleNavigation(const FInputKeyEventArgs& Params)
     const int DY=(K==EKeys::Down || K==EKeys::Gamepad_DPad_Down)-(K==EKeys::Up || K==EKeys::Gamepad_DPad_Up);
     if (DX || DY)
     {
+        if (PlaceIndex!=INDEX_NONE) return true;
         if (Down || Params.Event==IE_Repeat)
         {
             CursorUV=(CursorUV+FVector2D(DX,DY)*.018).ClampAxes(0.,1.);

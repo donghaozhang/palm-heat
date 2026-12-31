@@ -54,6 +54,8 @@ public:
     /** Empty in vehicles without cockpit assistance, or while walking to a seat. */
     FString PilotHint(bool Chinese) const;
     void StartNavigationPilot() { if (ActorHasTag(TEXT("PalmEV"))) TogglePilot(); }
+    /** True only when the electric car's own instruments are in view. */
+    bool HasEVCabinView() const;
     bool HandleCabinKey(FKey Key, bool& bOpenMap);
     bool CabinReadout(bool Chinese, bool& Editing, FString& Label, FString& Value,
                       int32& Index, int32& Count, FVector& WorldPoint, float& Press) const;

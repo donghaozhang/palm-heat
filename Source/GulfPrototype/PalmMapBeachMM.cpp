@@ -128,6 +128,12 @@ FView MakeView(float X, float Y, float SizePx, float CentreE, float CentreN, flo
     return V;
 }
 
+FView CityView(float W, float H)
+{
+    const float Size=FMath::Min(H*.84f,W*.62f);
+    return MakeView((W-Size)*.5f,(H-Size)*.5f,Size,(B::BoundsWest+B::BoundsEast)*.5f,(B::BoundsSouth+B::BoundsNorth)*.5f,0.f);
+}
+
 struct FDrawn { int32 Rects = 0, Tris = 0; };
 
 void AddTri(TArray<FCanvasUVTri>& Tris, const FVector2D& A, const FVector2D& Bq, const FVector2D& C, const FLinearColor& Color)
@@ -538,6 +544,26 @@ void Said()
 }
 }
 
+FVector2D PalmMapBeachMM::WorldToCursor(float W, float H, FVector2D World)
+{
+    const FView V=CityView(W,H);
+    return ((V.PF(World.X*.01,-World.Y*.01)-FVector2D(V.X0,V.Y0))/(V.X1-V.X0)).ClampAxes(0.,1.);
+}
+
+FVector2D PalmMapBeachMM::CursorToWorld(float W, float H, FVector2D Cursor)
+{
+    const FView V=CityView(W,H);
+    return (Cursor*(V.X1-V.X0)+FVector2D(V.OffE,-V.OffN))*(100./V.K);
+}
+
+bool PalmMapBeachMM::PointerToCursor(float W, float H, FVector2D Pointer, FVector2D& Cursor)
+{
+    const FView V=CityView(W,H);
+    if (Pointer.X<V.X0 || Pointer.Y<V.Y0 || Pointer.X>=V.X1 || Pointer.Y>=V.Y1) return false;
+    Cursor=(Pointer-FVector2D(V.X0,V.Y0))/(V.X1-V.X0);
+    return true;
+}
+
 bool PalmMapBeachMM::On(const UObject* WorldContext)
 {
     const UWorld* World = GEngine ? GEngine->GetWorldFromContextObject(WorldContext, EGetWorldErrorMode::ReturnNull) : nullptr;
@@ -623,7 +649,7 @@ void PalmMapBeachMM::DrawMini(AGulfHUD& Hud, UCanvas* Canvas, float W, float H, 
     FDrawn Drawn;
     Hud.DrawRect(Paper, V.X0 - 4 * S, V.Y0 - 4 * S, (V.X1 - V.X0) + 8 * S, (V.Y1 - V.Y0) + 8 * S);
     DrawTable(Hud, Canvas, V, V.K >= .3f ? B::ShowBig : B::ShowMini, Drawn);
-    const auto Trip=Guidance(Cast<APalmVehicle>(Pawn),PalmText::Chinese());
+    const auto Trip=Guidance(Pawn,PalmText::Chinese());
     DrawJourney(Canvas,V,Trip,S);
     if (const auto* Store = FPalmArmory::Find(Hud.GetWorld()))
     {
@@ -636,7 +662,7 @@ void PalmMapBeachMM::DrawMini(AGulfHUD& Hud, UCanvas* Canvas, float W, float H, 
     if (Pawn) DrawArrow(Canvas, Mark, FVector2D(B::DirEast(Facing), -B::DirNorth(Facing)), 6.f * S, 1.6f * S);
     const FString Name = PalmMapBeachMM::PlaceNameHere(Hud.GetWorld(), At);
     Hud.DrawRect(Trip.Road ? Shade(Nav::Sign) : Paper,Left-4*S,Top-31*S,Size+8*S,29*S);
-    MapText(Canvas,Trip.Road ? FString(Trip.Road) : Name, Left+4*S, Top-27*S, .87f*S,Trip.Road ? Paper : Ink);
+    MapText(Canvas,Trip.Instruction ? FString(Trip.Instruction) : Trip.Road ? FString(Trip.Road) : Name, Left+4*S, Top-27*S, .87f*S,Trip.Road ? Paper : Ink);
     if (Saying())
     {
         UE_LOG(LogTemp, Display, TEXT("PALM_MM mini world=(%.0f,%.0f) yaw=%.1f map=(E %.1f, N %.1f) name=\"%s\" window=(E %.1f..%.1f, N %.1f..%.1f) span=%.0f px_per_m=%.3f box=(%d,%d,%d,%d) arrow=(%.0f,%.0f) arrow_dir=(%.2f,%.2f) rects=%d tris=%d canvas=(%.0f,%.0f)"),
@@ -652,10 +678,10 @@ void PalmMapBeachMM::DrawBig(AGulfHUD& Hud, UCanvas* Canvas, float W, float H, f
     if (!Canvas || !Canvas->Canvas) return;
     const bool Zh=PalmText::Chinese();
     const APawn* const Pawn=PawnOf(Hud);
-    const auto Trip=Guidance(Cast<APalmVehicle>(Pawn),Zh);
+    const auto Trip=Guidance(Pawn,Zh);
     const float Size=FMath::Min(H*.84f,W*.62f);
     const float Top=(H-Size)*.5f;
-    const FView V=MakeView((W-Size)*.5f,Top,Size,(B::BoundsWest+B::BoundsEast)*.5f,(B::BoundsSouth+B::BoundsNorth)*.5f,0.f);
+    const FView V=CityView(W,H);
     Hud.DrawRect(Shade(0xeff3f7,.98f),0,0,W,H);
     Hud.DrawRect(Shadow,V.X0-6*S,V.Y0-3*S,Size+12*S,Size+13*S);
     Hud.DrawRect(Paper,V.X0-6*S,V.Y0-6*S,Size+12*S,Size+12*S);
@@ -777,7 +803,8 @@ void PalmMapBeachMM::DrawBig(AGulfHUD& Hud, UCanvas* Canvas, float W, float H, f
         const FString Caption = Trip.bArrived ? (Zh ? TEXT("已抵达") : TEXT("Arrived")) :
             Trip.Road ? (Zh ? TEXT("正在导航") : TEXT("Navigation")) : (Zh ? TEXT("当前位置") : TEXT("Your location"));
         MapText(Canvas,Caption,Left+17*K,Y+10*K,.84f*K,Shade(0xc2f1e1));
-        const FString Title=Trip.Road ? FString(Trip.Road) : Name;
+        const FString Destination=Trip.Instruction ? PlaceName(Trip.Stop) : FString();
+        const FString Title=!Destination.IsEmpty() ? Destination : Trip.Road ? FString(Trip.Road) : Name;
         const float NameSize=Title.Len()>17 ? .82f : Title.Len()>12 ? 1.0f : 1.18f;
         MapText(Canvas,Title,Left+17*K,Y+37*K,NameSize*K,Paper);
         float LY=Y+116*K;
@@ -802,13 +829,51 @@ void PalmMapBeachMM::DrawBig(AGulfHUD& Hud, UCanvas* Canvas, float W, float H, f
         Row(TEXT("Ammo"),[&](const FVector2D& P){Item(P,TEXT("ammo"));});
         Hud.DrawRect(Shade(Nav::Block),Left+14*K,Y+500*K,Width-28*K,1.5*K);
         const int32 Metres=FMath::RoundToInt32(FVector::Dist2D(At,Trip.Stop)*.01);
-        const FString Footer=Trip.bStop ?
+        const FString Footer=Trip.Metres>=0 ?
+            (Zh ? FString::Printf(TEXT("沿路剩余   %d 米"),Trip.Metres) : FString::Printf(TEXT("Route   %d m"),Trip.Metres)) :
+            Trip.Instruction ? FString(Trip.Instruction) : Trip.bStop ?
             (Zh ? FString::Printf(TEXT("直线距离   %d 米"),Metres) : FString::Printf(TEXT("Direct distance   %d m"),Metres)) :
             (Zh ? TEXT("海滨街区   ·   道路地图") : TEXT("Beach Strip   /   Streets"));
         MapText(Canvas,Footer,Left+15*K,Y+510*K,.82f*K,Muted);
     }
     Guide.Draw(Hud,Canvas,W-V.X1,V.X1,Top,Size,Store,Pawn);
-    MapText(Canvas,TEXT("M   /   CLOSE MAP"),W*.5f,Top+Size+14*S,.88f*S,Ink,true);
+    if (PC && PC->CursorVisible())
+    {
+        const FVector2D Aim=FVector2D(V.X0,V.Y0)+PC->MapCursor()*(V.X1-V.X0);
+        const auto Point=CursorToWorld(W,H,PC->MapCursor());
+        const auto Label=PlaceName(FVector(Point,0.));
+        const auto Accent=PC->MapRejected() ? Red : BlueInk;
+        // Leave a hole in the sight so that the destination and narrow
+        // parallel streets are still legible at the moment of confirmation.
+        for (int Pass=0; Pass<2; ++Pass)
+        {
+            const float R=(Pass ? 1.3f : 2.7f)*S;
+            for (const int Sign : {-1,1})
+            {
+                const float D=(Sign>0 ? 6 : -18)*S;
+                Hud.DrawRect(Pass ? Accent : Paper,Aim.X+D,Aim.Y-R,12*S,2*R);
+                Hud.DrawRect(Pass ? Accent : Paper,Aim.X-R,Aim.Y+D,2*R,12*S);
+            }
+        }
+        if (!Label.IsEmpty() && !PC->MapRejected() && (Aim-Mark).Size()>25*S)
+        {
+            const float Width=FMath::Min(Size*.82f,FMath::Clamp(38.f+Label.Len()*8.7f,108.f,274.f)*S);
+            const float X=FMath::Clamp(float(Aim.X),V.X0+Width*.5f,V.X1-Width*.5f);
+            const float Y=Aim.Y<V.Y0+62*S ? Aim.Y+24*S : Aim.Y-53*S;
+            Hud.DrawRect(Shadow,X-Width*.5f,Y+3*S,Width,29*S);
+            Hud.DrawRect(BlueInk,X-Width*.5f,Y,Width,29*S);
+            MapText(Canvas,Label,X,Y+4*S,.82f*S,Paper,true);
+        }
+    }
+    const bool Pad=PC && PC->UsesPad();
+    const bool Reject=PC && PC->MapRejected();
+    const TCHAR* Tips=Reject ?
+        (Zh ? TEXT("附近没有可到达的路边，请靠近街道再选") : TEXT("No accessible stop here. Pick a point closer to a road.")) :
+        Pad ? (Zh ? TEXT("左摇杆  选点     ×  导航     △  清除     ○  返回") :
+                    TEXT("Left stick  Move     ×  Navigate     △  Clear     ○  Back")) :
+              (Zh ? TEXT("左键  导航     右键  清除     方向键  微调     回车  确认     M  返回") :
+                    TEXT("Click to navigate     Right click to clear     Arrows to move     Enter to set     M to close"));
+    MapText(Canvas,Tips,W*.5f,Top+Size+14*S,FMath::Min(.95f*S,W/1000.f),Reject ? Red : Ink,true);
     if (Saying())
     {
         UE_LOG(LogTemp, Display, TEXT("PALM_MM big world=(%.0f,%.0f) map=(E %.1f, N %.1f) window=(E %.1f..%.1f, N %.1f..%.1f) px_per_m=%.3f box=(%d,%d,%d,%d) arrow=(%.0f,%.0f) rects=%d tris=%d names=%d cars=%d police=%d items=%d own=%d lift=%d canvas=(%.0f,%.0f)"),

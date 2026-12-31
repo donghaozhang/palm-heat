@@ -244,10 +244,14 @@ def cabin(t):
             t.rod(ALLOY,pivot-Y*2.52,pivot+Y*2.52,.74,7,lod=0)
         bevel=.41 if t.truck else .97 if t.su else 1.43
         t.box(BLACK,face+inward*1.89,(1.16,w+.14,h+.14),frame=frame,rounding=bevel,lod=1)
-        t.box(BRIGHT,face+inward*.621,(.416,w,h),frame=frame,rounding=.402,lod=1)
+        t.box(METAL,face+inward*.621,(.416,w,h),frame=frame,rounding=.402,lod=1)
         for offset in np.linspace(1.08-w,w-1.08,lanes):
             trim=2.71 if t.truck and organ else .84
-            t.box(FLOCK,face+offset*Y+inward*.167+up*(trim-.84),(.167,.31,h-trim),frame=frame,lod=0)
+            t.box(BLACK,face+offset*Y+inward*.167+up*(trim-.84),(.167,.352,h-trim),frame=frame,lod=0)
+            # A matt inset in each satin pedal, its top edge catching
+            # just a glint. Keep the contact datum at the shoe unchanged.
+            q=face+offset*Y+up*(h-.82)+inward*.161
+            t.rod(ALLOY,q-Y*.337,q+Y*.337,.113,4,lod=0,cap=False)
         if t.truck and organ:
             t.rod(ALLOY,face-up*(h-1.94)-inward*.03,face-up*(h-1.94)+inward*.25,.42,8,lod=0)
     if t.truck:
@@ -300,15 +304,31 @@ def cabin(t):
         # Its cut returns sit on the doors, not on the fixed cross-car pad.
         y=np.array([-79.,-72.,-58.,-18.,18.,58.,72.,79.])
         u=np.clip((abs(y)-58.)/21.,0.,1.)
-        a=np.stack([dx-13.-2.51*u,y,dz+1.69-.66*u],axis=-1)
-        b=a-Z*4.21-X*.46
-        c=b+X*3.14-Z*6.06
+        # Keep the lower fold in front of the dark cross-car member. Its
+        # full angled return is visible in the passenger's footwell.
+        a=np.stack([dx-13.84-2.15*u,y,dz+1.42-.58*u],axis=-1)
+        b=a-Z*4.14-X*.79
+        c=b+X*2.06-Z*8.23+Z*u[:,None]*1.29
         t.strip(INLAY,a,b,-X)
         t.strip(INLAY,b,c,-X-Z*.42)
         t.strip(LEGEND,a,a+X*.67+Z*.13,Z)
         t.strip(BLACK,c,c+X*2.82,-Z)
-        t.tube(GRAPHITE,a+X*.34+Z*.77,.55,5)
-        t.tube(PIPING,a+Z*.197,.079,5)
+        shelf=a+X*.57+Z*1.39
+        t.strip(PIANO,a,shelf,-X)
+        t.strip(GRAPHITE,shelf,shelf+X*6.73+Z*.69,Z)
+        t.tube(GRAPHITE,shelf-X*.19,.339,5)
+        t.tube(PIPING,a+Z*.197-X*.082,.091,5)
+        t.tube(FLOCK,c-Z*.061,.193,5,lod=1)
+        # The bronze-grey lower fold is interrupted at the screen mount.
+        for side in (-1.,1.):
+            path=a[4:] if side>0 else a[:4]
+            for z in (.56,.94):
+                t.tube(BLACK,path+Z*z,.127,5,lod=1)
+        for sign in (-1.,1.):
+            # Turn both ends away from the moving door seals.
+            j=0 if sign<0 else -1
+            t.quad(FLOCK,b[j],a[j],a[j]+3.*X,b[j]+3.*X,sign*Y)
+            t.quad(FLOCK,c[j],b[j],b[j]+3.*X,c[j]+3.*X,sign*Y)
     else:
         # Separate brow, side pockets and a recessed backing. Previously a
         # solid block in front of the instruments hid their lower half.
@@ -348,8 +368,45 @@ def cabin(t):
             t.box(GRAPHITE,(dx-13.48,0,dz-3.82),(.33,77.5,1.18),rounding=.24,lod=1)
             t.box(ALLOY,(dx-13.82,0,dz-4.96),(.11,77.42,.081),lod=1)
         else:
+            # Soft upper brow and a stitched oxblood leather roll. The
+            # passenger half tapers toward the door, exposing the vent.
+            y=np.array([15.,18.,21.,25.,32.,40.,49.,58.,64.,68.,72.,74.,76.])
+            roll=np.clip((y-48.)/28.,0.,1.)**2
+            base=np.stack([dx-13.57-1.06*roll,y,dz-3.08-.33*roll],axis=-1)
+            def bend(slot,cross):
+                profile=np.asarray(cross)
+                world=base[:,None,:]+profile[None,:,0:1]*X+profile[None,:,1:]*Z
+                t.grid(slot,world,-X,reduce=(2,1))
+                return world
+            welt=bend(SEAT,[(.54,0.),(-.31,-.19),(-.83,-.61),(-1.11,-1.41),
+                            (-1.16,-2.31),(-.97,-4.6),(-.48,-6.21),(-.18,-6.87),
+                            (.36,-7.08),(1.46,-7.24)])
+            back=welt[-1]+X*4.6
+            t.strip(SEAT,welt[-1],back,Y,lod=1)
+            t.tube(METAL,welt[:,1]-X*.16,.134,6,lod=1)
+            t.tube(GRAPHITE,welt[:,-2]-X*.064,.213,6,lod=1)
+            t.tube(INSERT,welt[:,3]-X*.046,.081,5,lod=1)
+            t.tube(INSERT,welt[:,4]-X*.033,.081,5,lod=1)
+            slot=bend(PIANO,[(1.31,.26),(-.66,.32),(-.22,1.49),(-.42,2.04)])
+            t.tube(PIPING,slot[:,1]-X*.058,.069,5,lod=1)
+            for i in range(2):
+                t.tube(GRAPHITE,slot[:,1]+Z*(.39+i*.47),.109,5,lod=0)
+            # The main outlet runs under an upholstered hood with a rolled
+            # edge. Wrap the top around the passenger end rather than
+            # extending a rectangular slab up to the glass.
+            top=bend(FLOCK,[(-.39,1.74),(-1.14,2.36),(-1.27,3.16),(-.97,4.39),
+                           (-.26,5.43),(1.63,6.27),(5.62,6.99),(11.43,7.29),(19.,7.64)])
+            t.tube(GRAPHITE,top[:,4]-X*.052,.113,5,lod=1)
+            t.tube(ALLOY,top[:,5]+Z*.083,.054,4,lod=0)
+            for j in range(1,len(y)-1):
+                a1,b1=top[j,4],top[j+1,4]
+                steps=max(1,round((b1[1]-a1[1])/.94))
+                for d in range(steps):
+                    start=lerp(a1,b1,d/steps)-X*.11+Z*.066
+                    end=lerp(a1,b1,(d+.53)/steps)-X*.11+Z*.066
+                    t.rod(INSERT,start,end,.062,4,lod=0,cap=False)
             for h in (-4.33,-4.61):
-                t.rod(FLOCK,(dx-13.401,-77.,dz+h),(dx-13.401,77.,dz+h),.067,4,lod=0)
+                t.rod(FLOCK,(dx-13.401,-77.,dz+h),(dx-13.401,17.,dz+h),.067,4,lod=0)
     t.box(FLOCK,(dx-12.,0.,dz-5.7),(4.,9.,3.5),rounding=1.5)
     # The cowl has a much longer run on the pickup. Keep the ends inside
     # the pillar returns and taper the upper pad to meet the curved glass.
@@ -412,6 +469,16 @@ def cabin(t):
         # round gauges. Keep the rectangular cluster clear of their UVs.
         bottom=.75 if slot==HUD else 1.
         t.quad(slot,plane-a-b,plane+a-b,plane+a+b,plane-a+b,facing,uv=[[0,bottom],[1,bottom],[1,0],[0,0]])
+        # A satin edge and embedded light sensor around the display.
+        # The screen and the two live gauge UVs retain their exact bounds.
+        if slot==SCREEN:
+            for side in (-1.,1.):
+                edge=center-facing*.32+along*side*(ww+.59)
+                t.rod(ALLOY,edge-up*(hh-.14),edge+up*(hh-.14),.104,5,lod=1)
+            t.rod(GRAPHITE,center-up*(hh+.451)-along*ww*.95,center-up*(hh+.451)+along*ww*.95,.139,5,lod=1)
+            q=center+up*(hh+.48)+along*ww*.837+facing*.111
+            t.rod(BLACK,q,q+.167*facing,.219,9,lod=0)
+            t.rod(METAL,q+.167*facing,q+.18*facing,.093,7,lod=0)
         t.rod(ASSIST,center+up*(hh+.52)-along*ww*.64,center+up*(hh+.52)+along*ww*.64,.28,6)
     stack=dz+(2.58 if t.su else 2.05 if t.truck else 1.73)
     display((dx-20.,0.,stack),(20.55,11.61) if t.truck else (17.51,10.93) if t.su else (18.9,10.5),SCREEN,-.109 if t.su else -.065)

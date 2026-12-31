@@ -2446,7 +2446,20 @@ void APalmVehicle::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
         if (PalmDriveCam::GView == 2 && PalmDriveCam::CabinBody(GetBodyKey(), ModelId)) FPalmDriveCamState::CabinPlaces(*this, *DriveCamPort, F);
         else FPalmDriveCamState::HoodPlaces(*this, *DriveCamPort, F);
     }
+    if (F.bCabin && UsingConsole())
+    {
+        auto& Cockpit = *DriveCamPort;
+        // Keep the lens on a selected key. Looking with the stick or mouse
+        // immediately releases the detent for free inspection.
+        Cockpit.LastLookTime = F.World->GetTimeSeconds();
+        AimConsole(F.HoodNose, Cockpit.PendingLook, DeltaTime,
+                   PalmDriveCam::Rides(F) ? Cockpit.CabinNod : 0.f, Cockpit.HoodYaw, Cockpit.HoodPitch);
+        Cockpit.HoodYawVel = Cockpit.HoodPitchVel = 0.f;
+    }
     PalmDriveCam::View(F, *DriveCamPort, DeltaTime, OutResult);
+    if (CabinPanel || (F.bCabin && ModelId == TEXT("SU7")))
+        ReadConsoleView(F.bCabin && DriveCamPort->ViewShown == 2 && !DriveCamPort->bLookingBack &&
+                        !DriveCamPort->bHoodYield && !IsBoarding(), DeltaTime, OutResult);
 
     UPalmCarGrenade::Lens(*this, OutResult, DriveCamPort->ViewShown >= 1 || DriveCamPort->bLookBackHeld || F.World->GetTimeSeconds() - DriveCamPort->LastLookTime < .25);
     UPalmCarWreck::Lens(*this, DeltaTime, OutResult);
@@ -2504,6 +2517,7 @@ void FPalmDriveCamPort::Tick(APalmVehicle& V, float Dt)
 
 void FPalmDriveCamPort::OnExit(APalmVehicle& V)
 {
+    V.ResetConsole();
     PalmDriveCam::Row(V, false, false);
     if (!V.DriveCamPort.IsValid()) return;
     V.DriveCamPort->bLookBackHeld = false;

@@ -288,6 +288,13 @@ struct FDetailHUD
         FString Say = Hero->GetInteractionHint();
         if (Say.IsEmpty() && !Car) Say = Hero->GetPrompt();
         if (Say.IsEmpty() && Car && !Car->IsBoarding() && Car->GetSpeedKmh() < 2.8f) Say = TEXT("F  ·  Exit");
+        if (PC->UsesPad() && Say.StartsWith(TEXT("F  ·  ")))
+        {
+            // Localise the action before changing its input glyph.
+            Say=PalmText::T(Say);
+            Say.RemoveFromStart(TEXT("F  ·  "));
+            Say=FString(TEXT("△  ·  "))+Say;
+        }
         if (!Say.IsEmpty() && Clear > 0.f) Notice(Say, 1822, 36, Clear);
         if (Car && Clear>0.f)
         {
@@ -313,6 +320,15 @@ struct FDetailHUD
         if (Shown <= 0.f) return;
         // Use the actual arrival, not a command-line flag or the map's
         // unrelated starter car. Keep the lower line for local F actions.
+        if (PC->UsesPad())
+        {
+            const bool Zh=PalmText::Chinese();
+            const TCHAR* PadHelp=Age<10. ?
+                (Zh ? TEXT("左摇杆  移动     L3  冲刺     OPTIONS  菜单") : TEXT("LS  Move     L3  Sprint     OPTIONS  Menu")) :
+                (Zh ? TEXT("△  互动或上车     触摸板  打开地图     ×  导航") : TEXT("△  Interact or enter     Touchpad  Map     ×  Navigate"));
+            Notice(PadHelp,1716,36,Shown);
+            return;
+        }
         using EPalmFirstStop = AGulfCharacter::EPalmFirstStop;
         if (Hero->FirstStop()!=EPalmFirstStop::Beach)
         {

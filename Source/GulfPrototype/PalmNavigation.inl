@@ -13,7 +13,8 @@ struct FPalmNavigation
     int32 Here=0, Metres=0, Turn=0;
     double Retry=0., Arrival=-1.;
     FString English, Chinese, PlaceId, Name;
-    bool bWalking=false;
+    bool bWalking=false, bChooseOnBoard=false, bBacking=false;
+    FVector2D Address=FVector2D::ZeroVector;
 
     // At the kerb switch to the real shop entrance, without inventing a
     // walkable path through parked cars. The waypoint ends at the counter.
@@ -88,11 +89,24 @@ struct FPalmNavigation
         }
     }
 
-    bool Build(const APawn& Pawn, FVector2D Point, bool Snap)
+    bool Build(const APawn& Pawn, FVector2D Point, bool Snap, const PalmPlaces::FPlace* Preview=nullptr)
     {
         TArray<FVector2D> Planned;
         FVector Kerb;
-        if (!FPalmAutoDrive::NavigationRoute(Pawn,Point,Snap,Planned,Kerb) || Planned.Num()<2) return false;
+        if (Snap && Preview && Preview->DriveMetres>=0 && Preview->DriveLine.Num()>=2)
+        {
+            Planned=Preview->DriveLine;
+            Kerb=Preview->Parking;
+        }
+        else if (!FPalmAutoDrive::NavigationRoute(Pawn,Point,Snap,Planned,Kerb) || Planned.Num()<2) return false;
+        if (Snap)
+        {
+            // A place selected on foot has no vehicle heading yet. Pick its
+            // driving approach once on boarding, never move a road pin.
+            bChooseOnBoard=!PlaceId.IsEmpty() && !Pawn.IsA<APalmVehicle>();
+            Address=Point;
+        }
+        bBacking=false;
         Source=&Pawn;
         Stop=Kerb;
         Here=0;
@@ -113,6 +127,13 @@ struct FPalmNavigation
         if (Arrival>=0.) return;
         const FVector2D At(Pawn.GetActorLocation());
         const bool Changed=Source.Get()!=&Pawn;
+        const auto* Vehicle=Cast<APalmVehicle>(&Pawn);
+        if (Changed && Vehicle && bChooseOnBoard && Build(Pawn,Address,true)) return;
+        // Forward-only progress is intentional at intersections. After a
+        // reverse, update the missing first metres once the car stops.
+        if (Vehicle && Vehicle->GetSignedSpeed()<-40.f) bBacking=true;
+        const bool Backed=bBacking && Vehicle && Vehicle->GetSignedSpeed()>-6.f;
+        if (Backed) bBacking=false;
         double Best=UE_BIG_NUMBER;
         int32 Next=Here;
         FVector2D Foot=Line[Here];
@@ -124,7 +145,7 @@ struct FPalmNavigation
             const double Range=(At-P).Size();
             if (Range<Best) { Best=Range; Next=I; Foot=P; }
         }
-        if ((Changed || Best>1050.) && Now>=Retry)
+        if ((Changed || Best>1050. || (Backed && Best>150.)) && Now>=Retry)
         {
             Retry=Now+1.1;
             if (Build(Pawn,FVector2D(Stop),false)) return;
@@ -143,7 +164,6 @@ struct FPalmNavigation
         Metres=FMath::RoundToInt32(Remaining[Here]*.01);
         // A fast drive-by is not an arrival. Leave guidance active if
         // the driver misses the stop and heads on through the junction.
-        const auto* Vehicle=Cast<APalmVehicle>(&Pawn);
         if (Metres<=7 && (At-FVector2D(Stop)).Size()<640. && (!Vehicle || Vehicle->GetSpeedKmh()<5.f))
         {
             Metres=0;
@@ -186,6 +206,18 @@ void APalmController::OpenNavigator()
     PlaceIndex=INDEX_NONE;
     Places.Reset();
     if (GetPawn()) PalmPlaces::Read(*GetPawn(),Places);
+    // Route each listed address once while the map is paused. Listing and
+    // browsing the stops must not advance the pilot or replace a live pin.
+    if (const auto* Car=Cast<APalmVehicle>(GetPawn()); Car && IsPaused())
+    {
+        for (auto& P : Places)
+        {
+            if (!FPalmAutoDrive::NavigationRoute(*Car,P.Approach(),true,P.DriveLine,P.Parking) || P.DriveLine.Num()<2) continue;
+            double Length=0.;
+            for (int32 I=P.DriveLine.Num()-1; I>0; --I) Length+=FVector2D::Distance(P.DriveLine[I],P.DriveLine[I-1]);
+            P.DriveMetres=FMath::RoundToInt32(Length*.01);
+        }
+    }
     if (!bReadFavourites)
     {
         if (!PlaysUnattended() && GConfig)
@@ -222,7 +254,11 @@ void APalmController::FocusPlace(int32 Index)
     int32 W=0,H=0;
     GetViewportSize(W,H);
     CursorUV=PalmMapBeachMM::WorldToCursor(W,H,FVector2D(Places[Index].At));
-    UE_LOG(LogTemp,Display,TEXT("PALM_PLACES focus=%s row=%d"),*Places[Index].Id,Index);
+    const auto& P=Places[Index];
+    UE_LOG(LogTemp,Display,TEXT("PALM_PLACES focus=%s row=%d"),*P.Id,Index);
+    if (P.DriveMetres>=0)
+        UE_LOG(LogTemp,Display,TEXT("PALM_PREVIEW id=%s drive_m=%d walk_m=%.1f stop=%.0f,%.0f"),
+               *P.Id,P.DriveMetres,FVector::Dist2D(P.At,P.Parking)*.01,P.Parking.X,P.Parking.Y);
 }
 
 void APalmController::SavePlace()
@@ -247,17 +283,14 @@ void APalmController::ConfirmDestination(bool bAssist)
     GetViewportSize(W,H);
     auto NewTrip=MakeShared<FPalmNavigation>();
     auto At=PalmMapBeachMM::CursorToWorld(W,H,CursorUV);
-    if (Places.IsValidIndex(PlaceIndex))
+    const auto* Choice=Places.IsValidIndex(PlaceIndex) ? &Places[PlaceIndex] : nullptr;
+    if (Choice)
     {
-        const auto& P=Places[PlaceIndex];
-        NewTrip->PlaceId=P.Id;
-        NewTrip->Name=P.Label;
-        At=FVector2D(P.At);
-        // Keep the two parked cars in front of the door clear. The marked
-        // entrance stays at the building; only the road approach is offset.
-        if (P.Id==TEXT("armory")) At.Y+=1450.;
+        NewTrip->PlaceId=Choice->Id;
+        NewTrip->Name=Choice->Label;
+        At=Choice->Approach();
     }
-    if (!NewTrip->Build(*GetPawn(),At,true))
+    if (!NewTrip->Build(*GetPawn(),At,true,IsPaused() ? Choice : nullptr))
     {
         RejectUntil=FPlatformTime::Seconds()+2.;
         UE_LOG(LogTemp,Display,TEXT("PALM_GPS unavailable"));

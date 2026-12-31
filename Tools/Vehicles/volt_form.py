@@ -81,6 +81,10 @@ class Body(Mesh):
                        (-121,103.27),(-87,102.6),(-51,101.2),(-13,99.39),
                        (30,97.78),(76,95.96),(107,93.84),(140,92.58),
                        (160,91.27),(185,86.84),(208,80.19),(236,67.),(249.85,54.)]
+            # Continuous cross-car tangents, including the turn under
+            # the sill and the tight rolled edge below the glass.
+            self.section=Profile([(0.,9.),(.059,5.6),(.17,3.3),(.35,3.91),
+                                  (.55,3.07),(.71,1.81),(.883,.05),(.957,1.6),(1.,4.2)])
             self.lip=11.65;self.rearwindow=-175.;self.frontwindow=114.5
             self.frontdeck=35.;self.reardeck=-84.
             self.radius=22.;self.steer=18.;self.color=(.012,.435,.805)
@@ -174,10 +178,10 @@ class Body(Mesh):
             if self.su:
                 # Fade the valley into the windscreen; keep the central
                 # bonnet broad and let the headlamps terminate the side peaks.
-                weight=span**.72
-                crease=np.exp(-((k-.62+.068*span)/.077)**2)
-                swell=np.exp(-((k-.779)/.159)**2)
-                z+=weight*np.maximum(0.,1.-k*k)**1.57*(8.3*swell-2.89*crease-.23)
+                weight=span*span*(3.-2.*span)
+                crease=np.exp(-((k-.656+.053*span)/.093)**2)
+                swell=np.exp(-((k-.798)/.174)**2)
+                z+=weight*np.maximum(0.,1.-k*k)**1.39*(10.95*swell-2.28*crease-.16)
                 # Taper the ridge into the lens instead of a straight line
                 # running the entire distance between cowl and headlamp.
                 z+=weight*(1.-k*k)**2*.46*np.exp(-((k-.42)/.168)**2)
@@ -198,14 +202,22 @@ class Body(Mesh):
             # Keep the wide centre of each sheet almost planar.
             y=self.wide(x)-np.interp(h,[0,.195,.329,.90,1.],[9.,5.74,.66,.19,.0])
         else:
-            y=self.wide(x)-np.interp(h,[0,.059,.17,.34,.55,.72,.89,.962,1.],[9,5.6,3.3,3.8,2.84,1.6,.0,1.79,4.2])
+            if self.su:
+                y=self.wide(x)-self.section(h)
+            else:
+                y=self.wide(x)-np.interp(h,[0,.059,.17,.34,.55,.72,.89,.962,1.],[9,5.6,3.3,3.8,2.84,1.6,.0,1.79,4.2])
             # Add fullness around each rear tyre without moving the door,
             # the axle centres or the hinge. Raise the shoulder toward
             # the DLO and let it fade into the tail skin before the seam.
             line=np.clip((self.rear+56.-x)/34.,0.,1.)
             turn=np.clip((x-self.back)/25.,0.,1.)
             line=line*line*(3.-2.*line)*turn*turn*(3.-2.*turn)
-            y+=line*(1.55 if self.su else .67)*np.exp(-((h-.781)/.129)**2)*np.minimum((1.-h)*12.,1.)
+            y+=line*(2.28 if self.su else .67)*np.exp(-((h-.781)/.129)**2)*np.minimum((1.-h)*12.,1.)
+            if self.su:
+                # Carry the shoulder across the rear door cut and into the
+                # haunch, fading out before the shut face and the fuel flap.
+                crown=np.clip((1.-h)/.15,0.,1.)
+                y+=1.68*np.exp(-((x+91.)/42.)**2-((h-.81)/.124)**2)*crown*crown*(3.-2.*crown)
             # Press the outer skin in under the handle, then roll it back out
             # above the rocker. The crease rises toward the rear axle.
             strength=np.clip(1-(x/136.)**4,0.,1.)
@@ -216,9 +228,9 @@ class Body(Mesh):
                 # shallower sweep just above the black sill.
                 step=.158-x*.00027+(x/130.)**2*.098
                 y-=strength*(1.27*np.exp(-((h-step-.073)/.127)**2)+
-                        2.14*np.exp(-((h-.458-x*.00062)/.218)**2))
-                y+=strength*(1.45*np.exp(-((h-step)/.066)**2)+
-                        1.22*np.exp(-((h-.77+x*.00053)/.097)**2))
+                        2.73*np.exp(-((h-.455-x*.00063)/.241)**2))
+                y+=strength*(1.12*np.exp(-((h-step)/.083)**2)+
+                        1.19*np.exp(-((h-.782+x*.00044)/.118)**2))
             else:
                 # The small crease crosses above the fender repeater before
                 # fading. The wider indentation rises into the rear wheel.
@@ -561,6 +573,22 @@ class Body(Mesh):
                 direct=self.side(x[:,None]+.058,frac,s)-self.side(x[:,None]-.058,frac,s)
                 vert=self.side(x[:,None],frac+.006,s)-self.side(x[:,None],frac-.006,s)
                 guides=norm(np.cross(vert,direct))*s
+                if arch and self.su:
+                    # Pull a broad shoulder out of the wing instead of
+                    # laying a separate flat strip over the wheel arch.
+                    # The folded lip retains the original tyre envelope.
+                    landing=skin[:,0].copy()
+                    radial=norm((landing-xyz(mid,landing[:,1],self.rad))*np.array([1.,0.,1.]))
+                    cap=np.maximum(0.,radial[:,2])
+                    distance=np.maximum(skin[:,:,2]-landing[:,None,2],0.)
+                    q=np.maximum(0.,1.-distance/(14.+6.*cap[:,None]))
+                    q*=np.minimum(1.,(1.-levels[None,:])*5.)
+                    bulge=(1.67*cap+1.49*cap**4)[:,None]*q*q*(3.-2.*q)
+                    skin[:,:,1]+=s*bulge
+                    along=np.gradient(skin,axis=0)
+                    curve=norm(np.cross(np.gradient(skin,axis=1),along))*s
+                    share=np.clip(bulge*2.6,0.,1.)
+                    guides=norm(lerp(guides,curve,share[:,:,None]))
                 # The edge belongs to two separate panels. Use the
                 # bonnet's tangent on both sides of the roll-over.
                 dx=self.deck(x+.06,s)-self.deck(x-.06,s)
@@ -582,7 +610,7 @@ class Body(Mesh):
             if arch:
                 tub=xyz(lower[:,0],s*44.,lower[:,2])
                 self.strip(BLACK,lower,tub,-Z+e*.12,reduce=(2,1))
-                p=lower+e*.6
+                p=(landing if self.su else lower)+e*.6
                 d=norm((p-xyz(mid,p[:,1],self.rad))*np.array([1.,0.,1.]))
                 if self.truck:
                     from volt_wedge import arch_trim
@@ -604,7 +632,21 @@ class Body(Mesh):
                         self.strip(GRAPHITE,lip-e*1.03,lower-e*.13,-Z-e*.29,reduce=(2,1))
                     # Blend the stamped arch into the lower return above the sill.
                     rimjoin[0,0]=lower[0,0];rimjoin[-1,0]=lower[-1,0]
-                    self.strip(PAINT,lip,rimjoin,e)
+                    if self.su:
+                        # Soft compound radius with a narrow rolled edge.
+                        # The last ring shares both the fender's vertices
+                        # and its normals, including at the two sill ends.
+                        f=np.array([0.,.115,.32,.64,1.])[None,:,None]
+                        hem=lerp(lip[:,None],lower[:,None],f)
+                        hem+=e*(.24+.39*dy[:,None])*4.*f*(1.-f)**2
+                        grad=norm(np.cross(np.gradient(hem,axis=1),np.gradient(hem,axis=0)))*s
+                        grad=norm(grad*np.where(np.sum(grad*e,axis=2,keepdims=True)<0.,-1.,1.))
+                        grad[:,0]=norm(e-radial*.37)
+                        grad[:,-1]=guides[:,0]
+                        grad[:,-2]=norm(.45*grad[:,-2]+.55*guides[:,0])
+                        self.grid(PAINT,hem,grad,normal=grad,reduce=(1,2))
+                    else:
+                        self.strip(PAINT,lip,rimjoin,e)
                     self.strip(PAINT,lip,lip-e*1.03,np.repeat(-d,2,axis=0),reduce=(2,1))
                     self.tube(BLACK,lip-e*.96,.28,6,lod=1)
                 self.panel(BLACK,[*list(tub),np.array([mid,s*44.,self.lip+1])],e)

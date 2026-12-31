@@ -10,6 +10,7 @@
 #include "Components/BoxComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
+#include "GameFramework/Pawn.h"
 
 #include "PalmMapBeach_Lanes.inl"
 
@@ -44,6 +45,18 @@ FVector2D BoxOf(const APalmVehicle& Car)
 
 constexpr int32 LaneTotal = UE_ARRAY_COUNT(PalmMapBeach::Lanes);
 bool IsLane(int32 Lane) { return Lane >= 0 && Lane < LaneTotal; }
+
+// Same right-hand stop as the pilot presets. Keep the pin on the straight,
+// well away from the junction and the bend that connects neighbouring lanes.
+bool NavigationKerb(int32 Lane, const FStreet& S, FVector2D Target, FVector2D& Pin)
+{
+    const auto& L = PalmMapBeach::Lanes[Lane];
+    if (L.entry || L.exit || S.Long < 1800.) return false;
+    const double Margin = FMath::Min(1200., S.Long * .4);
+    const double Along = FMath::Clamp(FVector2D::DotProduct(Target - S.A, S.On), Margin, S.Long - Margin);
+    Pin = S.A + S.On * Along + FVector2D(-S.On.Y, S.On.X) * 155.;
+    return true;
+}
 
 // The table says at which crossings lights hang; what they show is one plan for the whole city.
 const PalmMapBeach::FJunction* LitCrossing(int32 Lane)
@@ -155,7 +168,9 @@ int32 FPalmAutoDrive::Next(int32 Lane)
 // The shortest way over the lanes from so far along this one to one that passes the place, on the side where the place is if there is one.
 void FPalmAutoDrive::Find(int32 From, double Along)
 {
-    if (!Find(From, Along, false)) Find(From, Along, true);
+    if (Find(From, Along, false)) return;
+    if (NavigationLane != INDEX_NONE) { Quit(); return; } // no unplanned cruise after losing a GPS route
+    Find(From, Along, true);
 }
 
 bool FPalmAutoDrive::Find(int32 From, double Along, bool bAnySide)
@@ -163,6 +178,7 @@ bool FPalmAutoDrive::Find(int32 From, double Along, bool bAnySide)
     Plan.Reset();
     const auto Passes = [this, bAnySide](int32 Lane, double After)
     {
+        if (NavigationLane != INDEX_NONE && Lane != NavigationLane) return false;
         const FStreet S = StreetOf(Lane);
         const double On = FVector2D::DotProduct(Place - S.A, S.On), Right = FVector2D::CrossProduct(S.On, Place - S.A);
         return On > After && On < S.Long && Right < 1150. && Right > (bAnySide ? -1150. : 0.);
@@ -286,6 +302,142 @@ bool FPalmAutoDrive::TurnRound(const APalmVehicle& Car, bool bOnlyLooks)
     return true;
 }
 
+bool FPalmAutoDrive::NavigationRoute(const APawn& Pawn, FVector2D Target, bool bSnap, TArray<FVector2D>& OutLine, FVector& OutStop)
+{
+    OutLine.Reset();
+    OutStop = FVector::ZeroVector;
+    const FVector2D P(Pawn.GetActorLocation());
+    if (P.ContainsNaN() || Target.ContainsNaN()) return false;
+
+    // Never advance the live driver or ask Next() for a random continuation.
+    FPalmAutoDrive Route;
+    const APalmVehicle* Vehicle = Cast<APalmVehicle>(&Pawn);
+    const bool bStarted = Vehicle && Route.Begin(*Vehicle);
+    const FVector2D Nose = Vehicle ? FVector2D(Pawn.GetActorForwardVector()).GetSafeNormal() : (Target - P).GetSafeNormal();
+    struct FChoice { int32 Lane; FVector2D Point; double Cost; };
+    TArray<FChoice> Joins, Stops;
+    for (int32 I = 0; I < LaneTotal; ++I)
+    {
+        if (PalmMapBeach::Lanes[I].exit) continue;
+        const FStreet S = StreetOf(I);
+        if (S.Long < 1.) continue;
+        // On foot, in a car park or on a disconnected lane: try another
+        // nearby approach. The normal car start still has first refusal.
+        if (!bStarted || I != Route.Of[0])
+        {
+            const double Along = FMath::Clamp(FVector2D::DotProduct(P - S.A, S.On), 0., S.Long);
+            const FVector2D Join = S.A + S.On * Along;
+            const double Gap = FVector2D::Distance(P, Join);
+            if (Gap <= 15000.)
+                Joins.Add(FChoice{I, Join, Gap + (Vehicle ? 1500. : 240.) * (1. - FVector2D::DotProduct(Nose, S.On))});
+        }
+        FVector2D Pin;
+        if (!NavigationKerb(I, S, Target, Pin)) continue;
+        const double Gap = FVector2D::Distance(Target, Pin);
+        // A recalc must never move a pin across the street or down the block.
+        if (Gap <= (bSnap ? 15000. : 1.)) Stops.Add(FChoice{I, bSnap ? Pin : Target, Gap});
+    }
+    if (Stops.IsEmpty()) return false;
+    const auto Closer = [](const FChoice& A, const FChoice& B) { return A.Cost != B.Cost ? A.Cost < B.Cost : A.Lane < B.Lane; };
+    Stops.Sort(Closer);
+    if (Stops.Num() > 6) Stops.SetNum(6);
+    // Don't snap a fresh click onto a bollard, wall or other permanent
+    // obstruction. Moving traffic is temporary and must not move a GPS pin.
+    // Test just the closest candidates, never the entire network or a reroute.
+    if (const UWorld* World = Pawn.GetWorld(); bSnap && World && PalmBeachTraffic::Active())
+    {
+        const FCollisionQueryParams Ignore(SCENE_QUERY_STAT(PalmNavigationPin), false, &Pawn);
+        const FCollisionObjectQueryParams StaticOnly(ECC_WorldStatic);
+        for (int32 K = Stops.Num() - 1; K >= 0; --K)
+        {
+            const FVector2D Pin = Stops[K].Point;
+            const FVector At(Pin.X, Pin.Y, PalmBeachTraffic::RoadZ() + 100.);
+            if (World->OverlapAnyTestByObjectType(At, FQuat::Identity, StaticOnly, FCollisionShape::MakeSphere(65.f), Ignore))
+                Stops.RemoveAt(K);
+        }
+    }
+    if (Stops.IsEmpty()) return false;
+    Joins.Sort(Closer);
+    for (int32 J = bStarted ? -1 : 0; J < FMath::Min(3, Joins.Num()); ++J)
+    {
+        if (J >= 0)
+        {
+            const FChoice& Join = Joins[J];
+            const FStreet S = StreetOf(Join.Lane);
+            const double On = FVector2D::DotProduct(Join.Point - S.A, S.On);
+            Route.Start(P, S.On, Join.Lane, On, On + 700.);
+        }
+        const int32 From = Route.Of[0];
+        const FStreet First = StreetOf(From);
+        const double Along = FVector2D::DotProduct(P - First.A, First.On);
+        for (const FChoice& Stop : Stops)
+        {
+            Route.Place = Stop.Point;
+            Route.NavigationLane = Stop.Lane;
+            if (FVector2D::Distance(P, Stop.Point) <= 400.)
+            {
+                OutLine.Add(P);
+                OutLine.Add(Stop.Point);
+            }
+            else
+            {
+                if (!Route.Find(From, Along, false)) continue;
+                // Only trim the final approach. The route may pass the same
+                // address on the opposite carriageway long before it arrives.
+                int32 LastStart = 0;
+                for (const int32 Lane : Route.Plan)
+                {
+                    LastStart = Route.Way.Num();
+                    Route.Lay(Lane, 0.);
+                }
+                int32 End = LastStart;
+                for (int32 I = LastStart + 1; I < Route.Way.Num(); ++I)
+                    if (FVector2D::DistSquared(Route.Way[I], Stop.Point) < FVector2D::DistSquared(Route.Way[End], Stop.Point)) End = I;
+                // Ease the centreline towards the kerb over the last few metres
+                // so the last sample does not read as an extra right turn.
+                Route.Way.SetNum(FMath::Max(1, End));
+                const int32 Tail = FMath::Max(LastStart, Route.Way.Num() - 5);
+                const FStreet Road = StreetOf(Stop.Lane);
+                const FVector2D Shift = FVector2D(-Road.On.Y, Road.On.X) * 155.;
+                for (int32 I = Tail + 1; I < Route.Way.Num(); ++I)
+                {
+                    const double T = double(I - Tail) / (Route.Way.Num() - Tail);
+                    Route.Way[I] += Shift * (T * T * (3. - 2. * T));
+                }
+                Route.Way.Add(Stop.Point);
+                OutLine = MoveTemp(Route.Way);
+            }
+            OutStop = FVector(Stop.Point.X, Stop.Point.Y, 0.);
+            return true;
+        }
+    }
+    return false;
+}
+
+bool FPalmAutoDrive::ToNavigationStop(const FVector& Where)
+{
+    if (Where.ContainsNaN() || !Of.IsValidIndex(Here)) return false;
+    const FVector2D Pin(Where);
+    if (FVector2D::Distance(Way[Here], Pin) <= 400.) return false; // already here, do not send the car round the block
+    const int32 From = Of[Here];
+    const FStreet S = StreetOf(From);
+    const double Along = FVector2D::DotProduct(Way[Here] - S.A, S.On);
+    for (int32 I = 0; I < LaneTotal; ++I)
+    {
+        FVector2D Kerb;
+        if (!NavigationKerb(I, StreetOf(I), Pin, Kerb) || FVector2D::Distance(Kerb, Pin) > 1.) continue;
+        // Trim whatever the driver had queued and resolve the exact approach.
+        bPlace = false;
+        Replan();
+        NavigationLane = I;
+        Place = Pin;
+        bPlace = Find(From, Along, false);
+        if (bPlace) return true;
+        NavigationLane = INDEX_NONE;
+    }
+    return false;
+}
+
 double FPalmAutoDrive::KerbRouteCost(const FVector2D& Where) const
 {
     if (!Way.IsValidIndex(Here) || !Of.IsValidIndex(Here) || !IsLane(Of[Here])) return -1.;
@@ -313,7 +465,8 @@ double FPalmAutoDrive::KerbRouteCost(const FVector2D& Where) const
 
 void FPalmAutoDrive::To(const FVector& Where)
 {
-    if (bPlace && FVector2D::DistSquared(Place, FVector2D(Where)) < 250. * 250.) return;
+    if (NavigationLane == INDEX_NONE && bPlace && FVector2D::DistSquared(Place, FVector2D(Where)) < 250. * 250.) return;
+    NavigationLane = INDEX_NONE;
     bPlace = true;
     Place = FVector2D(Where);
     Replan();
@@ -322,6 +475,7 @@ void FPalmAutoDrive::To(const FVector& Where)
 void FPalmAutoDrive::Anywhere()
 {
     if (!bPlace) return;
+    NavigationLane = INDEX_NONE;
     bPlace = false;
     Replan();
 }
@@ -330,10 +484,11 @@ void FPalmAutoDrive::Anywhere()
 void FPalmAutoDrive::FindStop()
 {
     StopFar = -1.;
-    if (!bPlace) return;
+    if (!bPlace || (NavigationLane != INDEX_NONE && !Plan.IsEmpty())) return;
     double Least = 1200. * 1200.;
     for (int32 I = Here; I < Way.Num(); ++I)
     {
+        if (NavigationLane != INDEX_NONE && Of[I] != NavigationLane) continue;
         const double Away = FVector2D::DistSquared(Way[I], Place);
         if (Away < Least) { Least = Away; StopFar = Far[I]; }
         else if (StopFar >= 0. && Far[I] > StopFar + 3000.) break;

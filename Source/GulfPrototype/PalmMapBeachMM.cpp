@@ -855,7 +855,8 @@ void PalmMapBeachMM::DrawBig(AGulfHUD& Hud, UCanvas* Canvas, float W, float H, f
                 Hud.DrawRect(Pass ? Accent : Paper,Aim.X-R,Aim.Y+D,2*R,12*S);
             }
         }
-        if (!Label.IsEmpty() && !PC->MapRejected() && (Aim-Mark).Size()>25*S)
+        const bool AtPin=Trip.bStop && (Aim-V.PF(Trip.Stop.X*.01,-Trip.Stop.Y*.01)).Size()<29*S;
+        if (!AtPin && !Label.IsEmpty() && !PC->MapRejected() && (Aim-Mark).Size()>25*S)
         {
             const float Width=FMath::Min(Size*.82f,FMath::Clamp(38.f+Label.Len()*8.7f,108.f,274.f)*S);
             const float X=FMath::Clamp(float(Aim.X),V.X0+Width*.5f,V.X1-Width*.5f);

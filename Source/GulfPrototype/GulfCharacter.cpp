@@ -2326,13 +2326,17 @@ void AGulfCharacter::Tick(float Dt)
                 }
                 if (Demo)
                 {
-                    // The follow camera sees both ends of the track here.
-                    // His shoulders stay clear of the slit after the swing.
+                    // In the marked practice view, line up the physical swing
+                    // with the join. Orbit only the camera so the player's
+                    // shoulder clears both halves. The ordinary tour keeps
+                    // its broadside view of the full track and off-axis hit.
+                    const bool bBadgeView = FParse::Param(FCommandLine::Get(), TEXT("PalmBadgeView"));
                     const FRotator Face(0.,1.,0.);
-                    if (TeleportTo(FVector(3128.,5076.,212.), Face))
+                    const FVector Stance(3128., bBadgeView ? 5156. : 5076., 212.);
+                    if (TeleportTo(Stance, Face))
                     {
                         GetCharacterMovement()->StopMovementImmediately();
-                        GetController()->SetControlRotation(Face);
+                        GetController()->SetControlRotation(bBadgeView ? FRotator(-3.,-38.,0.) : Face);
                         OwnedArms |= PalmArmory::BeanBit;
                         if (!BeanGrip) ToggleBean();
                         Arrival = EPalmFirstStop::Exhibit;
